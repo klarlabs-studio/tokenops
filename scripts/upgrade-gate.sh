@@ -12,6 +12,11 @@
 # The old binary is the latest published release, downloaded and checked against
 # its checksums.txt. The candidate is built from the working tree with the
 # version ldflags goreleaser uses (CANDIDATE_VERSION, default gate-<commit>).
+# The launchd and systemd variants then make a second hop: the same tree built
+# as <candidate>-next is installed over the candidate, and the candidate's own
+# drift watch must move onto it. The first hop only exercises the published
+# release's watch; without the second, a release that broke the switch would
+# pass its own gate and strand users at the release after.
 # Nothing is published, tagged or installed outside the gate's own directories,
 # except in the brew variant, which runs only where GITHUB_ACTIONS=true.
 #
@@ -97,6 +102,10 @@ cleanup() {
 	if [ "$rc" -ne 0 ] && [ -s "$LOG" ]; then
 		log "last daemon log lines:"
 		tail -n 40 "$LOG" >&2
+	fi
+	if [ "$rc" -ne 0 ] && [ -n "$DOMAIN" ] && [ -n "$LABEL" ]; then
+		log "launchd's view of the job:"
+		launchctl print "$DOMAIN/$LABEL" 2>&1 | grep -E 'state|last exit|spawn|program|runs|reason|throttle' >&2
 	fi
 	if [ -n "$DOMAIN" ] && [ -n "$LABEL" ]; then
 		launchctl bootout "$DOMAIN/$LABEL" >/dev/null 2>&1
@@ -222,9 +231,10 @@ EOF
 
 # wait_for_log polls the daemon log for a line until the deadline; the line is a fixed string.
 wait_for_log() {
-	local text="$1" deadline=$(($(date +%s) + $2))
+	local text="$1" deadline=$(($(date +%s) + $2)) want="${3:-1}" n
 	while :; do
-		grep -qF "$text" "$LOG" 2>/dev/null && return 0
+		n="$(grep -cF "$text" "$LOG" 2>/dev/null || true)"
+		[ "${n:-0}" -ge "$want" ] && return 0
 		[ "$(date +%s)" -ge "$deadline" ] && return 1
 		sleep 1
 	done
@@ -275,11 +285,26 @@ build_candidate() {
 	log "candidate: $CAND built from $commit"
 }
 
+# build_successor builds the same tree again under another version, into
+# $WORK/successor: the release after the candidate. The candidate's own drift
+# watch must move onto it, which the first hop (run by the published release's
+# watch) never exercises.
+build_successor() {
+	local commit date ldflags
+	NEXT="$CAND-next"
+	commit="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+	date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+	ldflags="-s -w -X $MODULE/internal/version.Version=$NEXT -X $MODULE/internal/version.Commit=$commit -X $MODULE/internal/version.Date=$date"
+	mkdir -p "$WORK/successor"
+	(cd "$REPO" && go build -trimpath -ldflags "$ldflags" -o "$WORK/successor/tokenops" ./cmd/tokenops)
+	log "successor: $NEXT built from $commit"
+}
+
 # assert_switch waits for the old daemon to stop itself onto the candidate, and
 # checks that the supervisor started the candidate and the API reports it.
 assert_switch() {
-	local old_pid="$1" deadline=$(($(date +%s) + SWITCH_TIMEOUT)) pid
-	wait_for_log "tokenops was replaced by an install; stopping so the supervisor starts the installed binary" "$SWITCH_TIMEOUT" \
+	local old_pid="$1" hop="${2:-1}" deadline=$(($(date +%s) + SWITCH_TIMEOUT)) pid
+	wait_for_log "tokenops was replaced by an install; stopping so the supervisor starts the installed binary" "$SWITCH_TIMEOUT" "$hop" \
 		|| die "the old daemon did not log the replacement within ${SWITCH_TIMEOUT}s (a binary that predates TOKENOPS_SUPERVISOR_LABEL cannot be supervised under a test label)"
 	log "old daemon noticed the install and stopped"
 	while :; do
@@ -292,6 +317,19 @@ assert_switch() {
 	wait_for_version "$CAND" $((deadline - $(date +%s))) || die "the API does not report $CAND within ${SWITCH_TIMEOUT}s"
 	if kill -0 "$old_pid" 2>/dev/null; then die "old daemon pid $old_pid is still running"; fi
 	log "PASS: $OLD -> $CAND: the daemon moved onto the new binary by itself"
+	SWITCHED_PID="$pid"
+}
+
+# second_hop installs the successor over the candidate with install_cmd and
+# asserts the candidate's own drift watch moves onto it.
+second_hop() {
+	local install_cmd="$1"
+	build_successor
+	"$install_cmd"
+	OLD="$CAND"
+	CAND="$NEXT"
+	log "installed $CAND over $OLD (the candidate must now switch by itself)"
+	assert_switch "$SWITCHED_PID" 2
 }
 
 # systemd_unit is the unit the gate runs: the one the daemon's supervisor check
@@ -407,6 +445,16 @@ EOF
 	log "installed $CAND over $OLD"
 
 	assert_switch "$old_pid"
+	SYSTEMD_INSTALL_DIR="$install_dir"
+	second_hop install_successor_tarball
+}
+
+# install_successor_tarball renames the successor over the candidate, as the
+# tarball upgrade did.
+install_successor_tarball() {
+	cp "$WORK/successor/tokenops" "$SYSTEMD_INSTALL_DIR/.tokenops.new"
+	chmod 755 "$SYSTEMD_INSTALL_DIR/.tokenops.new"
+	mv -f "$SYSTEMD_INSTALL_DIR/.tokenops.new" "$SYSTEMD_INSTALL_DIR/tokenops"
 }
 
 run_launchd() {
@@ -441,6 +489,19 @@ run_launchd() {
 	log "installed $CAND over $OLD"
 
 	assert_switch "$old_pid"
+	CASK_PREFIX="$prefix"
+	second_hop install_successor_cask
+}
+
+# install_successor_cask lays the successor out as the next Caskroom version
+# and removes the candidate's, as brew upgrade does.
+install_successor_cask() {
+	local cur="$CASK_PREFIX/Caskroom/tokenops/$CAND" next="$CASK_PREFIX/Caskroom/tokenops/$NEXT"
+	mkdir -p "$next"
+	cp "$WORK/successor/tokenops" "$next/tokenops"
+	ln -s "$next/tokenops" "$CASK_PREFIX/bin/tokenops.next"
+	mv -f "$CASK_PREFIX/bin/tokenops.next" "$CASK_PREFIX/bin/tokenops"
+	rm -rf "$cur"
 }
 
 # fetch_published_cask writes the published Homebrew cask into the tap, as is,
