@@ -44,6 +44,11 @@ type PlanUse struct {
 	CoveragePct  *float64 `json:"coverage_pct,omitempty"`
 	PlanTokens   int64    `json:"plan_tokens"`
 	BilledTokens int64    `json:"billed_tokens"`
+	// CoverageLimitUSD is the spend limit coverage was measured against,
+	// for a plan whose allowance is money (CoverWithinSpendLimits): the
+	// share is then of the usage within that limit, not of tokens a
+	// subscription carried. Zero otherwise.
+	CoverageLimitUSD float64 `json:"coverage_limit_usd,omitempty"`
 }
 
 // PlanUseReport is plan use per provider over [Since, Until].
@@ -327,4 +332,67 @@ func TurnsFrom(envs []*eventschema.Envelope, since, now time.Time) map[string]Pr
 		out[t.provider] = p
 	}
 	return out
+}
+
+// CoverWithinSpendLimits measures coverage for each plan in reports whose
+// spend limit is its whole allowance (HeadroomReport.SpendIsPlan): usage
+// within the limit is the plan's own, so it counts as covered, however it
+// was billed per request. Spend past the limit is overage only where the
+// vendor bills past it (Claude blocks at the organisation's limit), so the
+// covered share is the limit's part of the spend: all of it while under
+// the limit. The spend is the limit's period's, the share applied to the
+// tokens of the period measured. With no limit known nothing says what is
+// within it, so the share is not measured. Plans with windows keep the
+// share of tokens a subscription carried.
+func (r *PlanUseReport) CoverWithinSpendLimits(reports []HeadroomReport) {
+	if r == nil {
+		return
+	}
+	changed := false
+	for _, h := range reports {
+		if !h.SpendIsPlan {
+			continue
+		}
+		for i := range r.Providers {
+			u := &r.Providers[i]
+			if u.Provider != h.Provider {
+				continue
+			}
+			u.CoverageLimitUSD = 0
+			pct, ok := h.withinLimitPct()
+			if !ok {
+				u.CoveragePct = nil
+				continue
+			}
+			total := u.PlanTokens + u.BilledTokens
+			if total <= 0 {
+				continue
+			}
+			u.PlanTokens = int64(math.Round(float64(total) * pct / 100))
+			u.BilledTokens = total - u.PlanTokens
+			u.CoveragePct, u.CoverageLimitUSD = &pct, h.SpendLimitUSD
+			changed = true
+		}
+	}
+	if !changed {
+		return
+	}
+	var plan, billed int64
+	for _, u := range r.Providers {
+		plan += u.PlanTokens
+		billed += u.BilledTokens
+	}
+	r.CoveragePct = share(plan, billed)
+}
+
+// withinLimitPct is the share of the spend within the plan's limit, when
+// the limit is known.
+func (h HeadroomReport) withinLimitPct() (float64, bool) {
+	switch {
+	case h.SpendLimitUSD <= 0:
+		return 0, false
+	case h.SpendUSD <= h.SpendLimitUSD:
+		return 100, true
+	}
+	return math.Round(h.SpendLimitUSD/h.SpendUSD*1000) / 10, true
 }

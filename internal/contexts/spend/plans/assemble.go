@@ -132,7 +132,7 @@ func AssembleHeadroomInputs(ctx context.Context, reader EventReader, counts Sour
 	in.VendorWindows = VendorWindows(ctx, reader, providerOf(provider), now)
 	in.Allowances = VendorAllowances(ctx, reader, providerOf(provider), now)
 	if p.SpendDenominated {
-		in.SpendLimitUSD = lim.LimitUSD
+		in.SpendLimitUSD, in.SpendWindow = lim.LimitUSD, lim.Window
 		in.RateFactor = lim.RateFactor
 		spendIn := SpendInWindow
 		if planName == PayAsYouGo {

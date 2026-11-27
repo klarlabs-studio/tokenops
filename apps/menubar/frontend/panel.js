@@ -313,6 +313,37 @@
     return Math.round(pct) + "% of tokens";
   }
 
+  // On a plan whose allowance is money (coverage_limit_usd), coverage is
+  // of the usage within the limit: the unit is money, not tokens.
+  function coveredShare(u) {
+    if (!(u.coverage_limit_usd > 0)) return coveredTokens(u.coverage_pct);
+    var within = " within the " + money(u.coverage_limit_usd) + " limit";
+    return u.coverage_pct >= 100 ? "All" + within : Math.round(u.coverage_pct) + "%" + within;
+  }
+
+  // "1 Dec": the local date a limit resets.
+  function day(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? "" : d.getDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
+  }
+
+  // A spend limit's bar. On a plan whose allowance is money (usage-based
+  // Enterprise, pay as you go: spend_is_plan) the limit is the whole plan,
+  // reset and paced like a window; only spend bought on top of a plan's
+  // windows is extra usage. An account-wide figure is every member's
+  // spend together, titled and labelled as the account's.
+  function spendSection(r) {
+    var whole = r.spend_scope === "account";
+    var whose = whole && r.spend_scope_label ? " — " + r.spend_scope_label : "";
+    if (!whole && (r.spend_is_plan || r.plan_name === "pay-as-you-go")) {
+      var reset = r.spend_resets_at ? day(r.spend_resets_at) : "";
+      return windowSection("Monthly spend limit", r.spend_pct,
+        money(r.spend_usd) + " of " + money(r.spend_limit_usd) + " used" + (reset ? " · resets " + reset : ""), r.spend_pace);
+    }
+    return windowSection(whole ? "Account spend" : "Extra usage", r.spend_pct,
+      money(r.spend_usd) + " of " + money(r.spend_limit_usd) + " this month" + whose);
+  }
+
   // Over the last week: how full the plan's longest window got on average
   // (are the seats used?) and how much of the usage the plan carried
   // rather than an API key or a gateway.
@@ -326,9 +357,9 @@
       grid.appendChild(stat(peakLabel(u), Math.round(u.utilization_pct) + "%"));
     }
     // Pay as you go has no plan to carry tokens: the share is always 0.
-    var covered = u.coverage_pct != null && r.plan_name !== "pay-as-you-go";
-    if (u.utilization_pct == null && !covered) return;
-    if (covered) grid.appendChild(stat("Covered by plan, 7 days", coveredTokens(u.coverage_pct)));
+    var shown = u.coverage_pct != null && r.plan_name !== "pay-as-you-go";
+    if (u.utilization_pct == null && !shown) return;
+    if (shown) grid.appendChild(stat("Covered by plan, 7 days", coveredShare(u)));
     box.appendChild(grid);
     main.appendChild(box);
   }
@@ -372,12 +403,9 @@
     // operator's own: it is titled and labelled as the account's.
     var whole = r.spend_scope === "account";
     var whose = whole && r.spend_scope_label ? " — " + r.spend_scope_label : "";
-    // On pay as you go the limit is the whole plan, not extra usage.
     var cap = null;
     if (r.spend_limit_usd > 0) {
-      var spendTitle = whole ? "Account spend" : r.plan_name === "pay-as-you-go" ? "Monthly spend limit" : "Extra usage";
-      var s = windowSection(spendTitle, r.spend_pct,
-        money(r.spend_usd) + " of " + money(r.spend_limit_usd) + " this month" + whose);
+      var s = spendSection(r);
       main.appendChild(s);
       if (!whole && r.spend_source === "vendor") cap = s;
     } else if (r.spend_usd > 0) {

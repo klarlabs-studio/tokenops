@@ -201,6 +201,18 @@ func SpendWindowStart(now time.Time, window string) time.Time {
 	}
 }
 
+// SpendWindowEnd is when the spend period that began at start resets.
+func SpendWindowEnd(start time.Time, window string) time.Time {
+	switch strings.ToLower(strings.TrimSpace(window)) {
+	case "daily", "day":
+		return start.AddDate(0, 0, 1)
+	case "weekly", "week":
+		return start.AddDate(0, 0, 7)
+	default:
+		return start.AddDate(0, 1, 0)
+	}
+}
+
 // SpendInWindow is what provider's usage cost since the spend window began.
 //
 // It is the numerator of a spend-denominated plan (usage-based Enterprise),

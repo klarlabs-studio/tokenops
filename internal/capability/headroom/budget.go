@@ -149,6 +149,8 @@ func ComputeGlance(ctx context.Context, d Deps, now time.Time) (Glance, error) {
 		g.Accounts = d.Accounts()
 	}
 	g.PlanUse, g.Turns = planUse(ctx, d.Reader, now)
+	// A plan whose allowance is money covers the usage within its limit.
+	g.PlanUse.CoverWithinSpendLimits(head.Reports)
 	g.PlanAdvice = glanceAdvice(ctx, d, now)
 	g.EarlyResets = earlyResets(ctx, d, now)
 	g.PromptCache = promptcache.Current(ctx, d.Reader, now)

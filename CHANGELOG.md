@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **plans:** a usage-based Claude Enterprise seat's spend limit is shown as its plan, not as "Extra usage": the card, `tokenops status`, the menu bar and `tokenops_glance` title it "Monthly spend limit" with "$125 of $500 used · resets 1 Dec" and its pace, and "Covered by plan" counts the usage within the limit (all of it while under it) instead of reading "0% of tokens". Extra usage on Pro or Max is unchanged.
+
 ## 0.127.0 - 2026-11-26
 
 ### Added

@@ -7,6 +7,7 @@
 package cards
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"regexp"
@@ -289,6 +290,10 @@ type metric struct {
 	// blocked words a spend limit that blocks requests ("Blocked until 1
 	// Nov"); empty when it does not.
 	blocked string
+	// amount is a spend limit that is the plan's allowance in money and
+	// when it resets ("$125 of $500 used · resets 1 Dec"), shown where a
+	// window shows its reset; resetOn is that date alone, for the table.
+	amount, resetOn string
 }
 
 // detail is a "Label: value" line.
@@ -316,6 +321,9 @@ func metrics(r plans.HeadroomReport) []metric {
 	}
 	if r.SpendLimitUSD > 0 {
 		m := metric{title: spendTitle(r), pct: r.SpendPct, blocked: blockedLine(r)}
+		if r.SpendIsPlan && r.SpendScope != "account" {
+			m.amount, m.resetOn, m.pace = allowanceLine(r), resetDate(r.SpendResetsAt), r.SpendPace
+		}
 		if r.StaleSpend() {
 			m.stale = r.SpendReadAgo(time.Now())
 		}
@@ -354,15 +362,35 @@ func scopeNote(r plans.HeadroomReport) string {
 
 // spendTitle names a spend limit's bar. An account-wide figure (every
 // member of an organisation together) is the account's spend, not the
-// operator's extra usage; on pay as you go the limit is the whole plan.
+// operator's extra usage. On a plan whose allowance is money (usage-based
+// Enterprise, pay as you go) the limit is the whole plan; only spend
+// bought on top of a plan's windows is extra usage.
 func spendTitle(r plans.HeadroomReport) string {
 	switch {
 	case r.SpendScope == "account":
 		return "Account spend"
-	case r.PlanName == plans.PayAsYouGo:
+	case r.SpendIsPlan, r.PlanName == plans.PayAsYouGo:
 		return "Monthly spend limit"
 	}
 	return "Extra usage"
+}
+
+// allowanceLine is a plan's spend against its limit and when it resets:
+// "$125 of $500 used · resets 1 Dec".
+func allowanceLine(r plans.HeadroomReport) string {
+	line := money(r.SpendUSD) + " of " + money(r.SpendLimitUSD) + " used"
+	if on := resetDate(r.SpendResetsAt); on != "" {
+		line += " · resets " + on
+	}
+	return line
+}
+
+// resetDate is a reset as a local date ("1 Dec"); empty when unknown.
+func resetDate(at *time.Time) string {
+	if at == nil {
+		return ""
+	}
+	return at.Local().Format("2 Jan")
 }
 
 // details lists a plan's spend, credit and cost lines.
@@ -372,8 +400,12 @@ func details(r plans.HeadroomReport, cost *spending.ProviderCost, late bool, use
 		if u.UtilizationPct != nil {
 			out = append(out, detail{peakLabel(u), fmt.Sprintf("%.0f%%", *u.UtilizationPct), porcelain})
 		}
-		// Pay as you go has no plan to carry tokens: the share is always 0.
-		if u.CoveragePct != nil && r.PlanName != plans.PayAsYouGo {
+		// Pay as you go has no plan to carry tokens: the share is not shown.
+		switch {
+		case u.CoveragePct == nil || r.PlanName == plans.PayAsYouGo:
+		case u.CoverageLimitUSD > 0:
+			out = append(out, detail{"Covered by plan", coveredWithinLimit(*u.CoveragePct), porcelain})
+		default:
 			out = append(out, detail{"Covered by plan", coveredTokens(*u.CoveragePct), porcelain})
 		}
 	}
@@ -382,6 +414,8 @@ func details(r plans.HeadroomReport, cost *spending.ProviderCost, late bool, use
 	// limit, the bar above already says so.
 	ago := r.SpendReadAgo(time.Now())
 	switch {
+	case r.SpendLimitUSD > 0 && r.SpendIsPlan && r.SpendScope != "account":
+		// The limit's bar says what is used of it.
 	case r.SpendLimitUSD > 0:
 		out = append(out, detail{"This month", money(r.SpendUSD) + " / " + money(r.SpendLimitUSD), porcelain})
 	case r.SpendUSD > 0 && r.StaleSpend():
@@ -440,6 +474,15 @@ func coveredTokens(pct float64) string {
 		return ">99% of tokens"
 	}
 	return fmt.Sprintf("%.0f%% of tokens", pct)
+}
+
+// coveredWithinLimit is the share of a plan's usage within its spend
+// limit, which the spend bar names: the unit is money, not tokens.
+func coveredWithinLimit(pct float64) string {
+	if pct >= 100 {
+		return "all within limit"
+	}
+	return fmt.Sprintf("%.0f%% within limit", pct)
 }
 
 // usage is "$745+ · 2.24B tok": the money at API prices where a plan
@@ -559,7 +602,10 @@ func (p painter) card(r plans.HeadroomReport, cost *spending.ProviderCost, late 
 		used := p.paint(levelColor(m.pct), fmt.Sprintf("%.0f%% left", math.Max(0, 100-m.pct)))
 		out = append(out, side(spread(p.paint(porcelain, clip(m.title, inner-10)), used)))
 		out = append(out, side(p.paint(line, "[ ")+p.bar(m.pct, inner-4)+p.paint(line, " ]")))
-		if m.reset != "" {
+		switch {
+		case m.amount != "":
+			out = append(out, side(p.paint(muted, clip(m.amount, inner))))
+		case m.reset != "":
 			out = append(out, side(p.paint(muted, "Resets in "+m.reset)))
 		}
 		if m.blocked != "" {
@@ -738,7 +784,7 @@ func brief(reports []plans.HeadroomReport, opt Options, p painter) string {
 			if m.stale > 0 {
 				pace, tone = humanDuration(m.stale)+" old", warnC
 			}
-			fmt.Fprintf(&b, "%-*s  %-16s %s  %-8s  %s\n", planW, name, clip(m.title, 16), used, m.reset, p.paint(tone, pace))
+			fmt.Fprintf(&b, "%-*s  %-16s %s  %-8s  %s\n", planW, name, clip(m.title, 16), used, cmp.Or(m.reset, m.resetOn), p.paint(tone, pace))
 		}
 	}
 	return b.String()

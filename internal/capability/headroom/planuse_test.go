@@ -62,3 +62,40 @@ func TestGlanceCarriesPlanUse(t *testing.T) {
 		}
 	}
 }
+
+// A usage-based Enterprise seat's spend limit is its plan: every request
+// is billed per token, and all of it within the limit is the plan's own.
+// The glance said "Covered by plan: 0% of tokens" for such a seat.
+func TestGlanceCoversEnterpriseUsageWithinTheLimit(t *testing.T) {
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	turn := &eventschema.Envelope{Source: "claude-code-jsonl", Timestamp: now.Add(-time.Hour),
+		Attributes: map[string]string{"granularity": "assistant_turn"},
+		Payload:    &eventschema.PromptEvent{Provider: eventschema.ProviderAnthropic, CostSource: eventschema.CostSourceMetered, TotalTokens: 1000}}
+	meter := &eventschema.Envelope{Source: "claude-usage-meter", Timestamp: now.Add(-10 * time.Minute),
+		Attributes: map[string]string{"extra_usage_used": "125.00", "extra_usage_limit": "500.00", "extra_usage_currency": "USD"},
+		Payload:    &eventschema.PromptEvent{Provider: eventschema.ProviderAnthropic}}
+	deps := headroom.Deps{
+		Config: cfgWith(map[string]string{"anthropic": "claude-enterprise"}),
+		Reader: &eventsReader{envs: []*eventschema.Envelope{turn, meter}},
+	}
+	g, err := headroom.ComputeGlance(context.Background(), deps, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, ok := g.PlanUse.For("anthropic")
+	if !ok || a.CoveragePct == nil || *a.CoveragePct != 100 || a.CoverageLimitUSD != 500 {
+		t.Fatalf("plan use = %+v, want all of it covered within the $500 limit", g.PlanUse)
+	}
+	if len(g.Headroom.Reports) != 1 || !g.Headroom.Reports[0].SpendIsPlan {
+		t.Fatalf("headroom = %+v, want the limit as the plan's allowance", g.Headroom.Reports)
+	}
+	b, err := json.Marshal(g.Payload())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"coverage_pct":100`, `"coverage_limit_usd":500`, `"spend_is_plan":true`, `"spend_resets_at":"2026-12-01T00:00:00Z"`, `"spend_pace":`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("payload missing %s: %s", want, b)
+		}
+	}
+}

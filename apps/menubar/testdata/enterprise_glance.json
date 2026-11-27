@@ -1,0 +1,8 @@
+{"plan_headroom":{"reports":[{"plan_name":"claude-enterprise","display":"Claude Enterprise (usage-based)","provider":"anthropic",
+ "quota_tokens":0,"consumed_tokens":0,"consumed_pct":0,"headroom_days":0,"overage_risk":"low",
+ "signal_quality":{"level":"high","source":"claude_usage_meter"},
+ "spend_limit_usd":500,"spend_usd":125,"spend_pct":25,"spend_source":"vendor",
+ "spend_is_plan":true,"spend_resets_at":"2026-12-01T00:00:00Z",
+ "spend_pace":{"status":"behind","delta_pct":-42,"lasts_to_reset":true}}]},
+ "plan_use":{"since":"2026-11-14T00:00:00Z","until":"2026-11-21T00:00:00Z","providers":[
+  {"provider":"anthropic","coverage_pct":100,"plan_tokens":1000,"billed_tokens":0,"coverage_limit_usd":500}],"coverage_pct":100}}
