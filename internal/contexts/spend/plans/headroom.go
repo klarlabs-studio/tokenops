@@ -48,6 +48,16 @@ type HeadroomReport struct {
 	SpendLimitUnknown bool    `json:"spend_limit_unknown,omitempty"`
 	SpendUSD          float64 `json:"spend_usd,omitempty"`
 	SpendPct          float64 `json:"spend_pct,omitempty"`
+	// SpendIsPlan is a spend limit that is the plan's whole allowance: a
+	// spend-denominated plan (usage-based Enterprise, pay as you go), where
+	// usage within the limit is the plan's own. Unset, a spend limit is
+	// extra usage bought on top of a plan's windows.
+	SpendIsPlan bool `json:"spend_is_plan,omitempty"`
+	// SpendResetsAt is when the limit's period starts over, and SpendPace
+	// how the spend runs through it, as a window's: set for a limit that is
+	// the plan's allowance over a calendar period, when the limit is known.
+	SpendResetsAt *time.Time  `json:"spend_resets_at,omitempty"`
+	SpendPace     *WindowPace `json:"spend_pace,omitempty"`
 	// SpendSource says where the spend figures came from: "vendor" when
 	// the vendor reported both spend and limit, "estimate" when spend was
 	// recomputed from token counts against the configured limit.
@@ -142,6 +152,9 @@ type HeadroomInputs struct {
 	// plans read these.
 	SpendLimitUSD float64
 	SpendUSD      float64
+	// SpendWindow is the period the operator's limit covers ("monthly",
+	// "weekly", "daily"; empty is monthly), as SpendWindowStart reads it.
+	SpendWindow string
 	// VendorSpend, when set, is the vendor's own spend and limit. It
 	// replaces both SpendUSD and SpendLimitUSD: what the vendor bills
 	// outranks a recomputation from a public rate card (ADR 0003).
@@ -427,6 +440,33 @@ func AccountScopeLabel(scope, accountID string) string {
 // rates from the first token has no window, and rendering an empty one would
 // invite the reader to believe there is a cap somewhere they are under.
 func computeSpendHeadroom(p Plan, in HeadroomInputs) HeadroomReport {
+	report := spendFigures(p, in)
+	asAllowance(&report, in)
+	return report
+}
+
+// asAllowance marks a spend-denominated plan's limit as the plan's whole
+// allowance and, when the limit is known over a calendar period, sets when
+// it resets and how the spend paces through it, as a window's. A vendor's
+// figure is this calendar month's (LatestVendorSpend); one over a trailing
+// period has no reset to pace against, and a stale one no current pace.
+func asAllowance(report *HeadroomReport, in HeadroomInputs) {
+	report.SpendIsPlan = true
+	if report.SpendLimitUSD <= 0 || report.SpendStale || report.SpendTrailingDays > 0 {
+		return
+	}
+	window := in.SpendWindow
+	if report.SpendSource == "vendor" {
+		window = "monthly"
+	}
+	start := SpendWindowStart(in.Now, window)
+	end := SpendWindowEnd(start, window)
+	report.SpendResetsAt = &end
+	report.SpendPace = VendorWindow{UsedPct: report.SpendPct, Duration: end.Sub(start), ResetsAt: end}.PaceAt(in.Now)
+}
+
+// spendFigures is a spend-denominated plan's spend against its limit.
+func spendFigures(p Plan, in HeadroomInputs) HeadroomReport {
 	report := HeadroomReport{
 		PlanName:      p.Name,
 		Display:       p.Display,

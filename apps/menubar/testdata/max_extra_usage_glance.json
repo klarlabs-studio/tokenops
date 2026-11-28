@@ -1,0 +1,7 @@
+{"plan_headroom":{"reports":[{"plan_name":"claude-max","display":"Claude Max","provider":"anthropic",
+ "quota_tokens":0,"consumed_tokens":0,"consumed_pct":0,"headroom_days":0,"overage_risk":"low",
+ "signal_quality":{"level":"high","source":"claude_usage_meter"},
+ "windows":[{"name":"5h","used_pct":20,"resets_in":"2h0m0s"}],
+ "spend_limit_usd":100,"spend_usd":40,"spend_pct":40,"spend_source":"vendor"}]},
+ "plan_use":{"since":"2026-11-14T00:00:00Z","until":"2026-11-21T00:00:00Z","providers":[
+  {"provider":"anthropic","coverage_pct":90,"plan_tokens":900,"billed_tokens":100}],"coverage_pct":90}}

@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- **plans:** a usage-based Claude Enterprise seat's spend limit is shown as its plan, not as "Extra usage": the card, `tokenops status`, the menu bar and `tokenops_glance` title it "Monthly spend limit" with "$125 of $500 used · resets 1 Dec" and its pace, and "Covered by plan" counts the usage within the limit (all of it while under it) instead of reading "0% of tokens". Extra usage on Pro or Max is unchanged.
 - **vendor-usage:** connecting Cursor with its own sign-in (`setup cursor --use-app-login`) failed with "the sign-in query failed" on any Mac where Cursor is used a lot: its `state.vscdb` also holds the chats and runs to gigabytes, and TokenOps read a copy cut off at 256 MB. Sign-ins kept in an app's SQLite database are now read in place, read-only, without copying; a copy is made only when the database cannot be opened read-only in place, and a database too large to copy whole is refused with its size instead of being cut off. The error now says why SQLite refused.
 - **menu bar:** a tool's details under **Connect…** no longer open out of sight. A row near the bottom of the panel opened its command and buttons below the fold, with no scrollbar to show they were there, so Connect… seemed only to change into Close. The opened details now scroll into view, the panel keeps its scroll position as it refreshes, and the details area shows a thin scrollbar. **Copy command** is the row's main button and says "Copied".
 

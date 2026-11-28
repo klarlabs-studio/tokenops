@@ -5030,16 +5030,47 @@
                                 },
                                 "type": "object"
                               },
+                              "spend_is_plan": {
+                                "type": "boolean"
+                              },
                               "spend_limit_unknown": {
                                 "type": "boolean"
                               },
                               "spend_limit_usd": {
                                 "type": "number"
                               },
+                              "spend_pace": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "basis": {
+                                    "type": "string"
+                                  },
+                                  "delta_pct": {
+                                    "type": "number"
+                                  },
+                                  "lasts_to_reset": {
+                                    "type": "boolean"
+                                  },
+                                  "runs_out_in_ns": {
+                                    "type": "integer"
+                                  },
+                                  "status": {
+                                    "type": "string"
+                                  },
+                                  "too_early": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "type": "object"
+                              },
                               "spend_pct": {
                                 "type": "number"
                               },
                               "spend_read_at": {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              "spend_resets_at": {
                                 "format": "date-time",
                                 "type": "string"
                               },
@@ -5183,6 +5214,9 @@
                             "properties": {
                               "billed_tokens": {
                                 "type": "integer"
+                              },
+                              "coverage_limit_usd": {
+                                "type": "number"
                               },
                               "coverage_pct": {
                                 "type": "number"
@@ -6295,16 +6329,47 @@
                             },
                             "type": "object"
                           },
+                          "spend_is_plan": {
+                            "type": "boolean"
+                          },
                           "spend_limit_unknown": {
                             "type": "boolean"
                           },
                           "spend_limit_usd": {
                             "type": "number"
                           },
+                          "spend_pace": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "basis": {
+                                "type": "string"
+                              },
+                              "delta_pct": {
+                                "type": "number"
+                              },
+                              "lasts_to_reset": {
+                                "type": "boolean"
+                              },
+                              "runs_out_in_ns": {
+                                "type": "integer"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "too_early": {
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "spend_pct": {
                             "type": "number"
                           },
                           "spend_read_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "spend_resets_at": {
                             "format": "date-time",
                             "type": "string"
                           },
@@ -7571,6 +7636,9 @@
                             "properties": {
                               "billed_tokens": {
                                 "type": "integer"
+                              },
+                              "coverage_limit_usd": {
+                                "type": "number"
                               },
                               "coverage_pct": {
                                 "type": "number"
