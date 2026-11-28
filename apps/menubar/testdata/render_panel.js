@@ -6,7 +6,6 @@
 
 const fs = require("fs");
 const path = require("path");
-const vm = require("vm");
 
 function element(tag) {
   const e = {
@@ -56,13 +55,13 @@ const window = {
     },
   },
 };
-const context = vm.createContext({
-  window, document, console, Date, Math, JSON, isNaN, isFinite, Promise, String, Number,
-  setTimeout, clearTimeout, setInterval, clearInterval,
+// panel.js is a browser script: it reads window, document and localStorage as
+// globals. Provide them, then load it as Node loads any module of this repo.
+Object.assign(globalThis, {
+  window, document,
   localStorage: { getItem() { return null; }, setItem() {} },
 });
-const src = fs.readFileSync(path.join(__dirname, "..", "frontend", "panel.js"), "utf8");
-vm.runInContext(src, context, { filename: "panel.js" });
+require(path.join(__dirname, "..", "frontend", "panel.js"));
 
 function dump(e, depth, out) {
   if (e.hidden) return;
