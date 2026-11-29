@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.128.0 - 2026-11-29
+
 ### Added
 
 - **menu bar:** **Connect…** on a tool TokenOps can read with that tool's own sign-in, such as Cursor's desktop app, now connects it for you. It shows what would be read, the one host it is sent to and that nothing secret is stored, the same words `tokenops vendor-usage setup cursor --use-app-login` prints, and says beforehand when macOS will ask about Cursor's "Cursor Safe Storage" Keychain item. **Allow** connects it: the row says "Connected — reading Cursor's plan" and becomes the plan within a minute, or says in plain words why not ("Sign in to Cursor, then try again"). The daemon does the work (`POST /api/connections/connect`, audited); the CLI flow is unchanged.
