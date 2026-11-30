@@ -167,3 +167,22 @@ func TestAppLoginTokenNeverReachesTheLog(t *testing.T) {
 		t.Errorf("log:\n%s", logs.String())
 	}
 }
+
+// A granted sign-in macOS refuses to the daemon's quiet Keychain read says
+// how to let the daemon read it: the setup command and Always Allow.
+func TestGrantedReadRefusedByTheKeychainSaysHowToAllowIt(t *testing.T) {
+	located := applogin.Located{Item: "Cursor Safe Storage", Spec: providers.AppLoginItem{
+		App: "Cursor", Kind: providers.AppLoginKeychain, Service: "Cursor Safe Storage", Fields: []string{""}}}
+	env := applogin.Env{Keychain: func(i keychain.Item) (string, error) {
+		return "", keychain.ErrInteractionRequired
+	}}
+	_, err := grantedRead(context.Background(), "cursor", located, env)
+	if !errors.Is(err, keychain.ErrInteractionRequired) {
+		t.Fatalf("err = %v; want ErrInteractionRequired", err)
+	}
+	for _, want := range []string{"tokenops vendor-usage setup cursor --use-app-login", "Always Allow"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %q; want it to name %q", err, want)
+		}
+	}
+}

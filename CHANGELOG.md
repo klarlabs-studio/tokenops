@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Keychain:** **Always Allow** now lets the daemon read the item. Setup asked macOS through `/usr/bin/security`, so Always Allow trusted that program, not TokenOps, and the daemon's own quiet read was refused from then on. The panel showed no plan and gave no reason. This hit Cursor's "Cursor Safe Storage" (Cursor connected but never got a menu bar tab), Claude Code's Keychain sign-in (`setup claude-code --keychain`) and browser cookies. TokenOps now asks in its own process, so the prompt names TokenOps and Always Allow covers the daemon, which runs the same signed binary. If you allowed it before, run the setup again (`tokenops vendor-usage setup cursor --use-app-login`) and choose **Always Allow**. A refused read now says so and names that command.
+
 ## 0.128.0 - 2026-11-29
 
 ### Added

@@ -49,30 +49,37 @@ func Quiet(item Item) (string, error) { return quiet(item) }
 // securityNotFound is /usr/bin/security's exit status for a missing item.
 const securityNotFound = 44
 
-// Prompting reads item through /usr/bin/security, which asks the operator
-// to allow it when the item's access list does not already include
-// TokenOps, waiting at most wait for the answer.
+// Prompting reads item in this process, through Security.framework, so
+// macOS asks the operator to allow TokenOps itself when the item's access
+// list does not include it yet, and waits at most wait for the answer.
+//
+// The prompt has to come from this binary: Always Allow adds the program
+// that asked to the item's access list. Asked through /usr/bin/security,
+// it trusted /usr/bin/security, and the daemon (this same signed binary,
+// `tokenops start`) was still refused every quiet read afterwards. The
+// access list holds the binary's designated requirement (its identifier
+// and team), so the answer outlasts an upgrade.
+//
+// When wait runs out the read is abandoned, but macOS keeps the prompt up
+// until it is answered; quiet reads in this process wait for that answer.
 func Prompting(ctx context.Context, item Item, wait time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	args := []string{"find-generic-password", "-w", "-s", item.Service}
-	if item.Account != "" {
-		args = append(args, "-a", item.Account)
+	type answer struct {
+		v   string
+		err error
 	}
-	out, err := exec.CommandContext(ctx, "/usr/bin/security", args...).Output() //nolint:gosec // fixed binary; service and account come from TokenOps' own tables
-	if err != nil {
-		var ee *exec.ExitError
-		switch {
-		case ctx.Err() != nil:
-			return "", fmt.Errorf("%w: the prompt for %s went unanswered after %s", ErrDenied, item, wait)
-		case errors.As(err, &ee) && ee.ExitCode() == securityNotFound:
-			return "", ErrNotFound
-		case errors.As(err, &ee):
-			return "", fmt.Errorf("%w: %s (security exit %d)", ErrDenied, item, ee.ExitCode())
-		}
-		return "", fmt.Errorf("keychain: read %s: %w", item, err)
+	done := make(chan answer, 1)
+	go func() {
+		v, err := prompting(item)
+		done <- answer{v, err}
+	}()
+	select {
+	case a := <-done:
+		return a.v, a.err
+	case <-ctx.Done():
+		return "", fmt.Errorf("%w: the prompt for %s went unanswered after %s", ErrDenied, item, wait)
 	}
-	return strings.TrimSpace(string(out)), nil
 }
 
 // Login is an application's sign-in kept as an internet password: the

@@ -11,7 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 )
 
-// The quiet read calls Security.framework's SecItemCopyMatching through
+// Both reads call Security.framework's SecItemCopyMatching through
 // purego, since the macOS binaries are built without cgo. It forbids UI
 // three ways, because on the login keychain, where browser and Claude
 // Code items live, no single one is enough: kSecUseAuthenticationUI set to
@@ -25,6 +25,7 @@ const (
 	errSecItemNotFound          = -25300
 	errSecInteractionNotAllowed = -25308
 	errSecAuthFailed            = -25293
+	errSecUserCanceled          = -128
 	kCFStringEncodingUTF8       = 0x08000100
 )
 
@@ -117,11 +118,21 @@ func (s *security) str(v string) uintptr { return s.cfStringCreate(0, v, kCFStri
 // test's own, so it never reads the operator's keychains.
 var testKeychainPath string
 
-// interactionMu serialises quiet reads: the legacy keychain's interaction
-// switch is process-wide, and each read restores what it found.
+// interactionMu serialises reads: the legacy keychain's interaction switch
+// is process-wide, and each read restores what it found. A prompting read
+// holds it until the operator answers.
 var interactionMu sync.Mutex
 
-func quiet(item Item) (string, error) {
+func quiet(item Item) (string, error) { return copyMatching(item, false) }
+
+// prompting reads item letting macOS ask the operator: the prompt names
+// this binary, and Always Allow adds it to the item's access list.
+func prompting(item Item) (string, error) { return copyMatching(item, true) }
+
+// copyMatching reads item with SecItemCopyMatching. A quiet read forbids
+// any UI; an interactive one allows it, holding the interaction switch on
+// until the operator answers.
+func copyMatching(item Item, interactive bool) (string, error) {
 	s, err := load()
 	if err != nil {
 		return "", err
@@ -132,35 +143,46 @@ func quiet(item Item) (string, error) {
 	if s.getInteraction(&allowed) == 0 {
 		defer s.setInteraction(allowed)
 	}
-	s.setInteraction(false)
+	s.setInteraction(interactive)
 
-	// An LAContext that may not interact, as kSecUseAuthenticationContext.
-	ctx := objc.ID(objc.GetClass("LAContext")).Send(objc.RegisterName("new"))
-	if ctx == 0 {
-		return "", fmt.Errorf("keychain: could not create an LAContext")
-	}
-	defer ctx.Send(objc.RegisterName("release"))
-	ctx.Send(objc.RegisterName("setInteractionNotAllowed:"), true)
-
-	// The Security constants are CFStrings with these values; equal
-	// strings are equal keys, so they are built rather than looked up.
 	pairs := [][2]uintptr{
 		{s.str("class"), s.str("genp")},         // kSecClass: kSecClassGenericPassword
 		{s.str("svce"), s.str(item.Service)},    // kSecAttrService
 		{s.str("m_Limit"), s.str("m_LimitOne")}, // kSecMatchLimit: kSecMatchLimitOne
-		{s.str("u_AuthUI"), s.str("u_AuthUIF")}, // kSecUseAuthenticationUI: ...UIFail
 	}
 	if item.Account != "" {
 		pairs = append(pairs, [2]uintptr{s.str("acct"), s.str(item.Account)}) // kSecAttrAccount
 	}
-	keys := make([]uintptr, 0, len(pairs)+1)
-	values := make([]uintptr, 0, len(pairs)+1)
+	if !interactive {
+		pairs = append(pairs, [2]uintptr{s.str("u_AuthUI"), s.str("u_AuthUIF")}) // kSecUseAuthenticationUI: ...UIFail
+	}
+	defer func() {
+		for _, p := range pairs {
+			s.cfRelease(p[0])
+			s.cfRelease(p[1])
+		}
+	}()
+	keys := make([]uintptr, 0, len(pairs)+3)
+	values := make([]uintptr, 0, len(pairs)+3)
+	if !interactive {
+		// An LAContext that may not interact, as kSecUseAuthenticationContext.
+		ctx := objc.ID(objc.GetClass("LAContext")).Send(objc.RegisterName("new"))
+		if ctx == 0 {
+			return "", fmt.Errorf("keychain: could not create an LAContext")
+		}
+		defer ctx.Send(objc.RegisterName("release"))
+		ctx.Send(objc.RegisterName("setInteractionNotAllowed:"), true)
+		authContext := s.str("u_AuthCtx") // kSecUseAuthenticationContext
+		defer s.cfRelease(authContext)
+		keys, values = append(keys, authContext), append(values, uintptr(ctx))
+	}
+	// The Security constants are CFStrings with these values; equal
+	// strings are equal keys, so they are built rather than looked up.
 	for _, p := range pairs {
 		keys, values = append(keys, p[0]), append(values, p[1])
 	}
-	returnData := s.str("r_Data")     // kSecReturnData
-	authContext := s.str("u_AuthCtx") // kSecUseAuthenticationContext
-	keys, values = append(keys, returnData, authContext), append(values, s.cfTrue, uintptr(ctx))
+	returnData := s.str("r_Data") // kSecReturnData
+	keys, values = append(keys, returnData), append(values, s.cfTrue)
 	var searchList, keychain uintptr
 	if testKeychainPath != "" {
 		if status := s.keychainOpen(testKeychainPath, &keychain); status != 0 {
@@ -172,12 +194,7 @@ func quiet(item Item) (string, error) {
 		defer s.cfRelease(matchList)
 	}
 	defer func() {
-		for _, p := range pairs {
-			s.cfRelease(p[0])
-			s.cfRelease(p[1])
-		}
 		s.cfRelease(returnData)
-		s.cfRelease(authContext)
 		if searchList != 0 {
 			s.cfRelease(searchList)
 			s.cfRelease(keychain)
@@ -194,7 +211,10 @@ func quiet(item Item) (string, error) {
 	case 0:
 	case errSecItemNotFound:
 		return "", ErrNotFound
-	case errSecInteractionNotAllowed, errSecAuthFailed:
+	case errSecInteractionNotAllowed, errSecAuthFailed, errSecUserCanceled:
+		if interactive {
+			return "", fmt.Errorf("%w: %s", ErrDenied, item)
+		}
 		return "", fmt.Errorf("%w: %s", ErrInteractionRequired, item)
 	default:
 		return "", fmt.Errorf("keychain: read %s: OSStatus %d", item, status)
