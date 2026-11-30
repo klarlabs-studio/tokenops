@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -196,10 +197,21 @@ func grantedCredentials(cfg config.Config, readers []accounts.Reader, env applog
 		out = append(out, accounts.Credential{Endpoint: endpoint, Origin: grantOrigin, AppLogin: true,
 			Remedy: "sign in again with " + g.App + "; `tokenops vendor-usage setup " + id + " --revoke-app-login` stops reading it",
 			Resolve: func(ctx context.Context) (string, error) {
-				return applogin.Read(ctx, located, env)
+				return grantedRead(ctx, id, located, env)
 			}})
 	}
 	return out
+}
+
+// grantedRead reads a granted sign-in. When macOS refuses the quiet read of
+// the Keychain item that opens it, the reason says how to let the daemon
+// read it: the operator's Always Allow given to another program does not.
+func grantedRead(ctx context.Context, id string, located applogin.Located, env applogin.Env) (string, error) {
+	v, err := applogin.Read(ctx, located, env)
+	if errors.Is(err, keychain.ErrInteractionRequired) {
+		return "", fmt.Errorf("%w; run `tokenops vendor-usage setup %s --use-app-login` and choose Always Allow when macOS asks", err, id)
+	}
+	return v, err
 }
 
 // vendorAccountCredentials is every credential the account poller tries on
