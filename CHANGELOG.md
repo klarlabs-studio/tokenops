@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.128.2 - 2026-12-01
+
 ### Fixed
 
 - **status line:** Claude's share no longer jumps down and back up when more than one Claude Code session is open. Each session reports the figures from its own last request, and an idle one kept repeating its old, lower share between the fresh readings. Claude's weekly share swung between 20% and 50% that way. A lower share on the same schedule, repeated unchanged by the session that sent it, now leaves the newer reading in place. A real reset still shows at once, because the reporting session's own figure changes.
