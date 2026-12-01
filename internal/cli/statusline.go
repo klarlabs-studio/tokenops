@@ -78,6 +78,7 @@ func (s claudeStatus) limitsReading(now time.Time) claudelimits.Reading {
 	}
 	return claudelimits.Reading{
 		ObservedAt: now.UTC(),
+		SessionID:  s.SessionID,
 		FiveHour:   conv(s.RateLimits.FiveHour),
 		SevenDay:   conv(s.RateLimits.SevenDay),
 		SpendLimit: conv(s.RateLimits.SpendLimit),
