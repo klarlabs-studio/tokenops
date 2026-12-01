@@ -5,6 +5,9 @@
 ### Fixed
 
 - **status line:** Claude's share no longer jumps down and back up when more than one Claude Code session is open. Each session reports the figures from its own last request, and an idle one kept repeating its old, lower share between the fresh readings. Claude's weekly share swung between 20% and 50% that way. A lower share on the same schedule, repeated unchanged by the session that sent it, now leaves the newer reading in place. A real reset still shows at once, because the reporting session's own figure changes.
+- **plans:** plan advice now accounts for every early reset in the period, not only those in the last 8 days. It also recognises Claude's reset, which empties the window but keeps its reset time, and it no longer treats a reset as a free fresh window for a larger plan. A larger plan would not have needed your reset credit, so it is now judged on your full demand: the usage before each reset counts on top of the usage after it, on the original schedule. On a month with four Codex credits redeemed, Pro 200 had read as never running out; it now runs out once, at 142%, and only Pro 500 covers every week. The plan you are on keeps the windows as they happened.
+  - A reset paid for with a banked credit is named as yours ("you reset the weekly window early with a reset credit") and is no longer reported as the vendor's. The "reset early" finding leaves it out.
+  - A stale reading from an idle Claude Code session, which repeats an old lower share between fresh ones, is not taken for a reset.
 
 ## 0.128.1 - 2026-11-30
 
