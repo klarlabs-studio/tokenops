@@ -61,3 +61,15 @@ func TestNoEarlyResetNoFinding(t *testing.T) {
 		t.Errorf("findings %+v", r.Findings)
 	}
 }
+
+// A reset credit the operator redeemed is their own doing: no finding.
+func TestARedeemedResetIsNotAFinding(t *testing.T) {
+	early := codexEarlyReset()
+	early.Redeemed = true
+	r := Compute(Inputs{Glance: &headroom.Glance{EarlyResets: []plans.EarlyReset{early}}})
+	for _, f := range r.Findings {
+		if strings.Contains(f.Key, "early-reset") {
+			t.Errorf("finding for a redeemed reset: %+v", f)
+		}
+	}
+}

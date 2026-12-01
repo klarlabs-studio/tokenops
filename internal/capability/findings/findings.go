@@ -174,9 +174,13 @@ func providerVendor(provider, display string) string {
 // earlyResetFindings says a window reset before the time its vendor gave,
 // for the day after it did. Nothing the operator did explains the drop in
 // use, so the finding names the window's before and after, and how early.
+// A reset credit the operator redeemed is their own doing, and not told.
 func earlyResetFindings(rs []plans.EarlyReset) []Finding {
 	out := make([]Finding, 0, len(rs))
 	for _, r := range rs {
+		if r.Redeemed {
+			continue
+		}
 		out = append(out, Finding{
 			Key:   key(KindPlan, r.Provider, "early-reset", r.Name),
 			Kind:  KindPlan,

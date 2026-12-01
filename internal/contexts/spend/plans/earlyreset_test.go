@@ -75,9 +75,22 @@ func TestDetectEarlyReset(t *testing.T) {
 			cur:  weekly("5h", 0, earlyNewAt, earlyNewReset, weekDuration),
 		},
 		{
-			name: "reset did not move later",
+			// Anthropic's reset empties the window and keeps its schedule.
+			name: "emptied on the same schedule",
 			prev: prev,
 			cur:  weekly("week", 0, earlyNewAt, earlyOldReset, weekDuration),
+			want: true,
+		},
+		{
+			// Two sessions reporting different shares of one window.
+			name: "a share that falls on the same schedule",
+			prev: prev,
+			cur:  weekly("week", 20, earlyNewAt, earlyOldReset, weekDuration),
+		},
+		{
+			name: "reset moved earlier",
+			prev: prev,
+			cur:  weekly("week", 0, earlyNewAt, earlyOldReset.Add(-time.Hour), weekDuration),
 		},
 		{
 			name: "reading before the previous one",
@@ -219,5 +232,92 @@ func TestHistoryChangedBetween(t *testing.T) {
 	}
 	if h.ChangedBetween("openai", earlyNewAt, earlyNewAt.Add(time.Hour)) {
 		t.Error("another provider's change counts")
+	}
+}
+
+// withCredits is a reading that also says how many reset credits are banked.
+func withCredits(e *eventschema.Envelope, n int) *eventschema.Envelope {
+	e.Attributes["allowances_available"] = strconv.Itoa(n)
+	return e
+}
+
+// Plan advice asks about a month: a reset weeks back is found, not only
+// those within the glance's last eight days.
+func TestEarlyResetsInLooksAcrossThePeriodAsked(t *testing.T) {
+	envs := []*eventschema.Envelope{
+		codexReading(earlyPrevAt, 62, earlyOldReset),
+		codexReading(earlyNewAt, 0, earlyNewReset),
+	}
+	now := earlyNewAt.Add(20 * 24 * time.Hour)
+	got := EarlyResetsIn(envs, eventschema.ProviderOpenAI, now.Add(-30*24*time.Hour), now, func(time.Time, time.Time) bool { return false })
+	if len(got) != 1 {
+		t.Fatalf("got %d early resets 20 days back, want 1: %+v", len(got), got)
+	}
+}
+
+// A reset with one reset credit fewer banked after it is the operator's,
+// redeemed; one with the count unchanged, or not reported, is not.
+func TestEarlyResetsInTellsARedeemedCredit(t *testing.T) {
+	now := earlyNewAt.Add(2 * time.Hour)
+	never := func(time.Time, time.Time) bool { return false }
+	cases := []struct {
+		name         string
+		before, then int
+		want         bool
+	}{
+		{"one credit fewer", 3, 2, true},
+		{"the same count", 2, 2, false},
+		{"not reported", -1, -1, false},
+		{"reported by the readings either side", 3, 2, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prev, cur := codexReading(earlyPrevAt, 100, earlyOldReset), codexReading(earlyNewAt, 0, earlyNewReset)
+			if tc.before >= 0 {
+				prev, cur = withCredits(prev, tc.before), withCredits(cur, tc.then)
+			}
+			envs := []*eventschema.Envelope{prev, cur}
+			if tc.name == "reported by the readings either side" {
+				// Codex's session logs read the same window without the count.
+				prev, cur = codexReading(earlyPrevAt, 100, earlyOldReset), codexReading(earlyNewAt, 0, earlyNewReset)
+				prev.Source, cur.Source = "codex-jsonl", "codex-jsonl"
+				envs = []*eventschema.Envelope{
+					withCredits(codexReading(earlyPrevAt.Add(-15*time.Minute), 100, earlyOldReset), 3), prev, cur,
+					withCredits(codexReading(earlyNewAt.Add(15*time.Minute), 0, earlyNewReset), 2),
+				}
+			}
+			got := EarlyResetsIn(envs, eventschema.ProviderOpenAI, now.Add(-EarlyResetVisibleFor), now, never)
+			if len(got) != 1 || got[0].Redeemed != tc.want {
+				t.Fatalf("got %+v, want one reset with Redeemed %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// An idle Claude Code session repeats an old, lower share between the fresh
+// readings: the drop on an unchanged schedule is followed by the window back
+// where it was, so it is not a reset. A real reset stays low.
+func TestEarlyResetsInIgnoresAStaleReadingOnTheSameSchedule(t *testing.T) {
+	reset := earlyNewAt.Add(3 * time.Hour)
+	reading := func(at time.Time, used float64) *eventschema.Envelope {
+		return &eventschema.Envelope{Source: "claude-code-statusline", Timestamp: at, Attributes: map[string]string{
+			"five_hour_used_pct": strconv.FormatFloat(used, 'f', 2, 64),
+			"five_hour_reset_at": reset.Format(time.RFC3339),
+		}}
+	}
+	never := func(time.Time, time.Time) bool { return false }
+	now := earlyNewAt.Add(time.Hour)
+	stale := []*eventschema.Envelope{
+		reading(earlyNewAt.Add(-3*time.Minute), 64), reading(earlyNewAt.Add(-2*time.Minute), 76),
+		reading(earlyNewAt.Add(-time.Minute), 3), reading(earlyNewAt, 100),
+	}
+	if got := EarlyResetsIn(stale, eventschema.ProviderAnthropic, now.Add(-EarlyResetVisibleFor), now, never); len(got) != 0 {
+		t.Errorf("a stale reading between fresh ones read as %d resets: %+v", len(got), got)
+	}
+	real := []*eventschema.Envelope{
+		reading(earlyNewAt.Add(-2*time.Minute), 76), reading(earlyNewAt.Add(-time.Minute), 3), reading(earlyNewAt, 9),
+	}
+	if got := EarlyResetsIn(real, eventschema.ProviderAnthropic, now.Add(-EarlyResetVisibleFor), now, never); len(got) != 1 {
+		t.Errorf("a reset that stays low read as %d resets, want 1", len(got))
 	}
 }

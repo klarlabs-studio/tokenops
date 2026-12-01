@@ -38,6 +38,31 @@ const (
 // resetMoveTolerance absorbs drift between the two readings' reset times.
 const resetMoveTolerance = time.Minute
 
+// rebounds reports whether a drop on an unchanged schedule was a stale
+// reading, not a reset: a later reading of the same schedule is back at the
+// share the window had before the drop. Several Claude Code sessions each
+// report the window, and one left idle repeats an old, lower share between
+// the fresh ones; after a real reset the share starts again from zero and
+// does not return to where it was within the same schedule.
+func rebounds(prev, cur VendorWindow, later []VendorWindow) bool {
+	if !sameSchedule(prev, cur) {
+		return false
+	}
+	for _, w := range later {
+		if sameSchedule(prev, w) && w.UsedPct >= prev.UsedPct {
+			return true
+		}
+	}
+	return false
+}
+
+// sameSchedule is a window whose reset time did not move between the two
+// readings.
+func sameSchedule(prev, cur VendorWindow) bool {
+	d := cur.ResetsAt.Sub(prev.ResetsAt)
+	return d >= -resetMoveTolerance && d <= resetMoveTolerance
+}
+
 // EarlyReset is one window's early reset: what the window showed before,
 // and what the first reading after it showed.
 type EarlyReset struct {
@@ -51,6 +76,10 @@ type EarlyReset struct {
 	UsedPct        float64       `json:"used_pct"`
 	ObservedAt     time.Time     `json:"observed_at"`
 	ResetsAt       time.Time     `json:"resets_at"`
+	// Redeemed is a reset the operator paid for with a banked reset credit:
+	// the vendor's count of them fell between the two readings. Otherwise
+	// the vendor reset the window, or the readings do not say who did.
+	Redeemed bool `json:"redeemed,omitempty"`
 }
 
 // Earliness is how early the reset came, at least: the window reset after
@@ -77,7 +106,7 @@ func DetectEarlyReset(prev, cur VendorWindow, planChanged bool) (EarlyReset, boo
 		prev.ResetsAt.IsZero() || cur.ResetsAt.IsZero(),
 		prev.UsedPct < EarlyResetMinUsed || cur.UsedPct > EarlyResetMaxUsed,
 		prev.ResetsAt.Sub(cur.ObservedAt) <= EarlyResetMargin,
-		!cur.ResetsAt.After(prev.ResetsAt.Add(resetMoveTolerance)),
+		!cur.ResetsAt.After(prev.ResetsAt.Add(resetMoveTolerance)) && !sameSchedule(prev, cur),
 		cur.ResetsAt.Sub(cur.ObservedAt) > cur.Duration+notStartedTolerance:
 		return EarlyReset{}, false
 	}
@@ -97,7 +126,9 @@ func EarlyResetsIn(envs []*eventschema.Envelope, provider eventschema.Provider, 
 	if parse == nil {
 		return nil
 	}
-	series := windowSeries(envs, parse, sources, now.Add(-EarlyResetLookback))
+	// The reading before a reset is at most a window before it, so the
+	// series starts that far before the first reset asked about.
+	series := windowSeries(envs, parse, sources, since.Add(-EarlyResetLookback))
 	var out []EarlyReset
 	for _, rs := range series {
 		for i := 1; i < len(rs); i++ {
@@ -106,8 +137,10 @@ func EarlyResetsIn(envs []*eventschema.Envelope, provider eventschema.Provider, 
 				continue
 			}
 			planChanged := planChangedBetween(prev.at, cur.at) || planTypeChanged(prev.plan, cur.plan)
-			if er, ok := DetectEarlyReset(prev.window, cur.window, planChanged); ok {
+			if er, ok := DetectEarlyReset(prev.window, cur.window, planChanged); ok && !rebounds(prev.window, cur.window, windowsOf(rs[i+1:])) {
 				er.Provider = string(provider)
+				before, after := creditsBefore(rs[:i]), creditsAfter(rs[i:], cur.at.Add(time.Hour))
+				er.Redeemed = before >= 0 && after >= 0 && after < before
 				out = append(out, er)
 			}
 		}
@@ -122,6 +155,9 @@ type seriesPoint struct {
 	at     time.Time
 	plan   string
 	window VendorWindow
+	// credits is the reset credits the vendor said were banked; -1 when the
+	// reading does not say.
+	credits int
 }
 
 // windowSeries groups the readings of each window into time order.
@@ -133,7 +169,8 @@ func windowSeries(envs []*eventschema.Envelope, parse func(map[string]string, ti
 		}
 		for _, w := range stamp(parse(e.Attributes, e.Timestamp), e, e.Timestamp) {
 			key := w.Name + "|" + w.VendorLabel
-			series[key] = append(series[key], seriesPoint{at: e.Timestamp, plan: e.Attributes["plan_type"], window: w})
+			series[key] = append(series[key], seriesPoint{at: e.Timestamp, plan: e.Attributes["plan_type"], window: w,
+				credits: bankedCredits(e.Attributes)})
 		}
 	}
 	for _, rs := range series {
@@ -144,4 +181,49 @@ func windowSeries(envs []*eventschema.Envelope, parse func(map[string]string, ti
 
 func planTypeChanged(prev, cur string) bool {
 	return prev != "" && cur != "" && prev != cur
+}
+
+// bankedCredits is the reset credits a reading says are banked, or -1 when
+// it does not report allowances.
+func bankedCredits(attrs map[string]string) int {
+	a, ok := parseAllowances(attrs)
+	if !ok {
+		return -1
+	}
+	return a.Available
+}
+
+// windowsOf is the windows of a series' points.
+func windowsOf(pts []seriesPoint) []VendorWindow {
+	out := make([]VendorWindow, len(pts))
+	for i, p := range pts {
+		out[i] = p.window
+	}
+	return out
+}
+
+// creditsBefore is the reset credits the last reading that reports them
+// said were banked, or -1. A window is read by more than one source (Codex's
+// session logs and its app server) and only one of them reports credits.
+func creditsBefore(pts []seriesPoint) int {
+	for i := len(pts) - 1; i >= 0; i-- {
+		if pts[i].credits >= 0 {
+			return pts[i].credits
+		}
+	}
+	return -1
+}
+
+// creditsAfter is the reset credits the first reading that reports them,
+// no later than by, said were banked, or -1.
+func creditsAfter(pts []seriesPoint, by time.Time) int {
+	for _, p := range pts {
+		if p.at.After(by) {
+			break
+		}
+		if p.credits >= 0 {
+			return p.credits
+		}
+	}
+	return -1
 }
