@@ -152,3 +152,40 @@ func TestAnOlderWriteKeepsOnlyWhatCameBefore(t *testing.T) {
 		t.Fatalf("got %+v, earlier %d", got.FiveHour, len(got.Earlier))
 	}
 }
+
+// Each Claude Code session reports the windows from its own last request,
+// and an idle one keeps repeating that older, lower share between the fresh
+// readings of the active session. A share lower on the same schedule that
+// its session reported before unchanged is stale and does not replace the
+// reading; a session whose own figure changed, as after a reset, does.
+func TestAnIdleSessionsRepeatedShareDoesNotLowerTheReading(t *testing.T) {
+	path := filepath.Join(t.TempDir(), fileName)
+	const reset = int64(1796000000)
+	at := time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC)
+	write := func(session string, minute int, fiveHour float64) Reading {
+		t.Helper()
+		r := Reading{ObservedAt: at.Add(time.Duration(minute) * time.Minute), SessionID: session,
+			FiveHour: &Window{UsedPct: fiveHour, ResetsAt: reset}, SevenDay: &Window{UsedPct: 10, ResetsAt: reset + 86400}}
+		if err := Write(path, r); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	write("idle", 0, 3)
+	write("active", 1, 47)
+	write("active", 2, 76)
+	if got := write("idle", 3, 3); got.FiveHour.UsedPct != 76 {
+		t.Errorf("after the idle session repeated 3%%, five-hour = %v, want 76 kept", got.FiveHour.UsedPct)
+	}
+	if got := write("active", 4, 80); got.FiveHour.UsedPct != 80 {
+		t.Errorf("five-hour = %v, want the active session's 80", got.FiveHour.UsedPct)
+	}
+	// The window resets: the active session's own figure falls.
+	if got := write("active", 5, 2); got.FiveHour.UsedPct != 2 {
+		t.Errorf("after a reset five-hour = %v, want 2", got.FiveHour.UsedPct)
+	}
+}

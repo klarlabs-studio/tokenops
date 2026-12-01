@@ -44,6 +44,84 @@ type Reading struct {
 	// last hour's rate from (the run-out forecast) without the event
 	// store. Their own Earlier is empty.
 	Earlier []Reading `json:"earlier,omitempty"`
+	// SessionID is the Claude Code session that reported this reading.
+	SessionID string `json:"session_id,omitempty"`
+	// Sessions is what each recent session last reported, as it reported
+	// it: what tells a session repeating an old share from a fresh one.
+	Sessions map[string]Reported `json:"sessions,omitempty"`
+}
+
+// Reported is the windows one session last reported, and when.
+type Reported struct {
+	At       time.Time `json:"at"`
+	FiveHour *Window   `json:"five_hour,omitempty"`
+	SevenDay *Window   `json:"seven_day,omitempty"`
+}
+
+// sessionsKept bounds Sessions: the newest this many, none older than a
+// week, the longest window a session's stale share could belong to.
+const (
+	sessionsKept   = 32
+	sessionsMaxAge = 7 * 24 * time.Hour
+)
+
+// keepFresher is r with each window an idle session repeated left at the
+// stored reading's figure.
+//
+// Every Claude Code session reports the windows from its own last request,
+// so an idle session keeps repeating an older, lower share between the
+// fresh readings of the active one, and the plan's share seemed to fall and
+// rise again. A share lower than the stored one on the same schedule, which
+// the session reported unchanged last time, is that repeat. After a reset
+// the session's own figure changes, so a reset is never held back.
+func (r Reading) keepFresher(prev Reading) Reading {
+	own, ok := prev.Sessions[r.SessionID]
+	if r.SessionID == "" || !ok {
+		return r
+	}
+	r.FiveHour = fresher(prev.FiveHour, r.FiveHour, own.FiveHour)
+	r.SevenDay = fresher(prev.SevenDay, r.SevenDay, own.SevenDay)
+	return r
+}
+
+// fresher is the stored window when cur repeats an older, lower share the
+// same session reported before, else cur.
+func fresher(stored, cur, own *Window) *Window {
+	if stored == nil || cur == nil || own == nil {
+		return cur
+	}
+	repeated := own.ResetsAt == cur.ResetsAt && own.UsedPct == cur.UsedPct
+	if repeated && stored.ResetsAt == cur.ResetsAt && cur.UsedPct < stored.UsedPct {
+		return stored
+	}
+	return cur
+}
+
+// withSession is r recording what its session reported, raw, beside what
+// the other recent sessions last did.
+func (r Reading) withSession(prev Reading, reported Reading) Reading {
+	r.Sessions = map[string]Reported{}
+	for id, s := range prev.Sessions {
+		if r.ObservedAt.Sub(s.At) <= sessionsMaxAge {
+			r.Sessions[id] = s
+		}
+	}
+	if r.SessionID != "" {
+		r.Sessions[r.SessionID] = Reported{At: r.ObservedAt, FiveHour: reported.FiveHour, SevenDay: reported.SevenDay}
+	}
+	for len(r.Sessions) > sessionsKept {
+		var oldest string
+		for id, s := range r.Sessions {
+			if oldest == "" || s.At.Before(r.Sessions[oldest].At) {
+				oldest = id
+			}
+		}
+		delete(r.Sessions, oldest)
+	}
+	if len(r.Sessions) == 0 {
+		r.Sessions = nil
+	}
+	return r
 }
 
 // KeepFor is how far back Earlier reaches: the burn-rate forecast reads
@@ -59,7 +137,7 @@ const keepEvery = time.Minute
 // until], without its own earlier readings; false when none was.
 func (r Reading) Between(since, until time.Time) (Reading, bool) {
 	if !r.ObservedAt.Before(since) && !r.ObservedAt.After(until) {
-		r.Earlier = nil
+		r.Earlier, r.Sessions = nil, nil
 		return r, true
 	}
 	for i := len(r.Earlier) - 1; i >= 0; i-- {
@@ -78,7 +156,7 @@ func (r Reading) withEarlier(prev Reading) Reading {
 	candidates := append(append([]Reading(nil), prev.Earlier...), prev)
 	r.Earlier = nil
 	for _, e := range candidates {
-		e.Earlier = nil
+		e.Earlier, e.Sessions = nil, nil
 		if e.ObservedAt.Before(floor) || !e.ObservedAt.Before(r.ObservedAt) {
 			continue
 		}
@@ -124,9 +202,12 @@ func Write(path string, r Reading) error {
 		return nil
 	}
 	path = resolve(path)
-	r.Earlier = nil
+	r.Earlier, r.Sessions = nil, nil
+	reported := r
 	if prev, ok, err := Read(path); err == nil && ok {
-		r = r.withEarlier(prev)
+		r = r.keepFresher(prev).withEarlier(prev).withSession(prev, reported)
+	} else {
+		r = r.withSession(Reading{}, reported)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
