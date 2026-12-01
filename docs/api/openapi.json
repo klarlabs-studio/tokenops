@@ -4636,6 +4636,9 @@
                           "provider": {
                             "type": "string"
                           },
+                          "redeemed": {
+                            "type": "boolean"
+                          },
                           "resets_at": {
                             "format": "date-time",
                             "type": "string"
@@ -4742,6 +4745,9 @@
                                 "type": "integer"
                               },
                               "count": {
+                                "type": "integer"
+                              },
+                              "redeemed": {
                                 "type": "integer"
                               },
                               "vendor": {
@@ -6009,6 +6015,9 @@
                                 "type": "integer"
                               },
                               "count": {
+                                "type": "integer"
+                              },
+                              "redeemed": {
                                 "type": "integer"
                               },
                               "vendor": {

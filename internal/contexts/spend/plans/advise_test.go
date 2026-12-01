@@ -762,3 +762,88 @@ func TestReplayWithoutReadingsPricesOnlyTheDaysWithHistory(t *testing.T) {
 		})
 	}
 }
+
+// resetTiers is a base tier and two larger ones, every window scaling
+// alike.
+func resetTiers() (base, double, fivefold Tier) {
+	return Tier{Name: "pro-100", Display: "Pro 100", Factor: 1, SessionFactor: 1, MonthlyUSD: 100, PriceSource: "list"},
+		Tier{Name: "pro-200", Display: "Pro 200", Factor: 2, SessionFactor: 2, MonthlyUSD: 200, PriceSource: "list"},
+		Tier{Name: "pro-500", Display: "Pro 500", Factor: 5, SessionFactor: 5, MonthlyUSD: 500, PriceSource: "list"}
+}
+
+func weeklyAt(at time.Time, used float64, reset time.Time) QuotaReading {
+	return QuotaReading{At: at, Windows: []QuotaWindow{{Label: "weekly", UsedPct: used, ResetsAt: reset, Duration: week}}}
+}
+
+// Two reset credits redeemed in one week: the base tier ran out twice and
+// was reset each time. A larger tier would not have had those resets, so it
+// is judged on the week's whole demand, 250% of the base: twice the base
+// runs out, five times does not.
+func TestReplayJudgesLargerTiersWithoutTheOperatorsResets(t *testing.T) {
+	start := time.Date(2026, 11, 10, 8, 0, 0, 0, time.UTC)
+	reset := start.Add(week)
+	r1, r2 := start.Add(4*24*time.Hour+time.Hour), start.Add(5*24*time.Hour+time.Hour)
+	rs := []QuotaReading{
+		weeklyAt(start.Add(24*time.Hour), 30, reset),
+		weeklyAt(start.Add(4*24*time.Hour), 100, reset),
+		weeklyAt(r1, 0, r1.Add(week)),
+		weeklyAt(start.Add(5*24*time.Hour), 100, r1.Add(week)),
+		weeklyAt(r2, 0, r2.Add(week)),
+		weeklyAt(start.Add(6*24*time.Hour), 50, r2.Add(week)),
+	}
+	base, double, fivefold := resetTiers()
+	a := Replay(ReplayInput{Provider: "openai", Since: start, Until: start.Add(6*24*time.Hour + time.Hour), Readings: rs,
+		FactorAt: func(time.Time, time.Duration) (float64, bool) { return 1, true },
+		Current:  base, Candidates: []Tier{base, double, fivefold}})
+	if got := optionFor(t, a, OptionPlan, "pro-100"); got.Lockouts != 2 {
+		t.Errorf("current = %+v, want the two lockouts it had", got)
+	}
+	if got := optionFor(t, a, OptionPlan, "pro-200"); got.Lockouts != 1 || got.PeakPct == nil || *got.PeakPct != 125 {
+		t.Errorf("twice the base = %+v, want one lockout at a 125%% peak", got)
+	}
+	if got := optionFor(t, a, OptionPlan, "pro-500"); got.Lockouts != 0 {
+		t.Errorf("five times the base = %+v, want no lockout", got)
+	}
+}
+
+// Anthropic's reset empties the window and keeps its schedule: the usage
+// after it adds to the usage before it for a larger tier, and is not lost
+// under the window's earlier peak.
+func TestReplayCountsUsageAfterAResetOnTheSameSchedule(t *testing.T) {
+	start := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	reset := start.Add(week)
+	rs := []QuotaReading{
+		weeklyAt(start.Add(24*time.Hour), 50, reset),
+		weeklyAt(start.Add(3*24*time.Hour), 99, reset),
+		weeklyAt(start.Add(4*24*time.Hour), 0, reset),
+		weeklyAt(start.Add(6*24*time.Hour), 40, reset),
+	}
+	base := Tier{Name: "claude-max-5x", Display: "Claude Max", Factor: 1, SessionFactor: 1, MonthlyUSD: 100, PriceSource: "list"}
+	bigger := Tier{Name: "claude-bigger", Display: "Bigger", Factor: 1.25, SessionFactor: 1.25, MonthlyUSD: 150, PriceSource: "list"}
+	a := Replay(ReplayInput{Provider: "anthropic", Since: start, Until: start.Add(6*24*time.Hour + time.Hour), Readings: rs,
+		FactorAt: func(time.Time, time.Duration) (float64, bool) { return 1, true },
+		Current:  base, Candidates: []Tier{base, bigger}})
+	if got := optionFor(t, a, OptionPlan, "claude-bigger"); got.Lockouts != 1 {
+		t.Errorf("1.25 times the base = %+v, want one lockout on 139%% of the base", got)
+	}
+}
+
+// On the top tier, resets the operator paid for with credits are named as
+// theirs, not the vendor's.
+func TestReplaySaysWhenTheOperatorRedeemedTheResets(t *testing.T) {
+	base := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	rs1, e1 := lockoutCycle(base)
+	rs2, e2 := lockoutCycle(base.Add(8 * 24 * time.Hour))
+	e1.Redeemed, e2.Redeemed = true, true
+	_, _, twenty := maxTiers()
+	a := Replay(ReplayInput{Provider: "openai", Since: base, Until: base.Add(14 * 24 * time.Hour),
+		Readings: append(rs1, rs2...), EarlyResets: []EarlyReset{e1, e2},
+		FactorAt: func(time.Time, time.Duration) (float64, bool) { return 20, true },
+		Current:  twenty, Candidates: []Tier{twenty}})
+	if r := a.Recommendation; r == nil || !strings.Contains(r.Summary, "you reset the weekly window early with a reset credit both times") {
+		t.Errorf("recommendation = %+v, want the credits named as the operator's", r)
+	}
+	if a.EarlyResets == nil || a.EarlyResets.Redeemed != 2 {
+		t.Errorf("early resets = %+v, want 2 redeemed", a.EarlyResets)
+	}
+}

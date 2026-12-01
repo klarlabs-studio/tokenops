@@ -286,11 +286,14 @@ type Advice struct {
 	ValueOnly bool `json:"value_only,omitempty"`
 }
 
-// EarlyResetCut is the lockouts a vendor's early resets ended, and the
-// blocked time they ended at: from running out to the early reset, not to
-// the window's scheduled reset.
+// EarlyResetCut is the lockouts early resets ended, and the blocked time
+// they ended at: from running out to the early reset, not to the window's
+// scheduled reset.
 type EarlyResetCut struct {
-	Count          int    `json:"count"`
+	Count int `json:"count"`
+	// Redeemed is how many of them were reset credits the operator redeemed;
+	// the vendor gave the others, or the readings do not say.
+	Redeemed       int    `json:"redeemed,omitempty"`
 	BlockedMinutes int    `json:"blocked_minutes"`
 	Vendor         string `json:"vendor"`
 	// Window names the window in words ("weekly", "5-hour"); "" when the
@@ -626,9 +629,18 @@ func Replay(in ReplayInput) Advice {
 	if !hasTier(candidates, in.Current.Name) {
 		candidates = append(candidates, in.Current)
 	}
+	// The plan in force is replayed on the windows as they happened; every
+	// other tier on the demand with early resets undone (demand.go).
+	demand, undone := demandInstancesOf(in.Readings, factorAt)
 	sims := map[string]simulation{}
 	for _, t := range candidates {
-		s := simulate(ws, t, in.Until, in.EarlyResets)
+		s := simulate(demand, t, in.Until, nil)
+		if t.Name == in.Current.Name {
+			// Its overflow is what it would have metered without the resets.
+			overflow := s.overflowShare
+			s = simulate(ws, t, in.Until, in.EarlyResets)
+			s.overflowShare = overflow
+		}
 		sims[t.Name] = s
 		o := Option{Kind: OptionPlan, Plan: t.Name, Display: t.Display, Current: t.Name == in.Current.Name,
 			Lockouts: s.lockouts, BlockedMinutes: int(s.blocked.Round(time.Minute) / time.Minute),
@@ -666,6 +678,11 @@ func Replay(in ReplayInput) Advice {
 	}
 	a.Confidence = confidence(in, a.Days, ws)
 	a.Caveats = caveats(in, cur, candidates, v)
+	if undone > 0 {
+		a.Caveats = append(a.Caveats, fmt.Sprintf("%s reset early %s in the period; %s. The other plans are replayed without "+
+			"those resets: the usage before each one counts on top of the usage after it, as it would have on a plan "+
+			"that did not need it", vendorName(in.Provider)+"'s windows", timesWord(undone), resetOrigin(in.EarlyResets)))
+	}
 	for _, l := range in.Observed {
 		a.Caveats = append(a.Caveats, "Uses the limit your own windows show, not the catalog's: "+l.Words()+
 			"; `tokenops plan observed reset` goes back to the catalog")
@@ -674,6 +691,11 @@ func Replay(in ReplayInput) Advice {
 		s := sims[cur.Plan]
 		a.EarlyResets = &EarlyResetCut{Count: len(s.cut), BlockedMinutes: int(s.cutBlocked.Round(time.Minute) / time.Minute),
 			Vendor: vendorName(in.Provider), Window: windowWord(s.cut)}
+		for _, e := range s.cut {
+			if e.Redeemed {
+				a.EarlyResets.Redeemed++
+			}
+		}
 	}
 	a.Recommendation = recommend(a.Options, cur, perMonth, a.EarlyResets)
 	return a
@@ -1056,9 +1078,13 @@ func topTierSummary(cur *Option, cut *EarlyResetCut) string {
 			when = "each time"
 		}
 	}
-	return fmt.Sprintf("%s is the top tier; it ran out %s, but %s reset %s early %s, so about %s were lost. "+
+	who := cut.Vendor + " reset " + window + " early"
+	if cut.Redeemed == cut.Count {
+		who = "you reset " + window + " early with a reset credit"
+	}
+	return fmt.Sprintf("%s is the top tier; it ran out %s, but %s %s, so about %s were lost. "+
 		"No larger plan to move to, so it stays.",
-		cur.Display, lockoutCount(cur.Lockouts), cut.Vendor, window, when, hoursWords(cut.BlockedMinutes))
+		cur.Display, lockoutCount(cur.Lockouts), who, when, hoursWords(cut.BlockedMinutes))
 }
 
 // lockoutCount is a count of lockouts in words for a sentence.
@@ -1105,3 +1131,32 @@ func vendorName(provider string) string {
 func ptrFloat(v float64) *float64 { return &v }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
+
+// timesWord is "once", "twice" or "N times".
+func timesWord(n int) string {
+	switch n {
+	case 1:
+		return "once"
+	case 2:
+		return "twice"
+	}
+	return fmt.Sprintf("%d times", n)
+}
+
+// resetOrigin says who reset the windows early, as far as the readings
+// tell: a reset credit the operator redeemed, or not known.
+func resetOrigin(early []EarlyReset) string {
+	redeemed := 0
+	for _, e := range early {
+		if e.Redeemed {
+			redeemed++
+		}
+	}
+	switch {
+	case redeemed == 0:
+		return "the readings do not say whether you redeemed a reset credit or the vendor reset them"
+	case redeemed == len(early):
+		return "each was a reset credit you redeemed"
+	}
+	return fmt.Sprintf("%d were reset credits you redeemed", redeemed)
+}
