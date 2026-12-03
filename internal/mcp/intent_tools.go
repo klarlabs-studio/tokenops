@@ -11,10 +11,12 @@ import (
 	mcpgo "go.klarlabs.de/mcp"
 
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
+	"go.klarlabs.de/tokenops/internal/capability/outcomes"
 	"go.klarlabs.de/tokenops/internal/capability/workestimate"
 	"go.klarlabs.de/tokenops/internal/capability/workflowtrace"
 	"go.klarlabs.de/tokenops/internal/capability/workquote"
 	"go.klarlabs.de/tokenops/internal/presentation"
+	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
@@ -35,6 +37,14 @@ type reviewWorkTrace struct {
 	Models            map[string]int `json:"models"`
 }
 
+// reviewWorkOutcome exposes the assessment without copying free text or
+// evidence references into the aggregate work review.
+type reviewWorkOutcome struct {
+	Result     eventschema.OutcomeResult     `json:"result"`
+	Assessment eventschema.OutcomeAssessment `json:"assessment,omitempty"`
+	Scope      string                        `json:"scope"`
+}
+
 // reviewWorkResult composes the measured work trace, spend view, and existing
 // waste-detector findings into one task-oriented response.
 type reviewWorkResult struct {
@@ -44,6 +54,7 @@ type reviewWorkResult struct {
 	Trace          reviewWorkTrace              `json:"trace"`
 	Usage          *spendSummaryResult          `json:"usage"`
 	Findings       []*eventschema.CoachingEvent `json:"findings"`
+	Outcome        *reviewWorkOutcome           `json:"outcome,omitempty"`
 	// WindowShare sets the share of the plan window the task took against
 	// the estimate made at prepare. Absent for a workflow that was never
 	// prepared, since there is no starting point to measure from.
@@ -59,7 +70,7 @@ func registerIntentTools(s *Server, d Deps) error {
 		return errors.New("mcp: server must not be nil")
 	}
 	s.Tool("tokenops_review_work").
-		Description("Review one completed or in-progress workflow in one call. Pass the workflow_id returned by tokenops_prepare_work. The result explicitly distinguishes measured evidence from no_evidence, summarizes steps and context growth, measures token and cost totals, sets the quote prepare gave against what the task took (with how often quotes stayed within their p90), and returns existing coaching findings. Findings are evidence-based suggestions, not applied changes. Returns aggregate trace metrics, not prompt content; no finding is not a quality assessment.").
+		Description("Review one completed or in-progress workflow in one call. Pass the workflow_id returned by tokenops_prepare_work. The result explicitly distinguishes measured evidence from no_evidence, summarizes steps and context growth, measures token and cost totals, sets the quote prepare gave against what the task took (with how often quotes stayed within their p90), and returns existing coaching findings and an outcome recorded under this workflow ID or its single linked execution, including the assessment source. Findings are evidence-based suggestions, not applied changes. Returns aggregate trace metrics, not prompt content; no finding is not a quality assessment.").
 		OutputSchema(reviewWorkResult{}).
 		Handler(func(ctx context.Context, in reviewWorkInput) (mcpgo.StructuredResult, error) {
 			trace, err := workflowTrace(ctx, d, workflowTraceInput(in))
@@ -103,6 +114,14 @@ func registerIntentTools(s *Server, d Deps) error {
 				}
 			}
 			if d.Store != nil {
+				var measuredTrace *workflowtrace.Trace
+				if !noEvidence {
+					measuredTrace = trace.Trace
+				}
+				result.Outcome, err = readReviewOutcome(ctx, d.Store, in.WorkflowID, measuredTrace)
+				if err != nil {
+					return mcpgo.StructuredResult{}, err
+				}
 				share, err := workestimate.Review(ctx, d.Store, in.WorkflowID, time.Now().UTC())
 				if err != nil {
 					return mcpgo.StructuredResult{}, err
@@ -130,13 +149,46 @@ func registerIntentTools(s *Server, d Deps) error {
 	return nil
 }
 
+// readReviewOutcome checks the workflow first. An outcome from one
+// execution describes the whole reviewed task only when every observed
+// step shares that explicit execution ID.
+func readReviewOutcome(ctx context.Context, store *sqlite.Store, id string, trace *workflowtrace.Trace) (*reviewWorkOutcome, error) {
+	filter := sqlite.Filter{Type: eventschema.EventTypeOutcome, Execution: id}
+	scope := "workflow"
+	records, err := store.Query(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if len(records) == 0 && trace != nil && len(trace.Steps) > 0 {
+		execution := trace.Steps[0].Envelope.Association.Execution
+		if execution != "" && execution != id {
+			for _, step := range trace.Steps[1:] {
+				if step.Envelope.Association.Execution != execution {
+					return nil, nil
+				}
+			}
+			filter.Execution = execution
+			scope = "execution"
+			records, err = store.Query(ctx, filter)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(records) == 0 {
+		return nil, nil
+	}
+	outcome := outcomes.Resolve(records)
+	return &reviewWorkOutcome{Result: outcome.Result, Assessment: outcome.Assessment, Scope: scope}, nil
+}
+
 // quoteActual is what review measured of the task, for checking its
-// quote: the cost of the turns that carried the workflow, and the share of
+// quote: the API-equivalent cost of the workflow's turns and the share of
 // the plan window the meter read across it.
 func quoteActual(r *reviewWorkResult) workquote.Actual {
 	var a workquote.Actual
-	if r.EvidenceStatus == "measured" && r.Trace.TotalCostUSD > 0 {
-		a.CostUSD, a.CostMeasured = r.Trace.TotalCostUSD, true
+	if u := r.Usage; r.EvidenceStatus == "measured" && u != nil && u.Requests > 0 && u.PricingWarning == nil {
+		a.CostUSD, a.CostMeasured = u.APIEquivalentUSD, true
 	}
 	if ws := r.WindowShare; ws != nil && ws.Actual.Measured {
 		if d, ok := windowLength(ws.Window); ok {
@@ -176,6 +228,13 @@ func workInsight(stepCount int, findings []*eventschema.CoachingEvent) presentat
 
 func renderWorkInsight(result *reviewWorkResult) string {
 	body := renderWorkEvidence(result)
+	if o := result.Outcome; o != nil {
+		outcome := string(o.Result)
+		if o.Assessment != "" {
+			outcome += " (" + string(o.Assessment) + ")"
+		}
+		body += "\n\nRecorded outcome: " + outcome + "."
+	}
 	if result.WindowShare != nil {
 		body += "\n\nPlan window: " + result.WindowShare.Summary + "."
 	}

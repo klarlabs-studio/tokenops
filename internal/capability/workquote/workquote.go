@@ -111,14 +111,15 @@ func Prepare(ctx context.Context, d Deps, req Request, now time.Time) (*Result, 
 		}
 		out.Calibration = c
 	}
+	provider := strings.TrimSpace(req.Provider)
 	if d.Basis == nil {
-		out.Quote = quote.Quote{Status: StatusNoBasis, Estimate: true, Want: want, MinSamples: quote.MinSamples,
-			LookbackDays: int(quote.Lookback / (24 * time.Hour)), Caveat: quote.Caveat,
-			Summary: "no quote yet: the daemon has not computed the history a quote is drawn from; it does a few minutes after it starts, then whenever new work is recorded"}
+		out.Quote = quote.Build(nil, want, currentWindows(nil, d.Reports, provider, now), now)
+		out.Status = StatusNoBasis
+		out.Provider = provider
+		out.Summary = "no quote yet: the daemon has not computed the history a quote is drawn from; it does a few minutes after it starts, then whenever new work is recorded"
 		return out, nil
 	}
 	out.BasisComputedAt = d.Basis.ComputedAt
-	provider := strings.TrimSpace(req.Provider)
 	if provider == "" {
 		provider = quote.Build(d.Basis.Samples, want, nil, now).Provider
 	}
@@ -140,11 +141,12 @@ func Prepare(ctx context.Context, d Deps, req Request, now time.Time) (*Result, 
 	return out, nil
 }
 
-// currentWindows are provider's windows now, each with its measured rate.
+// currentWindows returns current headroom. It applies measured rates only
+// when the task's provider is known.
 func currentWindows(b *Basis, reports []plans.HeadroomReport, provider string, now time.Time) []quote.Window {
 	var out []quote.Window
 	for _, r := range reports {
-		if r.Provider != provider {
+		if provider != "" && r.Provider != provider {
 			continue
 		}
 		for _, w := range r.Windows {
@@ -155,11 +157,11 @@ func currentWindows(b *Basis, reports []plans.HeadroomReport, provider string, n
 			if w.NotStarted {
 				used = 0
 			}
-			qw := quote.Window{Provider: provider, Name: w.Name, Duration: w.Duration, UsedPct: used}
+			qw := quote.Window{Provider: r.Provider, Name: w.Name, Duration: w.Duration, UsedPct: used}
 			if !w.ResetsAt.IsZero() {
 				qw.ResetsIn = w.ResetsAt.Sub(now)
 			}
-			if rate, ok := b.rateFor(provider, w.Name, w.Duration); ok {
+			if rate, ok := b.rateFor(provider, w.Name, w.Duration); provider != "" && ok {
 				qw.USDPerPct, qw.CalibratedOn = rate.USDPerPct, rate.Windows
 				qw.Duration = rate.Duration
 			}
@@ -257,6 +259,7 @@ type Actual struct {
 type actualRecord struct {
 	WorkflowID string        `json:"workflow_id"`
 	Cost       *quote.Scored `json:"cost,omitempty"`
+	CostAtList bool          `json:"cost_at_list,omitempty"`
 	Share      *quote.Scored `json:"window_share,omitempty"`
 	Window     string        `json:"window,omitempty"`
 }
@@ -298,8 +301,8 @@ func Review(ctx context.Context, store Store, workflowID string, a Actual, now t
 	out := &Check{P50USD: q.P50USD, P90USD: q.P90USD}
 	var parts []string
 	if a.CostMeasured {
-		out.Cost = &quote.Scored{P90: q.P90USD, Actual: round2(a.CostUSD)}
-		parts = append(parts, fmt.Sprintf("cost $%.2f against a p90 of $%.2f (%s)", out.Cost.Actual, q.P90USD, withinWords(*out.Cost)))
+		out.Cost = &quote.Scored{P90: q.P90USD, Actual: a.CostUSD}
+		parts = append(parts, fmt.Sprintf("cost at list prices $%.4f against a p90 of $%.2f (%s)", out.Cost.Actual, q.P90USD, withinWords(*out.Cost)))
 	}
 	if a.ShareMeasured {
 		for _, w := range q.Windows {
@@ -315,7 +318,7 @@ func Review(ctx context.Context, store Store, workflowID string, a Actual, now t
 		out.Summary = "quoted, but neither the task's cost nor its share of the plan window was measured, so the quote cannot be checked"
 	} else {
 		out.Summary = "estimate check: " + strings.Join(parts, "; ")
-		rec := actualRecord{WorkflowID: workflowID, Cost: out.Cost, Share: out.Share, Window: out.ShareWindow}
+		rec := actualRecord{WorkflowID: workflowID, Cost: out.Cost, CostAtList: out.Cost != nil, Share: out.Share, Window: out.ShareWindow}
 		if err := appendRecord(ctx, store, KindActual, rec, now); err != nil {
 			return nil, err
 		}
@@ -357,7 +360,9 @@ func Calibration(ctx context.Context, store Store, now time.Time) (Calibrations,
 	var cost, share []quote.Scored
 	for _, id := range order {
 		r := latest[id]
-		if r.Cost != nil {
+		// Older checks used billed cost. Their window readings still
+		// calibrate share, but their cost cannot calibrate a list-price quote.
+		if r.CostAtList && r.Cost != nil {
 			cost = append(cost, *r.Cost)
 		}
 		if r.Share != nil {
@@ -400,5 +405,3 @@ func domainRecords[T any](ctx context.Context, store Store, kind string, since t
 	}
 	return out, at, nil
 }
-
-func round2(v float64) float64 { return float64(int64(v*100+0.5)) / 100 }

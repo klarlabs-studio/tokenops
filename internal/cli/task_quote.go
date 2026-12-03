@@ -136,7 +136,11 @@ func writeQuote(w io.Writer, r *workquote.Result) {
 		if s.Provider != "" {
 			name = s.Provider + " " + s.Window
 		}
-		fmt.Fprintf(w, "  %-21s %s\n", name, s.Note)
+		fmt.Fprintf(w, "  %-21s %s", name, s.Note)
+		if s.ResetsIn != "" {
+			fmt.Fprintf(w, " · resets in %s", s.ResetsIn)
+		}
+		fmt.Fprintln(w)
 	}
 	for _, t := range r.Boundaries {
 		stage := "enforced"

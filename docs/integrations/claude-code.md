@@ -31,34 +31,32 @@ patching the CLI itself.
    Every request now flows through TokenOps. Verify with `tokenops status`
    (the daemon should report `ready`).
 
-## Execution attribution for experiments
+## Prepare and review one task
 
-Claude Code can select a proxy base URL but does not send TokenOps execution
-IDs itself. For one task attempt, launch a new session through the local
-bridge:
+Call `tokenops_prepare_work` with the instruction, current model,
+`client: claude-code`, and `provider: anthropic`. Start a new session
+through the local bridge using the returned workflow ID. To follow the
+recommendation, add `--model <model-id>` after `claude`. To return to
+your original model, pass its ID when launching a new session.
 
 ```bash
 tokenops anthropic-bridge --workflow-id workflow:prepared -- claude
 ```
 
-The bridge gives the child process an ephemeral local base URL and adds one
-stable execution ID plus the optional prepared workflow ID to each Anthropic
-request. It forwards the existing
-credentials and request content unchanged; the TokenOps proxy removes the
-correlation headers before forwarding upstream. Obtain `workflow:prepared`
-from `tokenops_prepare_work`; passing the same ID to `tokenops_review_work`
-then reviews the measured execution. The generated execution ID is printed to
-stderr so you can record the real outcome after the task:
+The bridge gives the child process a local base URL and tags each
+request with the workflow ID and a generated execution ID. It prints
+that execution ID to stderr. After the task, call `tokenops_review_work`
+with the workflow ID you got from prepare. To include your assessment,
+record it first under the workflow ID or the execution ID.
 
 ```bash
 tokenops outcome record <execution-id> --result achieved
 ```
 
-This only tags and proxies the child process; it does not start an experiment
-or change any already-running Claude Code session. Start a bounded trial
-explicitly with `tokenops experiment start`, and use comparable, non-critical
-work in each attempt. See `docs/phase5-live-validation.md` for the trial
-evidence requirements.
+The bridge applies to the child process. Start Claude Code as usual to
+return to a session without the bridge. To compare task attempts in a
+controlled trial, use `tokenops experiment start` with comparable,
+non-critical work. See [trial evidence requirements](../phase5-live-validation.md).
 
 ## Smoke test
 

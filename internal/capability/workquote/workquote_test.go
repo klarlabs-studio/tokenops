@@ -238,10 +238,46 @@ func TestPrepareWithTooLittleHistory(t *testing.T) {
 	}
 }
 
-func TestPrepareWithoutABasisSaysSo(t *testing.T) {
-	r, err := Prepare(context.Background(), Deps{}, Request{Instruction: "fix it", Model: "m"}, t0)
+func TestPrepareWithoutABasisShowsOnlyCurrentHeadroom(t *testing.T) {
+	deps := Deps{Reports: []plans.HeadroomReport{
+		{Provider: "anthropic", Windows: []plans.VendorWindow{
+			{Name: "5h", UsedPct: 85, ResetsAt: t0.Add(2 * time.Hour)},
+			{Name: "week", Stale: true},
+		}},
+		{Provider: "openai", Windows: []plans.VendorWindow{
+			{Name: "5h", UsedPct: 40},
+			{Name: "week", ResetsAt: t0},
+		}},
+	}}
+	r, err := Prepare(context.Background(), deps, Request{Instruction: "fix it", Model: "m"}, t0)
 	if err != nil || r.Status != StatusNoBasis || !strings.Contains(r.Summary, "daemon") {
 		t.Fatalf("result = %+v, %v", r, err)
+	}
+	if len(r.Windows) != 2 || r.Windows[0].Provider != "anthropic" || r.Windows[0].LeftPct != 15 ||
+		r.Windows[0].Known || r.Windows[1].Provider != "openai" || r.Windows[1].LeftPct != 60 || r.Windows[1].Known {
+		t.Fatalf("windows = %+v", r.Windows)
+	}
+	r, err = Prepare(context.Background(), deps, Request{Model: "m", Provider: "openai"}, t0)
+	if err != nil || len(r.Windows) != 1 || r.Windows[0].Provider != "openai" {
+		t.Fatalf("provider-scoped result = %+v, %v", r, err)
+	}
+}
+
+func TestCalibrationSkipsLegacyBilledCost(t *testing.T) {
+	st := openStore(t)
+	ctx := context.Background()
+	check := &quote.Scored{P90: 10, Actual: 2}
+	for _, rec := range []actualRecord{
+		{WorkflowID: "workflow:old", Cost: check, Share: check},
+		{WorkflowID: "workflow:new", Cost: check, CostAtList: true},
+	} {
+		if err := appendRecord(ctx, st, KindActual, rec, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := Calibration(ctx, st, t0.Add(time.Hour))
+	if err != nil || c.Cost.Scored != 1 || c.Share.Scored != 1 {
+		t.Fatalf("calibration = %+v, %v", c, err)
 	}
 }
 

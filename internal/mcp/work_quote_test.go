@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/capability/outcomes"
 	"go.klarlabs.de/tokenops/internal/capability/workquote"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/plans"
@@ -42,7 +43,7 @@ func writeQuoteBasis(t *testing.T, model string, n int) string {
 }
 
 // prepare_work quotes the task from the stored history and records the
-// quote; review_work checks it against the share of the window it took.
+// quote; review_work checks it against the window share and list cost.
 func TestPrepareAndReviewWorkCarryTheQuote(t *testing.T) {
 	d := tightWindowDeps(t) // anthropic on claude-max, meter at 95%
 	d.QuoteDir = writeQuoteBasis(t, "claude-opus-5", 20)
@@ -75,16 +76,64 @@ func TestPrepareAndReviewWorkCarryTheQuote(t *testing.T) {
 	if err := d.Store.Append(context.Background(), reading); err != nil {
 		t.Fatal(err)
 	}
-	eng := spend.NewEngine(spend.DefaultTable())
+	const executionID = "execution:prepared-claude"
+	prompt := &eventschema.Envelope{
+		ID: "plan-covered-turn", SchemaVersion: eventschema.SchemaVersion,
+		Type: eventschema.EventTypePrompt, Timestamp: time.Now().UTC(), Source: "test",
+		Association: eventschema.Association{Execution: executionID},
+		Payload: &eventschema.PromptEvent{
+			Provider: eventschema.ProviderAnthropic, RequestModel: "claude-sonnet-4-5",
+			InputTokens: 1000, TotalTokens: 1000, Status: 200, WorkflowID: prep.WorkflowID,
+			CostSource: eventschema.CostSourcePlanIncluded,
+		},
+	}
+	if err := d.Store.Append(context.Background(), prompt); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Store.Append(context.Background(), outcomes.Event(outcomes.Record{
+		ExecutionID: executionID, Result: eventschema.OutcomeAchieved, Via: outcomes.ViaCLI,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	eng := spend.NewEngine(spend.Table{Rates: map[spend.Key]spend.Rate{
+		{Provider: eventschema.ProviderAnthropic, Model: "claude-sonnet-4-5"}: {InputPerMillion: 3},
+	}})
 	review := NewServer("tokenops", "test", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := RegisterTools(review, Deps{Store: d.Store, Aggregator: analytics.New(d.Store, eng), Spend: eng}); err != nil {
 		t.Fatal(err)
 	}
 	got := execTool(t, review, "tokenops_review_work", map[string]any{"workflow_id": prep.WorkflowID})
-	for _, want := range []string{`"quote"`, `estimate check: took 3.0% of the 5h window against a p90 of 9.1% (within)`, `Quote: estimate check`} {
+	for _, want := range []string{`"quote"`, `took 3.0% of the 5h window against a p90 of 9.1% (within)`, `Quote: estimate check`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("review missing %s:\n%s", want, got)
 		}
+	}
+	var response struct {
+		StructuredContent reviewWorkResult `json:"structuredContent"`
+	}
+	if err := json.Unmarshal([]byte(got), &response); err != nil {
+		t.Fatal(err)
+	}
+	result := response.StructuredContent
+	if result.Usage == nil || result.Usage.CostUSD != 0 || result.Usage.APIEquivalentUSD <= 0 ||
+		result.Quote == nil || result.Quote.Cost == nil || result.Quote.Cost.Actual != result.Usage.APIEquivalentUSD {
+		t.Fatalf("review did not score list cost for plan-covered work:\n%s", got)
+	}
+	if result.Outcome == nil || result.Outcome.Result != eventschema.OutcomeAchieved || result.Outcome.Assessment != eventschema.OutcomeHuman || result.Outcome.Scope != "execution" {
+		t.Fatalf("review did not include the linked execution outcome: %+v", result.Outcome)
+	}
+	prompt.ID = "other-attempt"
+	prompt.Association.Execution = "execution:other"
+	if err := d.Store.Append(context.Background(), prompt); err != nil {
+		t.Fatal(err)
+	}
+	got = execTool(t, review, "tokenops_review_work", map[string]any{"workflow_id": prep.WorkflowID})
+	response.StructuredContent = reviewWorkResult{}
+	if err := json.Unmarshal([]byte(got), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.StructuredContent.Outcome != nil {
+		t.Fatalf("one execution's outcome was assigned to multiple attempts: %+v", response.StructuredContent.Outcome)
 	}
 }
 
@@ -103,7 +152,8 @@ func TestPrepareWorkWithoutAQuoteBasis(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &prep); err != nil {
 		t.Fatal(err)
 	}
-	if prep.Quote == nil || prep.Quote.Status != workquote.StatusNoBasis || prep.Quote.P90USD != 0 {
+	if prep.Quote == nil || prep.Quote.Status != workquote.StatusNoBasis || prep.Quote.P90USD != 0 ||
+		len(prep.Quote.Windows) != 1 || prep.Quote.Windows[0].LeftPct != 5 || prep.Quote.Windows[0].Known {
 		t.Fatalf("quote = %+v", prep.Quote)
 	}
 }

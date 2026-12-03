@@ -362,7 +362,10 @@ func TestObserverFlagsStreamingResponse(t *testing.T) {
 }
 
 func TestObserverRecordsAuthoritativeStreamingUsageAndToolCalls(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get(headerWorkflowID); got != "" {
+			t.Errorf("workflow ID leaked upstream: %q", got)
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher := w.(http.Flusher)
 		_, _ = io.WriteString(w, "event: response.output_item.done\n")
@@ -379,6 +382,7 @@ func TestObserverRecordsAuthoritativeStreamingUsageAndToolCalls(t *testing.T) {
 		base+"/openai/v1/responses",
 		strings.NewReader(`{"model":"gpt-6-sol","stream":true,"input":"inspect the repository","tools":[{"type":"function","name":"shell"}]}`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(headerWorkflowID, "workflow:prepared-codex")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("do: %v", err)
@@ -387,6 +391,9 @@ func TestObserverRecordsAuthoritativeStreamingUsageAndToolCalls(t *testing.T) {
 	_ = resp.Body.Close()
 
 	pe := waitForEvent(t, bus, 1)[0].Payload.(*eventschema.PromptEvent)
+	if pe.WorkflowID != "workflow:prepared-codex" {
+		t.Errorf("observed workflow ID = %q", pe.WorkflowID)
+	}
 	if !pe.Streaming || pe.ResponseModel != "gpt-6-sol-2026-09-01" {
 		t.Errorf("stream/model = %v/%q", pe.Streaming, pe.ResponseModel)
 	}

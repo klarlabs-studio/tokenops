@@ -1419,8 +1419,10 @@ from your own similar instructions, before it starts:
   its own.
 
 Everything is labelled an estimate. With fewer than 20 instructions on
-the model in the last 30 days there is no number, only the count. The
-instruction is classified for its kind of work in memory and never stored.
+the model in the last 30 days, the quote shows the sample count and any
+current plan headroom. It takes sufficient history to estimate task cost
+and window share. The instruction is classified for its kind of work in
+memory and never stored.
 
 ```bash
 tokenops task quote "fix the flaky retry test" --model claude-opus-4-5
@@ -1441,12 +1443,19 @@ after it starts and again whenever the event log has moved (checked every
 three hours). Without one, `task quote` computes it on the spot, which
 reads a month of transcripts and takes longer.
 
-Agents get the same quote in `tokenops_prepare_work`'s `quote`, which is
-recorded under the workflow. `tokenops_review_work` then sets it against
-what the task took — the cost of the turns that carried the workflow, and
-the share of the plan window read from the plan's meter at both ends —
-and the calibration line reports how often quoted tasks stayed within
-their p90 (shown once 10 have been checked; about 90% is honest).
+Agents get the same quote in `tokenops_prepare_work`. Preparation shows
+current headroom even before the daemon has computed quote history. Once a
+quote is available, TokenOps records it under the workflow ID.
+`tokenops_review_work` checks the task's API-equivalent cost against the
+list-price quote, including when a subscription covered the turns. It
+also compares the change in the plan's usage meter over the workflow
+against the estimated window share. Calibration shows how often quotes
+stay within their p90 once 10 comparable tasks have been checked.
+
+To include an operator outcome in the review, use
+`tokenops outcome record <workflow-id> --result achieved`. Review can also
+show an outcome under an execution ID when all observed steps carry that
+same execution ID. The outcome scope shows which ID matched.
 
 ## Vendor-side usage
 

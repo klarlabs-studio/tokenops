@@ -693,7 +693,7 @@ func publicTools() []publicTool {
 		},
 		{
 			name: "tokenops_review_work", title: "Review work", kind: records,
-			description: "After a task: one workflow's steps, context growth, token and cost totals and coaching findings, keeping measured evidence apart from no evidence, and, for a task prepared with tokenops_prepare_work, the share of the plan window it took against the estimate, which it records as history for the next estimate, and the quote set against what the task took. Pass the workflow_id from tokenops_prepare_work. Aggregates only, never prompt content.",
+			description: "After a task: one workflow's steps, context growth, token and cost totals and coaching findings, keeping measured evidence apart from no evidence, and, for a task prepared with tokenops_prepare_work, the share of the plan window it took against the estimate, which it records as history for the next estimate, and the quote set against what the task took at list prices. Includes any outcome recorded under the workflow ID or its single linked execution, with the assessment source. Pass the workflow_id from tokenops_prepare_work. Aggregates only, never prompt content.",
 			input:       reviewWorkInput{}, output: reviewWorkResult{},
 			routes: map[string]route{"": {inner: "tokenops_review_work", params: params("workflow_id")}},
 		},
