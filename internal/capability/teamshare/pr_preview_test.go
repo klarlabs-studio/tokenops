@@ -5,20 +5,22 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"go.klarlabs.de/tokenops/internal/capability/outcomes"
-	"go.klarlabs.de/tokenops/internal/capability/uniteconomics"
+	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
 	"go.klarlabs.de/tokenops/internal/infra/sessiondirs"
+	"go.klarlabs.de/tokenops/internal/infra/teamclient"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 	"go.klarlabs.de/tokenops/pkg/teamwire"
 )
 
-func TestExplicitPRAttributionThroughLocalTeamPreview(t *testing.T) {
+func TestExplicitPRAttributionPreviewAndLoopbackSync(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	run := func(at time.Time, args ...string) string {
@@ -66,14 +68,18 @@ func TestExplicitPRAttributionThroughLocalTeamPreview(t *testing.T) {
 	}
 	until := since.Add(3 * 24 * time.Hour)
 	for _, tc := range []struct {
-		reader uniteconomics.EventReader
-		want   time.Time
+		enabled bool
+		want    time.Time
 	}{
-		{nil, since},
-		{db, explicitAt},
+		{false, since},
+		{true, explicitAt},
 	} {
-		d.Schema3.Placed = PlacedFor(uniteconomics.Deps{Turns: d.Turns, Dirs: d.Dirs, Events: tc.reader})
-		u, notes := Build(ctx, d, Options{Days: 4, Schema: teamwire.SchemaSpend}, until)
+		cfg := config.Config{Team: config.TeamConfig{ExplicitPRAttribution: tc.enabled}}
+		_, _, placed := machineDeps(cfg, nil, db, nil, nil)
+		placed.Turns, placed.Dirs = d.Turns, d.Dirs
+		d.Schema3.Placed = PlacedFor(placed)
+		opts := Options{Days: 4, Schema: teamwire.SchemaVersion, RepoNames: RepoHidden}
+		u, notes := Build(ctx, d, opts, until)
 		if len(notes.Unread) != 0 {
 			t.Fatalf("preview read failures: %+v", notes.Unread)
 		}
@@ -90,9 +96,24 @@ func TestExplicitPRAttributionThroughLocalTeamPreview(t *testing.T) {
 		if prs != 1 {
 			t.Fatalf("expected one merged PR in preview: %+v", u.Units)
 		}
-		raw, err := json.Marshal(u)
-		if err != nil {
+		server := &fakeServer{maxSchema: teamwire.SchemaVersion}
+		state := filepath.Join(t.TempDir(), "team.json")
+		if err := teamclient.Save(state, teamclient.State{URL: server.start(t), DeviceToken: "fixture-token"}); err != nil {
 			t.Fatal(err)
+		}
+		if _, err := Sync(ctx, d, opts, state, until); err != nil {
+			t.Fatal(err)
+		}
+		if len(server.bodies) != 1 {
+			t.Fatalf("loopback server received %d uploads, want one", len(server.bodies))
+		}
+		raw := server.bodies[0]
+		var received teamwire.Upload
+		if err := json.Unmarshal(raw, &received); err != nil {
+			t.Fatal(err)
+		}
+		if received.Schema != u.Schema || !slices.Equal(received.Units, u.Units) {
+			t.Fatalf("preview = %+v, uploaded = %+v", u.Units, received.Units)
 		}
 		for _, private := range []string{sha, dir, "internal label", "preview-execution", "preview-session"} {
 			if strings.Contains(string(raw), private) {

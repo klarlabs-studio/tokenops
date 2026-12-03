@@ -25,9 +25,10 @@ func TestTeamEnv(t *testing.T) {
 	t.Setenv("TOKENOPS_TEAM_DAYS", "7")
 	t.Setenv("TOKENOPS_TEAM_REPO_NAMES", "Hidden")
 	t.Setenv("TOKENOPS_TEAM_STATE", "/tmp/team.json")
+	t.Setenv("TOKENOPS_TEAM_EXPLICIT_PR_ATTRIBUTION", "on")
 	var tc TeamConfig
 	applyTeamEnv(&tc)
-	if tc.UploadsEnabled() || tc.Interval != 30*time.Minute || tc.Days != 7 || tc.RepoNames != TeamRepoHidden || tc.StatePath != "/tmp/team.json" {
+	if tc.UploadsEnabled() || tc.Interval != 30*time.Minute || tc.Days != 7 || tc.RepoNames != TeamRepoHidden || tc.StatePath != "/tmp/team.json" || !tc.ExplicitPRAttribution {
 		t.Errorf("env: %+v", tc)
 	}
 }

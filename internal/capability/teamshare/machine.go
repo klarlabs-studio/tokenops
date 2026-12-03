@@ -39,6 +39,9 @@ func machineDeps(cfg config.Config, agg *analytics.Aggregator, store *sqlite.Sto
 	d := DepsFor(agg)
 	d.Repos = repos
 	placed := uniteconomics.Deps{Turns: d.Turns, Dirs: d.Dirs, Repos: repos}
+	if cfg.Team.ExplicitPRAttribution && store != nil {
+		placed.Events = store
+	}
 	d.Schema3 = Schema3{Placed: PlacedFor(placed), VendorCosts: VendorCostsFor(keys)}
 	if store == nil {
 		return d, avoidable.Deps{}, placed
