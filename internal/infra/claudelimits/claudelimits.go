@@ -74,7 +74,14 @@ const (
 // rise again. A share lower than the stored one on the same schedule, which
 // the session reported unchanged last time, is that repeat. After a reset
 // the session's own figure changes, so a reset is never held back.
+//
+// A session whose last request came before the current window reports no
+// such window, which says nothing about it: the stored window is kept
+// until its reset. Cleared instead, it let the next idle session's older
+// share in, and Claude's five-hour share swung between 7% and 15%.
 func (r Reading) keepFresher(prev Reading) Reading {
+	r.FiveHour = untilReset(prev.FiveHour, r.FiveHour, r.ObservedAt)
+	r.SevenDay = untilReset(prev.SevenDay, r.SevenDay, r.ObservedAt)
 	own, ok := prev.Sessions[r.SessionID]
 	if r.SessionID == "" || !ok {
 		return r
@@ -82,6 +89,15 @@ func (r Reading) keepFresher(prev Reading) Reading {
 	r.FiveHour = fresher(prev.FiveHour, r.FiveHour, own.FiveHour)
 	r.SevenDay = fresher(prev.SevenDay, r.SevenDay, own.SevenDay)
 	return r
+}
+
+// untilReset is cur, or the stored window when cur is absent and the
+// stored one has not reset by at.
+func untilReset(stored, cur *Window, at time.Time) *Window {
+	if cur != nil || stored == nil || stored.ResetsAt <= at.Unix() {
+		return cur
+	}
+	return stored
 }
 
 // fresher is the stored window when cur repeats an older, lower share the

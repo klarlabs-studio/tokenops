@@ -189,3 +189,45 @@ func TestAnIdleSessionsRepeatedShareDoesNotLowerTheReading(t *testing.T) {
 		t.Errorf("after a reset five-hour = %v, want 2", got.FiveHour.UsedPct)
 	}
 }
+
+// A session whose last request came before the current five-hour window
+// reports no five-hour window. That says nothing about the window: it must
+// not clear the stored one, or the next idle session's older, lower share
+// takes its place and the share falls and rises again.
+func TestASessionWithoutAWindowDoesNotClearIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), fileName)
+	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	reset := at.Add(90 * time.Minute).Unix()
+	write := func(session string, minute int, fiveHour *Window) Reading {
+		t.Helper()
+		r := Reading{ObservedAt: at.Add(time.Duration(minute) * time.Minute), SessionID: session,
+			FiveHour: fiveHour, SevenDay: &Window{UsedPct: 82, ResetsAt: reset + 86400}}
+		if err := Write(path, r); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	share := func(r Reading) any {
+		if r.FiveHour == nil {
+			return nil
+		}
+		return r.FiveHour.UsedPct
+	}
+	write("idle", 0, &Window{UsedPct: 7, ResetsAt: reset})
+	write("quiet", 1, nil)
+	write("active", 2, &Window{UsedPct: 15, ResetsAt: reset})
+	if got := write("quiet", 3, nil); share(got) != 15.0 {
+		t.Errorf("after a session with no five-hour window, five-hour = %v, want 15 kept", share(got))
+	}
+	if got := write("idle", 4, &Window{UsedPct: 7, ResetsAt: reset}); share(got) != 15.0 {
+		t.Errorf("after the idle session repeated 7%%, five-hour = %v, want 15 kept", share(got))
+	}
+	// Past its reset the window is over: a session without it clears it.
+	if got := write("quiet", 91, nil); got.FiveHour != nil {
+		t.Errorf("after the reset five-hour = %v, want none", share(got))
+	}
+}
