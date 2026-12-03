@@ -128,6 +128,9 @@ type Entry struct {
 	// transcript and judged (moveverdict); on a tip given by
 	// tokenops_prepare_work, the workflow_id it was given for.
 	Ref string `json:"ref,omitempty"`
+	// HoldoutPercent identifies offers and holds assigned by the same
+	// randomized policy. Zero leaves legacy or nonrandom moves unassigned.
+	HoldoutPercent int `json:"holdout_percent,omitempty"`
 	// Point is, on an offer, the decision point it was given at
 	// (PointToolCall, PointSubagent, …); empty for the Stop hook's and
 	// status line's tips, which are given after the turn.

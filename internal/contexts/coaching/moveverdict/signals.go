@@ -88,7 +88,8 @@ type Move struct {
 	ID, Kind, From, To string
 	// Held marks a move the coach held back at random: the call ran on
 	// From, and is the comparison for the move to To.
-	Held bool
+	Held       bool
+	Assignment *RandomAssignment
 }
 
 // ObserveCalls turns a session's settled subagent calls into
@@ -114,7 +115,7 @@ func ObserveCalls(tl Timeline, moves map[string]Move, now time.Time) ([]Observat
 		}
 		o := Observation{
 			Ref: c.Ref, Session: tl.Session, Scope: tl.Scope, Source: SourceClaudeTranscript,
-			At: c.At.UTC(), Kind: c.Kind, Model: c.Model, Trials: 1,
+			At: c.At.UTC(), Kind: c.Kind, Model: c.Model, Trials: 1, Assignment: m.Assignment,
 		}
 		switch {
 		case moved && m.Held:

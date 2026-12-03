@@ -2476,7 +2476,11 @@ runs on each side could detect a 15-point drop; until then `tokenops
 explain moves` reads "not enough evidence yet" with the moved and held-out
 counts and the smallest drop they could detect. With a tenth of the moves
 held back, the held-out side is the short one. `tokenops explain moves`
-says which comparison each verdict rests on.
+says which comparison each verdict rests on. As old sessions expire,
+TokenOps retains randomized counts by task kind, assigned catalog model
+IDs and holdout rate. `tokenops explain moves --json` exposes those counts.
+They describe the assignment and early outcome signal. The current
+verdict still uses recent observations.
 
 `tokenops verify` and `tokenops coach stats` compare the sessions that got a
 tip with the ones it was held from: the spend after the tip, whether the

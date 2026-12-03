@@ -13,6 +13,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/glossary"
 	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/infra/boundaryledger"
+	"go.klarlabs.de/tokenops/internal/infra/moveverify"
 	"go.klarlabs.de/tokenops/internal/infra/routeguard"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
@@ -63,11 +64,26 @@ they go a tier down.
 				return nil
 			}
 			if strings.EqualFold(strings.TrimSpace(args[0]), "moves") {
-				v := coachcap.Verdicts(coachcap.MoveStore(), time.Now())
+				store := coachcap.MoveStore()
+				counts, err := store.RetainedRandomized()
+				if err != nil {
+					return fmt.Errorf("read retained randomized counts: %w", err)
+				}
+				v := coachcap.Verdicts(store, time.Now())
 				if jsonOut {
-					return json.NewEncoder(out).Encode(v)
+					return json.NewEncoder(out).Encode(struct {
+						coachcap.MoveVerdicts
+						RetainedRandomized []moveverify.RandomizedCount `json:"retained_randomized,omitempty"`
+					}{v, counts})
 				}
 				writeMoveVerdicts(out, v)
+				if len(counts) != 0 {
+					fmt.Fprintln(out, "\nRandomized assignments retained from expired sessions (catalog IDs)")
+				}
+				for _, c := range counts {
+					fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved (%d bad) · %d held (%d bad)\n",
+						c.Kind, c.AssignedFrom, c.AssignedTo, c.HoldoutPercent, c.Moved, c.MovedBad, c.Held, c.HeldBad)
+				}
 				return nil
 			}
 			if strings.EqualFold(strings.TrimSpace(args[0]), "price") {

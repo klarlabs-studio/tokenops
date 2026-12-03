@@ -136,14 +136,8 @@ func RecordMoveBecause(l Ledger, now time.Time, id, session, power, kind, from, 
 // RecordSubagentMove is RecordMoveBecause for a subagent the coach moved,
 // carrying the Agent call's tool_use_id so the call's outcome can be read
 // back from the transcript and the move judged (VerifyMoves).
-func RecordSubagentMove(l Ledger, now time.Time, id, session, toolUseID, kind, from, to, evidence string) {
-	if l == nil || id == "" {
-		return
-	}
-	_ = l.Append(ft.Entry{
-		Type: ft.EntryOffer, ID: id, At: now.UTC(), Session: session, Power: config.PowerModels,
-		Channel: ft.ChannelMove, Kind: kind, From: from, To: to, Evidence: evidence, Ref: toolUseID,
-	})
+func RecordSubagentMove(l Ledger, now time.Time, id, session, toolUseID, kind, from, to, evidence string, holdoutPercent int) {
+	recordSubagentAssignment(l, now, id, session, toolUseID, kind, from, to, evidence, holdoutPercent, ft.EntryOffer)
 }
 
 // HoldSubagentMove draws whether the subagent move the coach is about to
@@ -153,22 +147,23 @@ func HoldSubagentMove(l Ledger, now time.Time, percent int, session, toolUseID, 
 	if !learning.InMoveHoldout(toolUseID, percent) {
 		return false
 	}
-	RecordSubagentHoldout(l, now, NewID(), session, toolUseID, kind, from, to,
-		fmt.Sprintf("held back at random, %d%% of moves", min(percent, learning.MaxHoldoutPercent)))
+	percent = min(percent, learning.MaxHoldoutPercent)
+	recordSubagentAssignment(l, now, NewID(), session, toolUseID, kind, from, to,
+		fmt.Sprintf("held back at random, %d%% of moves", percent), percent, ft.EntryHoldout)
 	return true
 }
 
-// RecordSubagentHoldout records a subagent move the coach would have made
-// and held back at random, by the Agent call's tool_use_id, with the
-// chance it had of being held (evidence), so the move can be judged
-// against it.
-func RecordSubagentHoldout(l Ledger, now time.Time, id, session, toolUseID, kind, from, to, evidence string) {
+func recordSubagentAssignment(l Ledger, now time.Time, id, session, ref, kind, from, to, evidence string, holdoutPercent int, entryType ft.EntryType) {
 	if l == nil || id == "" {
 		return
 	}
+	if ref == "" {
+		holdoutPercent = 0
+	}
 	_ = l.Append(ft.Entry{
-		Type: ft.EntryHoldout, ID: id, At: now.UTC(), Session: session, Power: config.PowerModels,
-		Channel: ft.ChannelMove, Kind: kind, From: from, To: to, Evidence: evidence, Ref: toolUseID,
+		Type: entryType, ID: id, At: now.UTC(), Session: session, Power: config.PowerModels,
+		Channel: ft.ChannelMove, Kind: kind, From: from, To: to, Evidence: evidence, Ref: ref,
+		HoldoutPercent: max(0, min(holdoutPercent, learning.MaxHoldoutPercent)),
 	})
 }
 

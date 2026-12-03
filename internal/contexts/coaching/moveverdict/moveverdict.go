@@ -68,6 +68,15 @@ func (s Signals) add(o Signals) Signals {
 	}
 }
 
+// RandomAssignment records the catalog model IDs used to assign a subagent
+// move and the chance of holding it. The harness executes family aliases,
+// so these IDs describe the assignment rather than the served snapshots.
+type RandomAssignment struct {
+	AssignedFrom   string `json:"assigned_from"`
+	AssignedTo     string `json:"assigned_to"`
+	HoldoutPercent int    `json:"holdout_percent"`
+}
+
 // Observation is the evidence from one run.
 type Observation struct {
 	// Ref names the run: the subagent call's tool_use_id, or the session
@@ -93,8 +102,9 @@ type Observation struct {
 	// Held marks a run the coach would have moved from From to HeldFor
 	// and held back at random instead, so the move can be compared with
 	// work chosen by chance rather than by whatever ran nearby.
-	Held    bool   `json:"held,omitempty"`
-	HeldFor string `json:"held_for,omitempty"`
+	Held       bool              `json:"held,omitempty"`
+	HeldFor    string            `json:"held_for,omitempty"`
+	Assignment *RandomAssignment `json:"assignment,omitempty"`
 	// Trials is 1 for a subagent call, the units counted for a session;
 	// Bad how many of them had any signal.
 	Trials  int     `json:"trials"`

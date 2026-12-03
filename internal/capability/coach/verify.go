@@ -203,7 +203,12 @@ func subagentMoves(l Ledger) map[string]mv.Move {
 		if !held && (en.Type != ft.EntryOffer || (en.Channel != ft.ChannelMove && en.Channel != ft.ChannelApproval)) {
 			continue
 		}
-		out[en.Ref] = mv.Move{ID: en.ID, Kind: en.Kind, From: routeguard.AliasFor(en.From), To: routeguard.AliasFor(en.To), Held: held}
+		move := mv.Move{ID: en.ID, Kind: en.Kind, From: routeguard.AliasFor(en.From), To: routeguard.AliasFor(en.To), Held: held}
+		if en.Channel == ft.ChannelMove && en.HoldoutPercent > 0 &&
+			move.From != "" && move.To != "" && en.From != move.From && en.To != move.To {
+			move.Assignment = &mv.RandomAssignment{AssignedFrom: en.From, AssignedTo: en.To, HoldoutPercent: en.HoldoutPercent}
+		}
+		out[en.Ref] = move
 	}
 	return out
 }

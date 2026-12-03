@@ -90,7 +90,7 @@ func TestVerifyMovesRetractsASubagentMoveThatHurtQuality(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		id := fmt.Sprintf("mv%d", i)
 		calls = append(calls, subagentCall{id: id, model: "sonnet", failed: i < 6})
-		RecordSubagentMove(l, verifyT0, "move-"+id, "s1", id, "edit", "claude-opus-5", "claude-sonnet-5", "")
+		RecordSubagentMove(l, verifyT0, "move-"+id, "s1", id, "edit", "claude-opus-5", "claude-sonnet-5", "", 0)
 	}
 	for i := 0; i < 10; i++ {
 		calls = append(calls, subagentCall{id: fmt.Sprintf("base%d", i), model: "opus", failed: i < 1})
@@ -169,7 +169,7 @@ func TestVerifyMovesJudgesAMoveOffEveryFamily(t *testing.T) {
 			for i := 0; i < 10; i++ {
 				id := fmt.Sprintf("mv%d", i)
 				calls = append(calls, subagentCall{id: id, model: "sonnet", failed: i < 6})
-				RecordSubagentMove(l, verifyT0, "move-"+id, "s1", id, "research", tt.sessionModel, "claude-sonnet-5", "")
+				RecordSubagentMove(l, verifyT0, "move-"+id, "s1", id, "research", tt.sessionModel, "claude-sonnet-5", "", 0)
 			}
 			for i := 0; i < 10; i++ {
 				calls = append(calls, subagentCall{id: fmt.Sprintf("base%d", i), failed: i < 1})

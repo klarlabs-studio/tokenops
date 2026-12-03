@@ -120,7 +120,8 @@ func runSubagentGuard(cmd *cobra.Command, body []byte, dir string) error {
 	}
 	// A share of the moves is held back at random, so the moves made are
 	// measured against work chance left alone (coachcap.VerifyMoves).
-	if coachcap.HoldSubagentMove(ledger, now, cfg.CoachHoldoutPercent(), in.SessionID, in.ToolUseID, string(dec.Kind), dec.From, dec.To) {
+	holdout := cfg.CoachHoldoutPercent()
+	if coachcap.HoldSubagentMove(ledger, now, holdout, in.SessionID, in.ToolUseID, string(dec.Kind), dec.From, dec.To) {
 		return nil
 	}
 	updated := make(map[string]any, len(in.ToolInput))
@@ -148,8 +149,11 @@ func runSubagentGuard(cmd *cobra.Command, body []byte, dir string) error {
 			out.SystemMessage = fmt.Sprintf("tokenops: moved a subagent from %s to %s (%s work; %s).", dec.From, dec.To, dec.Kind, dec.Price.Why())
 		}
 	}
-	coachcap.RecordSubagentMove(ledger, now, coachcap.NewID(), in.SessionID, in.ToolUseID, string(dec.Kind), dec.From, dec.To, dec.Evidence())
-	return json.NewEncoder(cmd.OutOrStdout()).Encode(out)
+	if err := json.NewEncoder(cmd.OutOrStdout()).Encode(out); err != nil {
+		return err
+	}
+	coachcap.RecordSubagentMove(ledger, now, coachcap.NewID(), in.SessionID, in.ToolUseID, string(dec.Kind), dec.From, dec.To, dec.Evidence(), holdout)
+	return nil
 }
 
 // enforceModelPolicy keeps a subagent off a model the policy rules out:
