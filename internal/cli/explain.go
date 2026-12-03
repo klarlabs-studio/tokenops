@@ -2,8 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -14,11 +16,12 @@ import (
 	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/contexts/coaching/moveverdict"
 	"go.klarlabs.de/tokenops/internal/infra/boundaryledger"
+	"go.klarlabs.de/tokenops/internal/infra/moveverify"
 	"go.klarlabs.de/tokenops/internal/infra/routeguard"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
-func newExplainCmd() *cobra.Command {
+func newExplainCmd(rf *rootFlags) *cobra.Command {
 	var (
 		jsonOut bool
 		dbPath  string
@@ -69,14 +72,23 @@ they go a tier down.
 				if err != nil {
 					return fmt.Errorf("read randomized outcome counts: %w", err)
 				}
-				v := coachcap.Verdicts(store, time.Now())
+				now := time.Now()
+				v := coachcap.Verdicts(store, now)
 				sequential := moveverdict.JudgeSequential(counts)
+				var taskOutcomes []coachcap.MoveTaskEvidence
+				if len(sequential) > 0 {
+					taskOutcomes, err = readExplainMoveTasks(cmd, rf, dbPath, store.Sessions(now, false))
+					if err != nil {
+						return err
+					}
+				}
 				if jsonOut {
 					return json.NewEncoder(out).Encode(struct {
 						coachcap.MoveVerdicts
 						RetainedRandomized   []moveverdict.RandomizedCount  `json:"retained_randomized,omitempty"`
 						SequentialRandomized []moveverdict.SequentialBelief `json:"sequential_randomized,omitempty"`
-					}{v, retained, sequential})
+						WholeTaskOutcomes    []coachcap.MoveTaskEvidence    `json:"whole_task_outcomes,omitempty"`
+					}{v, retained, sequential, taskOutcomes})
 				}
 				writeMoveVerdicts(out, v)
 				if len(retained) != 0 {
@@ -93,6 +105,17 @@ they go a tier down.
 					fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved (%d bad) · %d held (%d bad) · %.0f%% sequential bounds [%+.1f, %+.1f] pp · %s\n",
 						b.Kind, b.AssignedFrom, b.AssignedTo, b.HoldoutPercent, b.Moved, b.MovedBad,
 						b.Held, b.HeldBad, b.Confidence*100, b.Lower*100, b.Upper*100, b.Verdict)
+				}
+				if len(taskOutcomes) > 0 {
+					fmt.Fprintln(out, "\nExplicitly linked task outcomes (proxy tokens from assignment to assessment)")
+				}
+				for _, task := range taskOutcomes {
+					arm := "moved"
+					if task.Held {
+						arm = "held"
+					}
+					fmt.Fprintf(out, "  %s, %s → %s · %s · %d tokens over %d requests · %s (%s)\n",
+						task.Kind, task.AssignedFrom, task.AssignedTo, arm, task.Tokens, task.Requests, task.Result, task.Assessment)
 				}
 				return nil
 			}
@@ -126,8 +149,34 @@ they go a tier down.
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit JSON")
-	cmd.Flags().StringVar(&dbPath, "db", "", "event store for decisions (defaults to the configured one)")
+	cmd.Flags().StringVar(&dbPath, "db", "", "event store for move outcomes and decisions (defaults to the configured one)")
 	return cmd
+}
+
+func readExplainMoveTasks(cmd *cobra.Command, rf *rootFlags, path string, sessions []moveverify.SessionFile) ([]coachcap.MoveTaskEvidence, error) {
+	if len(sessions) == 0 {
+		return nil, nil
+	}
+	explicitDB := path != ""
+	if !explicitDB {
+		cfg, err := loadConfig(rf)
+		if err != nil {
+			return nil, err
+		}
+		path, err = resolveStorageReadPath("", cfg.Storage.Path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	db, err := openStoreForRead(cmd.Context(), path)
+	if !explicitDB && errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = db.Close() }()
+	return coachcap.MoveTaskOutcomes(cmd.Context(), sessions, db)
 }
 
 // writeExplainList prints every term by area.

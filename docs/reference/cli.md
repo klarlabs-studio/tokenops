@@ -2483,8 +2483,16 @@ held back, the held-out side is the short one. `tokenops explain moves`
 says which comparison each verdict rests on. As old sessions expire,
 TokenOps retains randomized counts by task kind, assigned catalog model
 IDs and holdout rate. `tokenops explain moves --json` exposes those counts.
-They describe the assignment and early outcome signal. The current
-verdict still uses recent observations.
+The command also shows cumulative 95% sequential bounds in shadow mode
+(`sequential_randomized` in JSON). The bounds estimate the difference in
+early bad-run rates between moved and held calls for each assignment.
+Their coverage across repeated looks assumes stable conditional rates
+within each arm. The active verdict still uses recent observations. When the Claude
+bridge and Claude Code use the same explicit session ID,
+`whole_task_outcomes` can also report the recorded assessment and observed
+proxy usage between the assignment and the assessment. This requires
+one settled randomized assignment and one workflow execution in the
+session.
 
 `tokenops verify` and `tokenops coach stats` compare the sessions that got a
 tip with the ones it was held from: the spend after the tip, whether the

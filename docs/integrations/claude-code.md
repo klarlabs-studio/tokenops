@@ -53,6 +53,20 @@ record it first under the workflow ID or the execution ID.
 tokenops outcome record <execution-id> --result achieved
 ```
 
+To connect a randomized coaching move from the Claude transcript to the
+task's recorded outcome, use a fresh session UUID and pass it to both the
+bridge and Claude. Run one task in that session.
+
+```bash
+task_session="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+tokenops anthropic-bridge --workflow-id workflow:prepared --session-id "$task_session" -- \
+  claude --session-id "$task_session"
+```
+
+Record your assessment after the task. For a session with one settled
+randomized move or holdout, `tokenops explain moves` can show the assessment
+and observed proxy usage after the assignment.
+
 The bridge applies to the child process. Start Claude Code as usual to
 return to a session without the bridge. To compare task attempts in a
 controlled trial, use `tokenops experiment start` with comparable,

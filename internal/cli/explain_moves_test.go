@@ -2,16 +2,21 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
+	"go.klarlabs.de/tokenops/internal/capability/outcomes"
 	"go.klarlabs.de/tokenops/internal/contexts/coaching/moveverdict"
 	"go.klarlabs.de/tokenops/internal/infra/claudelimits"
 	"go.klarlabs.de/tokenops/internal/infra/moveverify"
+	"go.klarlabs.de/tokenops/internal/storage/sqlite"
+	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
 func runRoot(t *testing.T, args ...string) string {
@@ -87,5 +92,53 @@ func TestExplainPrice(t *testing.T) {
 	var v quotaPriceView
 	if err := json.Unmarshal([]byte(runRoot(t, "explain", "price", "--json")), &v); err != nil || v.Price == nil || v.Price.Lambda < 0.7 || len(v.Escalations) != 2 {
 		t.Fatalf("json = %+v %v", v, err)
+	}
+}
+
+func TestExplainMovesReportsSequentialAndTaskEvidence(t *testing.T) {
+	state := moveverify.Store{Dir: t.TempDir()}
+	original := coachcap.MoveStore
+	coachcap.MoveStore = func() moveverify.Store { return state }
+	t.Cleanup(func() { coachcap.MoveStore = original })
+
+	at := time.Now().UTC().Add(-time.Hour)
+	if err := state.SaveSession(moveverify.SessionFile{Session: "smoke", Calls: []moveverdict.Observation{{
+		Ref: "move", At: at, Kind: "edit", Moved: true, Trials: 1,
+		Assignment: &moveverdict.RandomAssignment{AssignedFrom: "claude-opus-5", AssignedTo: "claude-sonnet-5", HoldoutPercent: 10},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "events.db")
+	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	prompt := &eventschema.Envelope{
+		ID: "proxy-turn", Source: "proxy", Type: eventschema.EventTypePrompt,
+		SchemaVersion: eventschema.SchemaVersion, Timestamp: at.Add(time.Second),
+		Association: eventschema.Association{Execution: "exec"},
+		Payload: &eventschema.PromptEvent{Provider: eventschema.ProviderAnthropic, RequestModel: "claude-sonnet-5",
+			SessionID: "smoke", WorkflowID: "wf", TotalTokens: 27},
+	}
+	assessment := outcomes.Event(outcomes.Record{
+		ExecutionID: "exec", At: at.Add(time.Minute), Result: eventschema.OutcomeAchieved, Via: outcomes.ViaCLI,
+	})
+	for _, e := range []*eventschema.Envelope{prompt, assessment} {
+		if err := db.Append(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var report struct {
+		Sequential []moveverdict.SequentialBelief `json:"sequential_randomized"`
+		Tasks      []coachcap.MoveTaskEvidence    `json:"whole_task_outcomes"`
+	}
+	if err := json.Unmarshal([]byte(runRoot(t, "explain", "moves", "--db", path, "--json")), &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Sequential) != 1 || report.Sequential[0].Verdict != moveverdict.VerdictNotEnoughEvidence ||
+		len(report.Tasks) != 1 || report.Tasks[0].Tokens != 27 || report.Tasks[0].Result != eventschema.OutcomeAchieved {
+		t.Fatalf("unexpected move report: %+v", report)
 	}
 }
