@@ -2494,6 +2494,28 @@ proxy usage between the assignment and the assessment. This requires
 one settled randomized assignment and one workflow execution in the
 session.
 
+For delayed evidence, attach the full merge SHA to the human assessment
+using `tokenops outcome record <execution-id> --result achieved --merged-pr-sha <full-sha>`.
+Use the same execution or workflow ID as the original assessment. A repeat
+assessment with the same result can attach the merge later while preserving
+the original token cutoff. The session's repository must show the exact
+merge on default-branch history. TokenOps shows explicitly named reverts
+observed within 14 days of the merge. It prefers fetched default-branch
+history when available. `not_observed` means the records available to
+TokenOps contain no matching revert.
+
+`tokenops explain moves --github-checks` also asks the GitHub CLI for check
+runs on that exact merge SHA, using only the GitHub.com origin's repository
+name and SHA. A failed or timed-out run completed within 14 days of the merge
+is reported even if a rerun passed. The default report reads local records.
+
+`pooled_task_bounds` reports moved-minus-held bad-task rates in shadow mode
+when sibling task kinds using the same assigned catalog models and holdout
+rate have decisive human assessments in both arms. Those sibling outcomes
+select a prior from a fixed set. The likelihood uses the named kind's own
+assessments. The bounds have a nominal confidence level and are descriptive
+when reported over the rolling window of selectively assessed tasks.
+
 `tokenops verify` and `tokenops coach stats` compare the sessions that got a
 tip with the ones it was held from: the spend after the tip, whether the
 context was compacted, and whether a commit landed in the session's

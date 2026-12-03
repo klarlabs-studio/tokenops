@@ -2,7 +2,11 @@ package coach
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,14 +58,82 @@ func TestMoveTaskOutcomes(t *testing.T) {
 		{Session: "one", Calls: []mv.Observation{assignment}},
 		{Session: "two", Calls: []mv.Observation{assignment}},
 	}
-	results, err := MoveTaskOutcomes(ctx, sessions, store)
+	results, err := MoveTaskOutcomes(ctx, sessions, store, MoveTaskOptions{})
 	if err != nil || len(results) != 1 || results[0].Tokens != 35 || results[0].Requests != 2 ||
 		results[0].Result != eventschema.OutcomeAchieved || results[0].Assessment != eventschema.OutcomeHuman {
 		t.Fatalf("whole-task evidence = %+v, %v", results, err)
 	}
 
+	repo := t.TempDir()
+	runGit := func(when time.Time, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo}, args...)...)
+		date := when.Format(time.RFC3339)
+		cmd.Env = append(cmd.Environ(), "GIT_AUTHOR_NAME=Fixture", "GIT_COMMITTER_NAME=Fixture",
+			"GIT_AUTHOR_EMAIL=fixture@example.com", "GIT_COMMITTER_EMAIL=fixture@example.com",
+			"GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit(at, "init", "-q", "-b", "main")
+	runGit(at, "remote", "add", "origin", "https://github.com/acme/app.git")
+	runGit(at.Add(5*time.Minute), "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "--no-verify", "-m", "feat: merged (#123)")
+	sha := runGit(at, "rev-parse", "HEAD")
+	runGit(at.Add(7*time.Minute), "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "--no-verify",
+		"-m", "Revert merged work", "-m", "This reverts commit "+sha+".")
+	transcript := filepath.Join(t.TempDir(), "one.jsonl")
+	if err := os.WriteFile(transcript, fmt.Appendf(nil, `{"sessionId":"one","cwd":%q}`+"\n", repo), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sessions[0].Transcript = transcript
+	recordLink := func(sha string, at time.Time) {
+		t.Helper()
+		ref, err := outcomes.MergedPRReference(sha, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		appendEvent(outcomes.Event(outcomes.Record{ExecutionID: "wf", At: at, Result: eventschema.OutcomeAchieved,
+			Via: outcomes.ViaCLI, Evidence: []eventschema.EvidenceRef{ref}}))
+	}
+	recordLink(sha, at.Add(6*time.Minute))
+	opts := MoveTaskOptions{Now: at.Add(10 * time.Minute)}
+	results, err = MoveTaskOutcomes(ctx, sessions, store, opts)
+	if err != nil || len(results) != 1 || results[0].Tokens != 35 || results[0].Followup == nil {
+		t.Fatalf("late link changed assessment or excluded the task: %+v, %v", results, err)
+	}
+	f := results[0].Followup
+	if f.MergeSHA != sha || f.MergedAt == nil || !f.MergedAt.Equal(at.Add(5*time.Minute)) ||
+		f.RevertedAt == nil || !f.RevertedAt.Equal(at.Add(7*time.Minute)) || f.Checks != "" {
+		t.Fatalf("followup = %+v", f)
+	}
+
+	ghDir := t.TempDir()
+	fixture := fmt.Sprintf(`#!/bin/sh
+[ "$*" = "api --hostname github.com --method GET --paginate --slurp repos/acme/app/commits/%s/check-runs?filter=all&per_page=100" ] || exit 1
+cat <<'EOF'
+[{"check_runs":[{"head_sha":"%s","status":"completed","conclusion":"failure","completed_at":"%s"}]}]
+EOF
+`, sha, sha, at.Add(8*time.Minute).Format(time.RFC3339))
+	if err := os.WriteFile(filepath.Join(ghDir, "gh"), []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", ghDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	opts.GitHubChecks = true
+	results, err = MoveTaskOutcomes(ctx, sessions, store, opts)
+	if err != nil || len(results) != 1 || results[0].Followup == nil || results[0].Followup.Checks != "failed" {
+		t.Fatalf("GitHub followup = %+v, %v", results, err)
+	}
+	recordLink(strings.Repeat("a", len(sha)), at.Add(8*time.Minute))
+	results, err = MoveTaskOutcomes(ctx, sessions, store, opts)
+	if err != nil || len(results) != 1 || results[0].Followup != nil || results[0].Tokens != 35 {
+		t.Fatalf("conflicting SHAs should preserve task but withhold delayed evidence: %+v, %v", results, err)
+	}
+
 	sessions[0].Calls = append(sessions[0].Calls, assignment)
-	results, err = MoveTaskOutcomes(ctx, sessions, store)
+	results, err = MoveTaskOutcomes(ctx, sessions, store, MoveTaskOptions{})
 	if err != nil || len(results) != 0 {
 		t.Fatalf("overlapping assignments produced evidence = %+v, %v", results, err)
 	}

@@ -23,8 +23,9 @@ import (
 
 func newExplainCmd(rf *rootFlags) *cobra.Command {
 	var (
-		jsonOut bool
-		dbPath  string
+		jsonOut      bool
+		dbPath       string
+		githubChecks bool
 	)
 	cmd := &cobra.Command{
 		Use:   "explain [term | decision-id | moves | price]",
@@ -59,6 +60,9 @@ they go a tier down.
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
+			if githubChecks && (len(args) == 0 || !strings.EqualFold(strings.TrimSpace(args[0]), "moves")) {
+				return fmt.Errorf("--github-checks applies to explain moves")
+			}
 			if len(args) == 0 {
 				if jsonOut {
 					return json.NewEncoder(out).Encode(glossary.List())
@@ -75,20 +79,20 @@ they go a tier down.
 				now := time.Now()
 				v := coachcap.Verdicts(store, now)
 				sequential := moveverdict.JudgeSequential(counts)
-				var taskOutcomes []coachcap.MoveTaskEvidence
-				if len(sequential) > 0 {
-					taskOutcomes, err = readExplainMoveTasks(cmd, rf, dbPath, store.Sessions(now, false))
-					if err != nil {
-						return err
-					}
+				taskOutcomes, err := readExplainMoveTasks(cmd, rf, dbPath, store.Sessions(now, false),
+					coachcap.MoveTaskOptions{Now: now, GitHubChecks: githubChecks})
+				if err != nil {
+					return err
 				}
+				pooled := coachcap.PoolMoveTaskOutcomes(taskOutcomes)
 				if jsonOut {
 					return json.NewEncoder(out).Encode(struct {
 						coachcap.MoveVerdicts
 						RetainedRandomized   []moveverdict.RandomizedCount  `json:"retained_randomized,omitempty"`
 						SequentialRandomized []moveverdict.SequentialBelief `json:"sequential_randomized,omitempty"`
 						WholeTaskOutcomes    []coachcap.MoveTaskEvidence    `json:"whole_task_outcomes,omitempty"`
-					}{v, retained, sequential, taskOutcomes})
+						PooledTaskBounds     []moveverdict.PooledTaskBound  `json:"pooled_task_bounds,omitempty"`
+					}{v, retained, sequential, taskOutcomes, pooled})
 				}
 				writeMoveVerdicts(out, v)
 				if len(retained) != 0 {
@@ -116,6 +120,24 @@ they go a tier down.
 					}
 					fmt.Fprintf(out, "  %s, %s → %s · %s · %d tokens over %d requests · %s (%s)\n",
 						task.Kind, task.AssignedFrom, task.AssignedTo, arm, task.Tokens, task.Requests, task.Result, task.Assessment)
+					if f := task.Followup; f != nil {
+						fmt.Fprintf(out, "    merge %.12s · revert %s", f.MergeSHA, f.Revert)
+						if f.RevertedAt != nil {
+							fmt.Fprintf(out, " %s", f.RevertedAt.Format(time.DateOnly))
+						}
+						if f.Checks != "" {
+							fmt.Fprintf(out, " · GitHub checks %s", f.Checks)
+						}
+						fmt.Fprintln(out)
+					}
+				}
+				if len(pooled) > 0 {
+					fmt.Fprintln(out, "\nPooled human task assessments in shadow mode (moved minus held bad-task rate)")
+					for _, b := range pooled {
+						fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved · %d held · %d sibling moved · %d sibling held · nominal %.0f%% bounds [%+.1f, %+.1f] pp\n",
+							b.Kind, b.AssignedFrom, b.AssignedTo, b.HoldoutPercent, b.Moved, b.Held, b.SiblingMoved,
+							b.SiblingHeld, b.NominalConfidence*100, b.Lower*100, b.Upper*100)
+					}
 				}
 				return nil
 			}
@@ -149,11 +171,12 @@ they go a tier down.
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit JSON")
+	cmd.Flags().BoolVar(&githubChecks, "github-checks", false, "for moves, read linked GitHub check runs using gh")
 	cmd.Flags().StringVar(&dbPath, "db", "", "event store for move outcomes and decisions (defaults to the configured one)")
 	return cmd
 }
 
-func readExplainMoveTasks(cmd *cobra.Command, rf *rootFlags, path string, sessions []moveverify.SessionFile) ([]coachcap.MoveTaskEvidence, error) {
+func readExplainMoveTasks(cmd *cobra.Command, rf *rootFlags, path string, sessions []moveverify.SessionFile, opts coachcap.MoveTaskOptions) ([]coachcap.MoveTaskEvidence, error) {
 	if len(sessions) == 0 {
 		return nil, nil
 	}
@@ -176,7 +199,7 @@ func readExplainMoveTasks(cmd *cobra.Command, rf *rootFlags, path string, sessio
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
-	return coachcap.MoveTaskOutcomes(cmd.Context(), sessions, db)
+	return coachcap.MoveTaskOutcomes(cmd.Context(), sessions, db, opts)
 }
 
 // writeExplainList prints every term by area.

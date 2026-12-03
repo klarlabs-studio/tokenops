@@ -34,7 +34,7 @@ func JudgeSequential(counts []RandomizedCount) []SequentialBelief {
 	const confidence = 0.95
 	var beliefs []SequentialBelief
 	for _, c := range counts {
-		if c.MovedBad < 0 || c.MovedBad > c.Moved || c.HeldBad < 0 || c.HeldBad > c.Held {
+		if !c.valid() {
 			continue
 		}
 		alphaArm := (1 - confidence) / 2
@@ -56,24 +56,39 @@ func JudgeSequential(counts []RandomizedCount) []SequentialBelief {
 		beliefs = append(beliefs, b)
 	}
 	slices.SortFunc(beliefs, func(a, b SequentialBelief) int {
-		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.AssignedFrom, b.AssignedFrom),
-			cmp.Compare(a.AssignedTo, b.AssignedTo), cmp.Compare(a.HoldoutPercent, b.HoldoutPercent))
+		return compareRandomized(a.RandomizedCount, b.RandomizedCount)
 	})
 	return beliefs
+}
+
+func compareRandomized(a, b RandomizedCount) int {
+	return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.AssignedFrom, b.AssignedFrom),
+		cmp.Compare(a.AssignedTo, b.AssignedTo), cmp.Compare(a.HoldoutPercent, b.HoldoutPercent))
+}
+
+func (c RandomizedCount) valid() bool {
+	return c.MovedBad >= 0 && c.MovedBad <= c.Moved && c.HeldBad >= 0 && c.HeldBad <= c.Held
 }
 
 // bernoulliSequence inverts a Bernoulli likelihood ratio mixed over a uniform
 // Beta(1,1) alternative. Ville's inequality bounds the chance of crossing
 // 1/alpha at any look. The two arms use a union bound to cover the difference.
 func bernoulliSequence(n, bad int, alpha float64) (float64, float64) {
+	return betaBernoulliSequence(n, bad, alpha, 1, 1)
+}
+
+func betaBernoulliSequence(n, bad int, alpha, priorBad, priorGood float64) (float64, float64) {
 	if n == 0 {
 		return 0, 1
 	}
 	failures, successes := float64(bad), float64(n-bad)
-	a, _ := math.Lgamma(failures + 1)
-	b, _ := math.Lgamma(successes + 1)
-	ab, _ := math.Lgamma(float64(n) + 2)
-	logMixture := a + b - ab
+	logBeta := func(a, b float64) float64 {
+		la, _ := math.Lgamma(a)
+		lb, _ := math.Lgamma(b)
+		lab, _ := math.Lgamma(a + b)
+		return la + lb - lab
+	}
+	logMixture := logBeta(failures+priorBad, successes+priorGood) - logBeta(priorBad, priorGood)
 	logLimit := -math.Log(alpha)
 	outside := func(p float64) bool {
 		ratio := logMixture

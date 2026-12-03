@@ -21,6 +21,9 @@ type MoveTaskEvidence struct {
 	Requests   int                           `json:"requests"`
 	Result     eventschema.OutcomeResult     `json:"result"`
 	Assessment eventschema.OutcomeAssessment `json:"assessment"`
+	Followup   *MoveTaskFollowup             `json:"followup,omitempty"`
+	linkedSHA  string
+	execution  string
 }
 
 type taskEventReader interface {
@@ -30,8 +33,14 @@ type taskEventReader interface {
 // MoveTaskOutcomes reads the recent tasks that can be joined through one
 // explicit session, workflow and execution. Multiple moves in one session
 // cannot be credited independently. These results are descriptive.
-func MoveTaskOutcomes(ctx context.Context, sessions []moveverify.SessionFile, events taskEventReader) ([]MoveTaskEvidence, error) {
-	var results []MoveTaskEvidence
+func MoveTaskOutcomes(ctx context.Context, sessions []moveverify.SessionFile, events taskEventReader, opts MoveTaskOptions) ([]MoveTaskEvidence, error) {
+	type candidate struct {
+		session  moveverify.SessionFile
+		evidence MoveTaskEvidence
+		assigned time.Time
+	}
+	var candidates []candidate
+	uses := map[string]int{}
 	for _, session := range sessions {
 		call := isolatedAssignment(session)
 		if call == nil {
@@ -42,8 +51,24 @@ func MoveTaskOutcomes(ctx context.Context, sessions []moveverify.SessionFile, ev
 			return nil, err
 		}
 		if ok {
-			results = append(results, evidence)
+			candidates = append(candidates, candidate{session, evidence, call.At})
+			uses[evidence.execution]++
 		}
+	}
+	var results []MoveTaskEvidence
+	followup := opts.reader()
+	for _, c := range candidates {
+		evidence := c.evidence
+		if uses[evidence.execution] != 1 {
+			continue
+		}
+		if evidence.linkedSHA != "" {
+			evidence.Followup = followup(ctx, c.session, evidence.linkedSHA, c.assigned)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		results = append(results, evidence)
 	}
 	return results, nil
 }
@@ -100,6 +125,7 @@ func readMoveTask(ctx context.Context, events taskEventReader, session string, c
 		return MoveTaskEvidence{}, false, err
 	}
 	var assessments []*eventschema.Envelope
+	var assessedID string
 	for _, id := range []string{execution, workflow} {
 		err := events.EachMatching(ctx, sqlite.Filter{Type: eventschema.EventTypeOutcome, Execution: id, Since: call.At},
 			func(e *eventschema.Envelope) error {
@@ -112,22 +138,32 @@ func readMoveTask(ctx context.Context, events taskEventReader, session string, c
 			return MoveTaskEvidence{}, false, err
 		}
 		if len(assessments) > 0 {
+			assessedID = id
 			break
 		}
 	}
 	resolved := outcomes.Resolve(assessments)
-	var assessedAt time.Time
+	var assessedAt, latest time.Time
+	var conflicting bool
 	for _, e := range assessments {
-		if p := e.Payload.(*eventschema.OutcomeEvent); p.Assessment == resolved.Assessment && e.Timestamp.After(assessedAt) {
+		p := e.Payload.(*eventschema.OutcomeEvent)
+		conflicting = conflicting || p.Result != resolved.Result
+		if assessedAt.IsZero() || e.Timestamp.Before(assessedAt) {
 			assessedAt = e.Timestamp
 		}
+		if e.Timestamp.After(latest) {
+			latest = e.Timestamp
+		}
+	}
+	if conflicting {
+		assessedAt = latest
 	}
 	if assessedAt.IsZero() || resolved.Result == eventschema.OutcomeUnknown || resolved.Result == "" {
 		return MoveTaskEvidence{}, false, nil
 	}
 	result := MoveTaskEvidence{
 		Kind: call.Kind, RandomAssignment: *call.Assignment, Held: call.Held,
-		Result: resolved.Result, Assessment: resolved.Assessment,
+		Result: resolved.Result, Assessment: resolved.Assessment, linkedSHA: uniqueMergeScope(assessments), execution: assessedID,
 	}
 	for _, p := range prompts {
 		if !p.start.Before(assessedAt) {
@@ -140,4 +176,56 @@ func readMoveTask(ctx context.Context, events taskEventReader, session string, c
 		result.Requests++
 	}
 	return result, result.Requests > 0, nil
+}
+
+// uniqueMergeScope withholds delayed attribution when assessments of the
+// selected execution name different commits.
+func uniqueMergeScope(assessments []*eventschema.Envelope) string {
+	var sha string
+	for _, e := range assessments {
+		for _, candidate := range outcomes.MergedPRScopes(e) {
+			if sha != "" && candidate != sha {
+				return ""
+			}
+			sha = candidate
+		}
+	}
+	return sha
+}
+
+// PoolMoveTaskOutcomes uses only decisive human task assessments. Delayed
+// signals are displayed separately from the binary human assessment.
+func PoolMoveTaskOutcomes(tasks []MoveTaskEvidence) []mv.PooledTaskBound {
+	type cohort struct {
+		kind string
+		mv.RandomAssignment
+	}
+	counts := make(map[cohort]mv.RandomizedCount)
+	for _, t := range tasks {
+		if t.Assessment != eventschema.OutcomeHuman ||
+			(t.Result != eventschema.OutcomeAchieved && t.Result != eventschema.OutcomeNotAchieved) {
+			continue
+		}
+		k := cohort{t.Kind, t.RandomAssignment}
+		c := counts[k]
+		c.Kind, c.RandomAssignment = t.Kind, t.RandomAssignment
+		bad := t.Result == eventschema.OutcomeNotAchieved
+		if t.Held {
+			c.Held++
+			if bad {
+				c.HeldBad++
+			}
+		} else {
+			c.Moved++
+			if bad {
+				c.MovedBad++
+			}
+		}
+		counts[k] = c
+	}
+	all := make([]mv.RandomizedCount, 0, len(counts))
+	for _, c := range counts {
+		all = append(all, c)
+	}
+	return mv.PoolTaskBounds(all)
 }

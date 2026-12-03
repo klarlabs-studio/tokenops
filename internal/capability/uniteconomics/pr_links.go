@@ -17,21 +17,10 @@ func explicitPRLinks(events []*eventschema.Envelope) map[string]prLink {
 		if e == nil || e.Association.Execution == "" {
 			continue
 		}
-		outcome, ok := e.Payload.(*eventschema.OutcomeEvent)
-		if !ok || outcome.Assessment != eventschema.OutcomeHuman {
-			continue
-		}
-		for _, ref := range outcome.Evidence {
-			if ref.Kind != outcomes.MergedPREvidenceKind || ref.Source != string(outcomes.ViaCLI) {
-				continue
-			}
-			parsed, err := outcomes.MergedPRReference(ref.Scope, ref.ObservedAt)
-			if err != nil {
-				continue
-			}
+		for _, sha := range outcomes.MergedPRScopes(e) {
 			id := e.Association.Execution
 			prev := links[id]
-			links[id] = prLink{sha: parsed.Scope, conflict: prev.conflict || (prev.sha != "" && prev.sha != parsed.Scope)}
+			links[id] = prLink{sha: sha, conflict: prev.conflict || (prev.sha != "" && prev.sha != sha)}
 		}
 	}
 	return links

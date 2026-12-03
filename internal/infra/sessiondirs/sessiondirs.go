@@ -49,7 +49,7 @@ func Find(roots Roots, since time.Time) map[string]Dir {
 				if claudecodejsonl.IsSubagentTranscript(f) {
 					continue
 				}
-				if id, d, ok := claudeDir(f); ok {
+				if id, d, ok := ClaudeTranscript(f); ok {
 					out[id] = d
 				}
 			}
@@ -104,9 +104,8 @@ func changedSince(files []string, since time.Time) []string {
 	return out
 }
 
-// claudeDir reads a Claude Code transcript's first lines for its session
-// and working directory.
-func claudeDir(path string) (string, Dir, bool) {
+// ClaudeTranscript reads a Claude Code transcript's session and directory.
+func ClaudeTranscript(path string) (string, Dir, bool) {
 	f, err := os.Open(path) //nolint:gosec // a transcript under Claude Code's projects directory
 	if err != nil {
 		return "", Dir{}, false

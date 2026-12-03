@@ -100,14 +100,14 @@ func TestClaudeDir(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := write(t, filepath.Join(dir, tt.file), tt.body, time.Time{})
-			id, d, ok := claudeDir(path)
+			id, d, ok := ClaudeTranscript(path)
 			if id != tt.wantID || d != tt.want || ok != tt.wantOK {
 				t.Errorf("claudeDir = %q, %+v, %v; want %q, %+v, %v", id, d, ok, tt.wantID, tt.want, tt.wantOK)
 			}
 		})
 	}
 	t.Run("missing file", func(t *testing.T) {
-		if _, _, ok := claudeDir(filepath.Join(dir, "absent.jsonl")); ok {
+		if _, _, ok := ClaudeTranscript(filepath.Join(dir, "absent.jsonl")); ok {
 			t.Error("claudeDir on a missing file: ok = true")
 		}
 	})

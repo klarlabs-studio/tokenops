@@ -26,3 +26,23 @@ func MergedPRReference(sha string, at time.Time) (eventschema.EvidenceRef, error
 		Kind: MergedPREvidenceKind, Source: string(ViaCLI), Scope: sha, ObservedAt: at.UTC(),
 	}, nil
 }
+
+// MergedPRScopes reads the full merge IDs attached to a human CLI assessment.
+func MergedPRScopes(e *eventschema.Envelope) []string {
+	if e == nil {
+		return nil
+	}
+	outcome, ok := e.Payload.(*eventschema.OutcomeEvent)
+	if !ok || outcome.Assessment != eventschema.OutcomeHuman {
+		return nil
+	}
+	var scopes []string
+	for _, ref := range outcome.Evidence {
+		if ref.Kind == MergedPREvidenceKind && ref.Source == string(ViaCLI) {
+			if parsed, err := MergedPRReference(ref.Scope, ref.ObservedAt); err == nil {
+				scopes = append(scopes, parsed.Scope)
+			}
+		}
+	}
+	return scopes
+}
