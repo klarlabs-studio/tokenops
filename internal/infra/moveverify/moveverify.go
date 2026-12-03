@@ -129,6 +129,10 @@ func (s Store) SaveSession(f SessionFile) error {
 // prune it saves randomized counts before removing older session files.
 // Readers that only report (status, explain) pass false.
 func (s Store) Sessions(now time.Time, prune bool) []SessionFile {
+	return s.sessions(now, prune, false)
+}
+
+func (s Store) sessions(now time.Time, prune, includeExpired bool) []SessionFile {
 	if s.Dir == "" {
 		return nil
 	}
@@ -147,7 +151,7 @@ func (s Store) Sessions(now time.Time, prune bool) []SessionFile {
 		if err != nil {
 			continue
 		}
-		if now.Sub(info.ModTime()) > moveverdict.Lookback+moveverdict.MaxRun {
+		if !includeExpired && now.Sub(info.ModTime()) > moveverdict.Lookback+moveverdict.MaxRun {
 			if prune {
 				_ = s.pruneSession(p, now)
 			}

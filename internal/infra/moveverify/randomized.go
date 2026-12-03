@@ -12,19 +12,8 @@ import (
 	"go.klarlabs.de/tokenops/internal/contexts/coaching/moveverdict"
 )
 
-// RandomizedCount is the retained early outcome count for one assignment
-// policy. Assignment IDs come from the routing catalog.
-type RandomizedCount struct {
-	Kind string `json:"kind"`
-	moveverdict.RandomAssignment
-	Moved    int `json:"moved"`
-	MovedBad int `json:"moved_bad"`
-	Held     int `json:"held"`
-	HeldBad  int `json:"held_bad"`
-}
-
 type randomizedArchive struct {
-	Counts []RandomizedCount `json:"counts"`
+	Counts []moveverdict.RandomizedCount `json:"counts"`
 	// Seen fingerprints the session and tool call IDs so a failed prune
 	// or a resumed session cannot count the same assignment twice.
 	Seen map[string]bool `json:"seen"`
@@ -33,12 +22,31 @@ type randomizedArchive struct {
 func (s Store) randomizedPath() string { return filepath.Join(s.Dir, "randomized.json") }
 
 // RetainedRandomized reads counts from expired sessions for inspection.
-func (s Store) RetainedRandomized() ([]RandomizedCount, error) {
+func (s Store) RetainedRandomized() ([]moveverdict.RandomizedCount, error) {
 	if s.Dir == "" {
 		return nil, nil
 	}
 	archive, err := s.readRandomized()
 	return archive.Counts, err
+}
+
+// RandomizedEvidence reads the archived counts and the cumulative counts.
+// Read files before the archive so a concurrent prune can only cause a
+// duplicate, which the archive fingerprints remove.
+func (s Store) RandomizedEvidence() (retained, cumulative []moveverdict.RandomizedCount, err error) {
+	if s.Dir == "" {
+		return nil, nil, nil
+	}
+	sessions := s.sessions(time.Time{}, false, true)
+	archive, err := s.readRandomized()
+	if err != nil {
+		return nil, nil, err
+	}
+	retained = append(retained, archive.Counts...)
+	for _, session := range sessions {
+		archive.add(session.Session, eligibleRandomized(session.Calls))
+	}
+	return retained, archive.Counts, nil
 }
 
 func (s Store) readRandomized() (randomizedArchive, error) {
@@ -77,15 +85,20 @@ func (s Store) pruneSession(path string, now time.Time) error {
 	})
 }
 
-func (s Store) archiveRandomized(session SessionFile) error {
+func eligibleRandomized(calls []moveverdict.Observation) []moveverdict.Observation {
 	var eligible []moveverdict.Observation
-	for _, o := range session.Calls {
+	for _, o := range calls {
 		a := o.Assignment
 		if a != nil && a.HoldoutPercent > 0 && a.AssignedFrom != "" && a.AssignedTo != "" &&
 			o.Kind != "" && o.Ref != "" && o.Moved != o.Held && o.Trials == 1 && (o.Bad == 0 || o.Bad == 1) {
 			eligible = append(eligible, o)
 		}
 	}
+	return eligible
+}
+
+func (s Store) archiveRandomized(session SessionFile) error {
+	eligible := eligibleRandomized(session.Calls)
 	if len(eligible) == 0 {
 		return nil
 	}
@@ -104,6 +117,9 @@ func (s Store) archiveRandomized(session SessionFile) error {
 }
 
 func (a *randomizedArchive) add(session string, calls []moveverdict.Observation) bool {
+	if len(calls) == 0 {
+		return false
+	}
 	type cohort struct {
 		kind string
 		moveverdict.RandomAssignment
@@ -129,7 +145,7 @@ func (a *randomizedArchive) add(session string, calls []moveverdict.Observation)
 		if !ok {
 			i = len(a.Counts)
 			index[key] = i
-			a.Counts = append(a.Counts, RandomizedCount{Kind: key.kind, RandomAssignment: key.RandomAssignment})
+			a.Counts = append(a.Counts, moveverdict.RandomizedCount{Kind: key.kind, RandomAssignment: key.RandomAssignment})
 		}
 		if o.Held {
 			a.Counts[i].Held++

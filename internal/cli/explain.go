@@ -12,8 +12,8 @@ import (
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
 	"go.klarlabs.de/tokenops/internal/capability/glossary"
 	"go.klarlabs.de/tokenops/internal/config"
+	"go.klarlabs.de/tokenops/internal/contexts/coaching/moveverdict"
 	"go.klarlabs.de/tokenops/internal/infra/boundaryledger"
-	"go.klarlabs.de/tokenops/internal/infra/moveverify"
 	"go.klarlabs.de/tokenops/internal/infra/routeguard"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
@@ -65,24 +65,34 @@ they go a tier down.
 			}
 			if strings.EqualFold(strings.TrimSpace(args[0]), "moves") {
 				store := coachcap.MoveStore()
-				counts, err := store.RetainedRandomized()
+				retained, counts, err := store.RandomizedEvidence()
 				if err != nil {
-					return fmt.Errorf("read retained randomized counts: %w", err)
+					return fmt.Errorf("read randomized outcome counts: %w", err)
 				}
 				v := coachcap.Verdicts(store, time.Now())
+				sequential := moveverdict.JudgeSequential(counts)
 				if jsonOut {
 					return json.NewEncoder(out).Encode(struct {
 						coachcap.MoveVerdicts
-						RetainedRandomized []moveverify.RandomizedCount `json:"retained_randomized,omitempty"`
-					}{v, counts})
+						RetainedRandomized   []moveverdict.RandomizedCount  `json:"retained_randomized,omitempty"`
+						SequentialRandomized []moveverdict.SequentialBelief `json:"sequential_randomized,omitempty"`
+					}{v, retained, sequential})
 				}
 				writeMoveVerdicts(out, v)
-				if len(counts) != 0 {
+				if len(retained) != 0 {
 					fmt.Fprintln(out, "\nRandomized assignments retained from expired sessions (catalog IDs)")
 				}
-				for _, c := range counts {
+				for _, c := range retained {
 					fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved (%d bad) · %d held (%d bad)\n",
 						c.Kind, c.AssignedFrom, c.AssignedTo, c.HoldoutPercent, c.Moved, c.MovedBad, c.Held, c.HeldBad)
+				}
+				if len(sequential) != 0 {
+					fmt.Fprintln(out, "\nEarly subagent outcomes in shadow mode (moved minus held bad-run rate)")
+				}
+				for _, b := range sequential {
+					fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved (%d bad) · %d held (%d bad) · %.0f%% sequential bounds [%+.1f, %+.1f] pp · %s\n",
+						b.Kind, b.AssignedFrom, b.AssignedTo, b.HoldoutPercent, b.Moved, b.MovedBad,
+						b.Held, b.HeldBad, b.Confidence*100, b.Lower*100, b.Upper*100, b.Verdict)
 				}
 				return nil
 			}

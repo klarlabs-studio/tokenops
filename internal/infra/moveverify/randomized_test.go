@@ -45,6 +45,11 @@ func TestRandomizedCountsSurvivePruningAndReplay(t *testing.T) {
 		t.Fatalf("read-only view wrote randomized counts: %v", err)
 	}
 
+	retained, cumulative, err := s.RandomizedEvidence()
+	if err != nil || len(retained) != 0 || len(cumulative) != 2 || cumulative[0].Held != 1 {
+		t.Fatalf("evidence before prune: retained=%+v cumulative=%+v err=%v", retained, cumulative, err)
+	}
+
 	// Simulate an interrupted archive write. The source must survive so
 	// a later successful prune can use it.
 	if err := os.Mkdir(filepath.Join(s.Dir, "randomized.json"), 0o700); err != nil {
@@ -68,10 +73,22 @@ func TestRandomizedCountsSurvivePruningAndReplay(t *testing.T) {
 	if err != nil || len(counts) != 2 {
 		t.Fatalf("counts = %+v, %v", counts, err)
 	}
-	if counts[0] != (RandomizedCount{Kind: "edit", RandomAssignment: assigned, Moved: 1, MovedBad: 1, Held: 1}) ||
-		counts[1] != (RandomizedCount{Kind: "edit", RandomAssignment: newModel, Moved: 1}) {
+	if counts[0] != (moveverdict.RandomizedCount{Kind: "edit", RandomAssignment: assigned, Moved: 1, MovedBad: 1, Held: 1}) ||
+		counts[1] != (moveverdict.RandomizedCount{Kind: "edit", RandomAssignment: newModel, Moved: 1}) {
 		t.Fatalf("replayed, legacy, or changed-model calls were counted incorrectly: %+v", counts)
 	}
+	writeExpired()
+	if err := s.SaveSession(SessionFile{Session: "fresh", Calls: []moveverdict.Observation{
+		{Ref: "fresh-move", Kind: "edit", Moved: true, Assignment: &assigned, Trials: 1},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	retained, cumulative, err = s.RandomizedEvidence()
+	if err != nil || len(retained) != 2 || len(cumulative) != 2 ||
+		retained[0] != counts[0] || cumulative[0].Moved != 2 || cumulative[0].Held != 1 {
+		t.Fatalf("evidence after replay: retained=%+v cumulative=%+v err=%v", retained, cumulative, err)
+	}
+
 	raw, err := os.ReadFile(s.randomizedPath())
 	if err != nil {
 		t.Fatal(err)
