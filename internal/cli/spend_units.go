@@ -33,8 +33,8 @@ func newSpendUnitsCmd(rf *rootFlags) *cobra.Command {
   - on a flat-rate plan, each pull request and outcome as a share of the
     plan's longest window (an estimate from your own windows)
 
-Each is set against the four weeks before the period. The joins are
-heuristics, so the work no unit took is listed by why.
+Each is set against the four weeks before the period. The report shows
+explicit PR attribution and lists why work could not be placed.
 
 The running daemon keeps the repositories' history between reports, so
 units asks it; with --local, --db or no daemon answering, it computes the
@@ -141,6 +141,10 @@ func writeUnitReport(out io.Writer, r uniteconomics.Report) {
 			}
 		}
 		fmt.Fprintln(out)
+	}
+	if linked := r.PRs.ExplicitAttribution; linked != nil {
+		fmt.Fprintf(out, "\n  Explicitly linked to merged PRs: %d of %d turns (%s at API prices)\n",
+			linked.Turns, r.PRs.Current.Turns, usd(linked.APIEquivalentUSD))
 	}
 	writeFailures(out, r.Failures)
 	fmt.Fprintln(out, "\nAt API prices. How work was joined:")

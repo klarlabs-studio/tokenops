@@ -59,6 +59,18 @@ func (c *Cost) Add(t analytics.SessionTurn) {
 	}
 }
 
+// Merge adds another set of turns into c.
+func (c *Cost) Merge(other Cost) {
+	c.Turns += other.Turns
+	c.Tokens += other.Tokens
+	c.InputTokens += other.InputTokens
+	c.CacheReadTokens += other.CacheReadTokens
+	c.CacheReadShare = analytics.CacheReadShare(c.InputTokens, c.CacheReadTokens)
+	c.APIEquivalentUSD += other.APIEquivalentUSD
+	c.CostUSD += other.CostUSD
+	c.UnpricedTurns += other.UnpricedTurns
+}
+
 // CommitCost is one commit and the work that led to it.
 type CommitCost struct {
 	Repo string `json:"repo"`

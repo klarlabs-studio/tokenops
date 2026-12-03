@@ -39,7 +39,7 @@ func (in Inputs) PlacedUnits() []Placed {
 			out = append(out, Placed{Unit: UnitCommit, Root: c.Root, At: c.At, Cost: c.Cost, Reverted: c.Reverted})
 		}
 	}
-	byPR, _, _, _, _ := in.placePRs()
+	byPR, _ := in.placePRs()
 	for k, p := range byPR {
 		if in.period(p.at) == 1 {
 			out = append(out, Placed{Unit: UnitMergedPR, Root: k.root, At: p.at, Cost: p.rate.Cost})

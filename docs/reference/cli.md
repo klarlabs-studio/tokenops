@@ -922,10 +922,14 @@ Unit costs since 8 Oct 00:05, against the 4 weeks before
 - **Merged PR**: a pull request of yours that landed on the default branch,
   read from git alone: a squash commit whose subject ends `(#N)` or a
   `Merge pull request #N` commit, on `main` or `origin/main` (whatever
-  `origin/HEAD` names). A turn goes to the next one merged in its
-  repository within 7 days. No forge is asked, so fetch to see the latest
-  merges. Only pull requests with agent work on them are units; the others
-  are counted apart.
+  `origin/HEAD` names). An operator can link the assessed work using
+  `tokenops outcome record <execution-id> --result achieved --merged-pr-sha <full-sha>`.
+  The ID can also name a workflow or a session. The report shows the
+  explicitly linked portion after checking the merge SHA against fetched
+  history for the work's repository. An unresolved link leaves the work
+  unplaced. For turns without a link, the estimate uses the next PR merged
+  in the same repository within seven days. Only PRs with attributed
+  agent work count as units.
 - **Outcome**: an outcome recorded with `tokenops outcome record` or the
   `tokenops_outcome` tool, an agent's own report included. A turn goes to it when it ran under the
   execution, the workflow (`tokenops_prepare_work`'s `workflow_id`) or the

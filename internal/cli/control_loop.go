@@ -89,7 +89,7 @@ func newOutcomeDetectCmd() *cobra.Command {
 }
 
 func newOutcomeRecordCmd() *cobra.Command {
-	var result, decisionID, caveat, dbPath string
+	var result, decisionID, caveat, dbPath, mergedPRSHA string
 	var attentionMinutes float64
 	cmd := &cobra.Command{
 		Use: "record <execution-id>", Short: "Record the operator's assessment", Args: cobra.ExactArgs(1),
@@ -105,12 +105,20 @@ func newOutcomeRecordCmd() *cobra.Command {
 				}
 				attention = &attentionMinutes
 			}
+			var evidence []eventschema.EvidenceRef
+			if cmd.Flags().Changed("merged-pr-sha") {
+				ref, err := outcomes.MergedPRReference(mergedPRSHA, time.Now())
+				if err != nil {
+					return fmt.Errorf("--merged-pr-sha: %w", err)
+				}
+				evidence = append(evidence, ref)
+			}
 			store, closeStore, err := openControlStore(cmd, dbPath)
 			if err != nil {
 				return err
 			}
 			defer closeStore()
-			env := outcomes.Event(outcomes.Record{ExecutionID: args[0], DecisionID: decisionID, Result: r, Via: outcomes.ViaCLI, Caveat: caveat, AttentionMinutes: attention})
+			env := outcomes.Event(outcomes.Record{ExecutionID: args[0], DecisionID: decisionID, Result: r, Via: outcomes.ViaCLI, Caveat: caveat, AttentionMinutes: attention, Evidence: evidence})
 			if env.Correlation.Decision != "" {
 				history, err := store.Query(cmd.Context(), sqlite.Filter{Decision: env.Correlation.Decision, Limit: 10_000})
 				if err != nil {
@@ -128,6 +136,7 @@ func newOutcomeRecordCmd() *cobra.Command {
 	cmd.Flags().StringVar(&decisionID, "decision-id", "", "decision id this outcome evaluates")
 	cmd.Flags().StringVar(&caveat, "caveat", "", "assessment context")
 	cmd.Flags().Float64Var(&attentionMinutes, "attention-minutes", 0, "operator-reported active human effort for this execution, in minutes")
+	cmd.Flags().StringVar(&mergedPRSHA, "merged-pr-sha", "", "full default-branch merge or squash commit SHA for this work")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db")
 	_ = cmd.MarkFlagRequired("result")
 	return cmd

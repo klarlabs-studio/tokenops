@@ -4,10 +4,7 @@
 // Each figure is set against the operator's own baseline: the four weeks
 // before the period.
 //
-// Every join here is a heuristic — work is placed on a commit or a pull
-// request by place and time, on an outcome by the execution it names —
-// so each unit says how it was joined and keeps the work it could not
-// place visible, by why, rather than dropping it.
+// Each unit reports how it joined work and which turns it could not place.
 package uniteconomics
 
 import (
@@ -30,7 +27,7 @@ const BaselineDays = 28
 // The ways work is joined to each unit, for every surface to show.
 const (
 	CommitMethod  = commits.Method
-	PRMethod      = "time window: each turn goes to the next pull request of yours merged into the default branch of the same repository within 7 days (squash \"(#N)\" and \"Merge pull request #N\" commits, as fetched)"
+	PRMethod      = "operator-linked merge commit where recorded; otherwise the next pull request of yours merged into the same repository within 7 days, as fetched"
 	OutcomeMethod = "named execution: a turn goes to the outcome recorded for the execution, workflow or session it ran under"
 	ClassMethod   = "change class from the Conventional Commits type of each commit's subject (feat, fix, refactor, test, docs, chore); other when none"
 	ShareMethod   = "estimated: tokens per percent of the plan's longest window, measured from your own windows that reset in the last five weeks"
@@ -112,6 +109,8 @@ type Unit struct {
 	// PlacedShare is the share of the period's API-equivalent value
 	// placed on a unit.
 	PlacedShare float64 `json:"placed_share"`
+	// ExplicitAttribution is the current period's work linked to a confirmed PR merge SHA.
+	ExplicitAttribution *commits.Cost `json:"explicit_attribution,omitempty"`
 	// Unplaced is the period's work that went on no unit, by why.
 	Unplaced  []Bucket    `json:"unplaced"`
 	PlanShare []PlanShare `json:"plan_share,omitempty"`
@@ -306,11 +305,10 @@ func nonEmpty(bs []Bucket) []Bucket {
 	return out
 }
 
-// prUnit places each turn on the next pull request of the operator's
-// merged in its repository within PRMaxGap.
+// prUnit reports turn attribution to merged pull requests.
 func (in Inputs) prUnit(total float64) Unit {
 	u := Unit{Name: "merged_pr", Method: PRMethod}
-	byPR, noPR, tooLate, outside, unknown := in.placePRs()
+	byPR, unplaced := in.placePRs()
 	// A unit is an agent-assisted pull request; one merged in the period
 	// with no agent work on it is counted apart.
 	withoutWork := 0
@@ -326,16 +324,23 @@ func (in Inputs) prUnit(total float64) Unit {
 		case 1:
 			u.Current.Units++
 			u.Current.merge(p.rate)
+			if p.linked.Turns > 0 {
+				if u.ExplicitAttribution == nil {
+					u.ExplicitAttribution = &commits.Cost{}
+				}
+				u.ExplicitAttribution.Merge(p.linked)
+			}
 		case 0:
 			u.Baseline.Units++
 			u.Baseline.merge(p.rate)
 		}
 	}
 	u.Unplaced = nonEmpty([]Bucket{
-		{Label: "no pull request merged yet", Cost: noPR},
-		{Label: "no pull request within 7 days", Cost: tooLate},
-		{Label: "outside a repository", Cost: outside},
-		{Label: "session directory unknown", Cost: unknown},
+		{Label: "no pull request merged yet", Cost: unplaced.noPR},
+		{Label: "no pull request within 7 days", Cost: unplaced.tooLate},
+		{Label: "outside a repository", Cost: unplaced.outside},
+		{Label: "session directory unknown", Cost: unplaced.unknown},
+		{Label: "explicit PR link conflicts or is missing from fetched history", Cost: unplaced.unresolvedLink},
 		{Label: "merged with no agent work", Units: withoutWork},
 	})
 	u.finish(total-sum(u.Unplaced), total)
@@ -350,53 +355,74 @@ type prKey struct {
 
 // prPlaced is the work placed on one pull request, merged at at.
 type prPlaced struct {
-	at   time.Time
-	rate Rate
+	at     time.Time
+	rate   Rate
+	linked commits.Cost
 }
 
-// placePRs places each turn on the next pull request of the operator's
-// merged in its repository within PRMaxGap, and sums the period's turns
-// it could not place, by why.
-func (in Inputs) placePRs() (byPR map[prKey]*prPlaced, noPR, tooLate, outside, unknown commits.Cost) {
-	byPR = map[prKey]*prPlaced{}
+type prUnplaced struct {
+	noPR, tooLate, outside, unknown, unresolvedLink commits.Cost
+}
+
+// placePRs prefers the operator's link to a locally confirmed merge. Turns
+// without a link use the chronological estimate.
+func (in Inputs) placePRs() (map[prKey]*prPlaced, prUnplaced) {
+	byPR := make(map[prKey]*prPlaced)
+	var unplaced prUnplaced
+	links := explicitPRLinks(in.Outcomes)
+	mergeByRoot := make(map[string]map[string]gitlog.PR)
+	add := func(root string, pr gitlog.PR, t analytics.SessionTurn, explicit bool) {
+		k := prKey{root, pr.Number}
+		p := byPR[k]
+		if p == nil {
+			p = &prPlaced{at: pr.MergedAt}
+			byPR[k] = p
+		}
+		p.rate.add(t)
+		if explicit {
+			p.linked.Add(t)
+		}
+	}
 	for _, t := range in.Turns {
 		inPeriod := in.period(t.At) == 1
 		dir, ok := in.Dirs[t.SessionID]
-		root := ""
-		if ok {
-			root = in.RootOf[dir.CWD]
-		}
+		root := in.RootOf[dir.CWD]
 		prs := in.PRsOf[root]
+		if link, linked := prLinkFor(links, t); linked {
+			if mergeByRoot[root] == nil {
+				mergeByRoot[root] = make(map[string]gitlog.PR, len(prs))
+				for _, pr := range prs {
+					mergeByRoot[root][pr.SHA] = pr
+				}
+			}
+			if pr, found := mergeByRoot[root][link.sha]; root != "" && found && !link.conflict {
+				add(root, pr, t, true)
+			} else if inPeriod {
+				unplaced.unresolvedLink.Add(t)
+			}
+			continue
+		}
 		i := sort.Search(len(prs), func(i int) bool { return !prs[i].MergedAt.Before(t.At) })
 		switch {
 		case !ok:
 			if inPeriod {
-				unknown.Add(t)
+				unplaced.unknown.Add(t)
 			}
-			continue
 		case root == "":
 			if inPeriod {
-				outside.Add(t)
+				unplaced.outside.Add(t)
 			}
-			continue
 		case i == len(prs):
 			if inPeriod {
-				noPR.Add(t)
+				unplaced.noPR.Add(t)
 			}
-			continue
 		case prs[i].MergedAt.Sub(t.At) > PRMaxGap:
 			if inPeriod {
-				tooLate.Add(t)
+				unplaced.tooLate.Add(t)
 			}
-			continue
+		default:
+			add(root, prs[i], t, false)
 		}
-		k := prKey{root, prs[i].Number}
-		p := byPR[k]
-		if p == nil {
-			p = &prPlaced{at: prs[i].MergedAt}
-			byPR[k] = p
-		}
-		p.rate.add(t)
 	}
-	return byPR, noPR, tooLate, outside, unknown
+	return byPR, unplaced
 }
