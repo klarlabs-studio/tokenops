@@ -1,7 +1,6 @@
 // Package sessiondirs maps agent sessions to the directory they ran in,
-// from the clients' own records: the first lines of Claude Code's,
-// Codex's and Copilot CLI's session logs, and opencode's session table. Attributing cost to
-// a repository, and from there to a commit, starts here.
+// using checkout metadata from the clients' local records. Attributing cost
+// to a repository, and from there to a commit, starts here.
 package sessiondirs
 
 import (
@@ -17,6 +16,8 @@ import (
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/codexjsonl"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/codexrollout"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/copilotcli"
+	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/geminicli"
+	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/pisessions"
 	"go.klarlabs.de/tokenops/internal/contexts/telemetry/opencodedb"
 	opencodestore "go.klarlabs.de/tokenops/internal/infra/opencodedb"
 )
@@ -31,7 +32,7 @@ type Dir struct {
 // Roots are where each client keeps its sessions; zero values read the
 // defaults.
 type Roots struct {
-	Claude, Codex, Opencode, Copilot string
+	Claude, Codex, Opencode, Copilot, Gemini, Pi string
 }
 
 // ConfiguredRoots uses the same local paths as the usage pollers.
@@ -41,6 +42,8 @@ func ConfiguredRoots(cfg config.VendorUsageConfig) Roots {
 		Codex:    cfg.CodexJSONL.Root,
 		Opencode: cfg.OpenCode.Root,
 		Copilot:  cfg.CopilotCLI.Root,
+		Gemini:   cfg.GeminiCLI.Root,
+		Pi:       cfg.Pi.Root,
 	}
 }
 
@@ -84,6 +87,16 @@ func Find(roots Roots, since time.Time) map[string]Dir {
 			}
 		}
 	}
+	if root := orDefault(roots.Gemini, geminicli.DefaultRoot); root != "" {
+		addSessionHeads(out, root, since, geminicli.FindSessionFiles, geminicli.SessionHead)
+	}
+	piRoots := []string{roots.Pi}
+	if roots.Pi == "" {
+		piRoots, _ = pisessions.DefaultRoots()
+	}
+	for _, root := range piRoots {
+		addSessionHeads(out, root, since, pisessions.FindSessionFiles, pisessions.SessionHead)
+	}
 	if path := orDefault(roots.Opencode, opencodedb.DefaultPath); path != "" {
 		if dirs, err := opencodestore.SessionDirs(path, since); err == nil {
 			for id, cwd := range dirs {
@@ -92,6 +105,18 @@ func Find(roots Roots, since time.Time) map[string]Dir {
 		}
 	}
 	return out
+}
+
+func addSessionHeads(out map[string]Dir, root string, since time.Time, list func(string) ([]string, error), head func(string) (string, string, bool)) {
+	files, err := list(root)
+	if err != nil {
+		return
+	}
+	for _, path := range changedSince(files, since) {
+		if id, cwd, ok := head(path); ok {
+			out[id] = Dir{CWD: cwd}
+		}
+	}
 }
 
 // FindArchivedCodex reads the directory of an archived Codex session.

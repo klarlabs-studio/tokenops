@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -118,6 +119,35 @@ func FindSessionFiles(root string) ([]string, error) {
 		return nil, nil
 	}
 	return out, err
+}
+
+// SessionHead reads the ID and working directory from a Pi or OMP session
+// header. OMP can place a title record before the header.
+func SessionHead(path string) (id, cwd string, ok bool) {
+	f, err := os.Open(path) //nolint:gosec // a Pi or OMP transcript under its session directory
+	if err != nil {
+		return "", "", false
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(io.LimitReader(f, 64<<10))
+	for sc.Scan() {
+		var h struct {
+			Type      string `json:"type"`
+			ID        string `json:"id"`
+			SessionID string `json:"sessionId"`
+			CWD       string `json:"cwd"`
+		}
+		if json.Unmarshal(sc.Bytes(), &h) != nil || h.Type != "session" {
+			continue
+		}
+		if id := firstNonEmpty(h.ID, h.SessionID); id != "" {
+			if filepath.IsAbs(h.CWD) {
+				return id, h.CWD, true
+			}
+			break
+		}
+	}
+	return "", "", false
 }
 
 // entry is the part of a transcript line read here.

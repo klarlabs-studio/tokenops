@@ -3,6 +3,7 @@ package sessiondirs
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,11 @@ func isolateHome(t *testing.T) string {
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("OPENCODE_DB", "")
 	t.Setenv("COPILOT_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("GEMINI_CLI_HOME", "")
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
 	return home
 }
 
@@ -316,8 +322,36 @@ func TestFindDefaultsResolveUnderHome(t *testing.T) {
 	}
 	newOpencodeDB(t, filepath.Join(home, ".local", "share", "opencode", "opencode.db"), map[string]string{"home-oc": "/w/hoc"})
 
+	fresh := since.Add(time.Hour)
+	piCWD := filepath.Join(home, "pi-checkout")
+	ompCWD := filepath.Join(home, "omp-checkout")
+	geminiCWD := filepath.Join(home, "gemini-checkout")
+	write(t, filepath.Join(home, ".pi", "agent", "sessions", "proj", "pi.jsonl"),
+		lines(fmt.Sprintf(`{"type":"session","id":"home-pi","cwd":%q}`, piCWD)), fresh)
+	write(t, filepath.Join(home, ".omp", "agent", "sessions", "proj", "omp.jsonl"),
+		lines(`{"type":"title","title":"OMP"}`, fmt.Sprintf(`{"type":"session","id":"home-omp","cwd":%q}`, ompCWD)), fresh)
+	project := filepath.Join(home, ".gemini", "tmp", "proj")
+	write(t, filepath.Join(project, ".project_root"), geminiCWD, fresh)
+	write(t, filepath.Join(project, "chats", "session-old.json"),
+		`{"sessionId":"old-gemini","messages":[]}`, since.Add(-time.Hour))
+	write(t, filepath.Join(project, "chats", "session-new.jsonl"),
+		lines(`{"sessionId":"home-gemini","projectHash":"p"}`), fresh)
+	write(t, filepath.Join(filepath.Dir(project), "unmarked", "chats", "session-unmarked.json"),
+		`{"sessionId":"unmarked-gemini","messages":[]}`, fresh)
+
 	got := Find(Roots{}, since)
-	for id, cwd := range map[string]string{"home-cc": "/w/home", "home-cx": "/w/hcx", "home-oc": "/w/hoc"} {
+	want := map[string]string{
+		"home-cc":     "/w/home",
+		"home-cx":     "/w/hcx",
+		"home-oc":     "/w/hoc",
+		"home-pi":     piCWD,
+		"home-omp":    ompCWD,
+		"home-gemini": geminiCWD,
+	}
+	if len(got) != len(want) {
+		t.Errorf("Find = %+v, want only %+v", got, want)
+	}
+	for id, cwd := range want {
 		if got[id].CWD != cwd {
 			t.Errorf("Find[%q] = %+v, want cwd %q (all %+v)", id, got[id], cwd, got)
 		}
