@@ -28,7 +28,7 @@ const BaselineDays = 28
 const (
 	CommitMethod  = commits.Method
 	PRMethod      = "operator-linked merge commit where recorded; otherwise the next pull request of yours merged into the same repository within 7 days, as fetched"
-	OutcomeMethod = "named execution: a turn goes to the outcome recorded for the execution, workflow or session it ran under"
+	OutcomeMethod = "named execution: a turn goes to the outcome recorded for its execution, workflow or session, within the assessed work window when one is specified"
 	ClassMethod   = "change class from the Conventional Commits type of each commit's subject (feat, fix, refactor, test, docs, chore); other when none"
 	ShareMethod   = "estimated: tokens per percent of the plan's longest window, measured from your own windows that reset in the last five weeks"
 )
@@ -207,8 +207,9 @@ func Build(in Inputs) Report {
 	var classes map[taskclass.ChangeClass]*ClassCost
 	r.Commits, classes = in.commitUnit(current, total)
 	r.PRs = in.prUnit(total)
-	r.Outcomes, r.Achieved = in.outcomeUnits(total)
-	r.Failures = in.failures(current, total)
+	judgments := indexOutcomes(in.Outcomes)
+	r.Outcomes, r.Achieved = in.outcomeUnits(judgments, total)
+	r.Failures = in.failures(current, judgments, total)
 	for _, c := range taskclass.ChangeClasses() {
 		if cc := classes[c]; cc != nil {
 			cc.Current.finish()

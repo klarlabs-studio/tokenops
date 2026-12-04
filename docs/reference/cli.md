@@ -961,8 +961,13 @@ Unit costs since 8 Oct 00:05, against the 4 weeks before
 - **Outcome**: an outcome recorded with `tokenops outcome record` or the
   `tokenops_outcome` tool, an agent's own report included. A turn goes to it when it ran under the
   execution, the workflow (`tokenops_prepare_work`'s `workflow_id`) or the
-  session the outcome names. The cost per achieved outcome carries the
-  work on every judged execution, including the ones that failed.
+  session the outcome names. A bounded PR assessment joins only turns in
+  its work window. A matching window takes precedence over an assessment
+  of the whole work ID. When distinct assessments claim the same turn
+  at that ID, the outcome report leaves the turn unplaced. Each assessment
+  counts as a separate outcome, even when multiple assessments link to
+  the same PR. The cost per achieved outcome carries the work on every
+  judged execution or window, including the ones that failed.
 - **Change class**: from the Conventional Commits type of each commit's
   subject: `feat` is feature, `fix` bugfix, `refactor` and `perf`
   refactor, `test`, `docs`, and `chore`, `ci`, `build`, `style`, `revert`
