@@ -14,7 +14,6 @@ import (
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
 	"go.klarlabs.de/tokenops/internal/capability/glossary"
 	"go.klarlabs.de/tokenops/internal/config"
-	"go.klarlabs.de/tokenops/internal/contexts/coaching/moveverdict"
 	"go.klarlabs.de/tokenops/internal/infra/boundaryledger"
 	"go.klarlabs.de/tokenops/internal/infra/moveverify"
 	"go.klarlabs.de/tokenops/internal/infra/routeguard"
@@ -72,13 +71,11 @@ they go a tier down.
 			}
 			if strings.EqualFold(strings.TrimSpace(args[0]), "moves") {
 				store := coachcap.MoveStore()
-				retained, counts, err := store.RandomizedEvidence()
-				if err != nil {
-					return fmt.Errorf("read randomized outcome counts: %w", err)
-				}
 				now := time.Now()
-				v := coachcap.Verdicts(store, now)
-				sequential := moveverdict.JudgeSequential(counts)
+				report, err := coachcap.ReadMoveReport(store, now)
+				if err != nil {
+					return err
+				}
 				taskOutcomes, err := readExplainMoveTasks(cmd, rf, dbPath, store.Sessions(now, false),
 					coachcap.MoveTaskOptions{Now: now, GitHubChecks: githubChecks})
 				if err != nil {
@@ -86,26 +83,22 @@ they go a tier down.
 				}
 				pooled := coachcap.PoolMoveTaskOutcomes(taskOutcomes)
 				if jsonOut {
-					return json.NewEncoder(out).Encode(struct {
-						coachcap.MoveVerdicts
-						RetainedRandomized   []moveverdict.RandomizedCount  `json:"retained_randomized,omitempty"`
-						SequentialRandomized []moveverdict.SequentialBelief `json:"sequential_randomized,omitempty"`
-						WholeTaskOutcomes    []coachcap.MoveTaskEvidence    `json:"whole_task_outcomes,omitempty"`
-						PooledTaskBounds     []moveverdict.PooledTaskBound  `json:"pooled_task_bounds,omitempty"`
-					}{v, retained, sequential, taskOutcomes, pooled})
+					report.WholeTaskOutcomes = taskOutcomes
+					report.PooledTaskBounds = pooled
+					return json.NewEncoder(out).Encode(report)
 				}
-				writeMoveVerdicts(out, v)
-				if len(retained) != 0 {
+				writeMoveVerdicts(out, report.MoveVerdicts)
+				if len(report.RetainedRandomized) != 0 {
 					fmt.Fprintln(out, "\nRandomized assignments retained from expired sessions (catalog IDs)")
 				}
-				for _, c := range retained {
+				for _, c := range report.RetainedRandomized {
 					fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved (%d bad) · %d held (%d bad)\n",
 						c.Kind, c.AssignedFrom, c.AssignedTo, c.HoldoutPercent, c.Moved, c.MovedBad, c.Held, c.HeldBad)
 				}
-				if len(sequential) != 0 {
+				if len(report.SequentialRandomized) != 0 {
 					fmt.Fprintln(out, "\nEarly subagent outcomes in shadow mode (moved minus held bad-run rate)")
 				}
-				for _, b := range sequential {
+				for _, b := range report.SequentialRandomized {
 					fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved (%d bad) · %d held (%d bad) · %.0f%% sequential bounds [%+.1f, %+.1f] pp · %s\n",
 						b.Kind, b.AssignedFrom, b.AssignedTo, b.HoldoutPercent, b.Moved, b.MovedBad,
 						b.Held, b.HeldBad, b.Confidence*100, b.Lower*100, b.Upper*100, b.Verdict)
