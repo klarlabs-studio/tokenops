@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// ReclamationSource identifies the daemon's read-guard optimization events.
+const ReclamationSource = "read-guard"
+
 // Reclamation is one re-read the guard actually prevented: tokens that
 // were never spent.
 //

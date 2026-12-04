@@ -167,3 +167,44 @@ func TestCompareStoredMatchesTheComparisonOverEveryEvent(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareStoredAttributesReadGuardReclamationsToTheirSession(t *testing.T) {
+	execs := []work.Execution{
+		execution("legacy", "session:a", t0, time.Hour),
+		execution("linked", "session:b", t0, time.Hour),
+		execution("outside", "session:a", t0.Add(2*time.Hour), time.Hour),
+		execution("other", "session:c", t0, time.Hour),
+	}
+	at := t0.Add(time.Minute)
+	reclamation := func(id, session string) *eventschema.Envelope {
+		return &eventschema.Envelope{
+			ID: id, SchemaVersion: eventschema.SchemaVersion,
+			Type: eventschema.EventTypeOptimization, Timestamp: at, Source: "read-guard",
+			Attributes: map[string]string{"session_id": session},
+			Payload: &eventschema.OptimizationEvent{
+				Kind: eventschema.OptimizationTypeReadDedup, Decision: eventschema.OptimizationDecisionApplied,
+			},
+		}
+	}
+	legacy := reclamation("legacy-reclamation", "a")
+	linked := reclamation("linked-reclamation", "c")
+	linked.Association.Actor = "session:b"
+	untrusted := reclamation("other-source", "c")
+	untrusted.Source = "other"
+	missing := reclamation("unknown-session", "")
+	store := storeWith(t, []*eventschema.Envelope{legacy, linked, untrusted, missing})
+
+	got, err := verify.CompareStored(context.Background(), store, reconstructed(execs), t0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BaselineCount != 2 || got.InterventionCount != 2 || got.InterventionOutcomes.Unknown != 2 {
+		t.Fatalf("got %d baseline, %d intervention, %d unknown intervention outcomes", got.BaselineCount, got.InterventionCount, got.InterventionOutcomes.Unknown)
+	}
+	wantEvents := map[work.ID]int{"legacy": 1, "linked": 1, "outside": 0, "other": 0}
+	for _, attempt := range got.Attributed {
+		if want := wantEvents[attempt.Execution.ID]; attempt.Events != want || attempt.Intervened != (want > 0) {
+			t.Errorf("%s got %d events, intervened %v, want %d events", attempt.Execution.ID, attempt.Events, attempt.Intervened, want)
+		}
+	}
+}
