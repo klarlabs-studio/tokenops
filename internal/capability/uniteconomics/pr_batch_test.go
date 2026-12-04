@@ -2,13 +2,18 @@ package uniteconomics
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
 	"go.klarlabs.de/tokenops/internal/infra/gitlog"
+	"go.klarlabs.de/tokenops/internal/infra/sessiondirs"
 )
 
 type batchTurnReader func(context.Context, analytics.Filter) ([]analytics.SessionTurn, error)
@@ -72,4 +77,45 @@ func TestMeasurePRBatch(t *testing.T) {
 	if len(filters) != 2 {
 		t.Errorf("invalid evidence read usage: %v", filters[2:])
 	}
+
+	t.Run("Claude Code with a configured transcript path", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+		t.Setenv("CODEX_HOME", t.TempDir())
+		t.Setenv("COPILOT_HOME", t.TempDir())
+		t.Setenv("OPENCODE_DB", filepath.Join(t.TempDir(), "opencode.db"))
+		cfg := config.VendorUsageConfig{ClaudeCodeJSONL: config.ClaudeCodeJSONLUsageConfig{Root: root}}
+		const sessionID = "batch-claude"
+		project := filepath.Join(root, "project")
+		if err := os.Mkdir(project, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		transcript, err := json.Marshal(map[string]string{"sessionId": sessionID, "cwd": dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(project, sessionID+".jsonl")
+		if err := os.WriteFile(path, append(transcript, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, t0, first.End); err != nil {
+			t.Fatal(err)
+		}
+		reader := batchTurnReader(func(context.Context, analytics.Filter) ([]analytics.SessionTurn, error) {
+			return []analytics.SessionTurn{{SessionID: sessionID, Source: "claude-code-jsonl", Tokens: 200}}, nil
+		})
+		batch := PRBatch{
+			WorkflowID: "claude-code:project:" + sessionID,
+			MergeSHAs:  prs,
+			Windows:    []PRBatchWindow{first},
+			Roots:      sessiondirs.ConfiguredRoots(cfg),
+		}
+		got, err := MeasurePRBatch(ctx, repos, reader, batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Merges) != 2 || got.Cost.Turns != 1 || got.Cost.Tokens != 200 {
+			t.Fatalf("unexpected report: %+v", got)
+		}
+	})
 }

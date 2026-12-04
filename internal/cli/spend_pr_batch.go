@@ -10,6 +10,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/spending"
 	"go.klarlabs.de/tokenops/internal/capability/uniteconomics"
 	"go.klarlabs.de/tokenops/internal/infra/gitlog"
+	"go.klarlabs.de/tokenops/internal/infra/sessiondirs"
 )
 
 func newSpendPRBatchCmd(rf *rootFlags) *cobra.Command {
@@ -35,6 +36,7 @@ func newSpendPRBatchCmd(rf *rootFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			batch.Roots = sessiondirs.ConfiguredRoots(cfg.VendorUsage)
 			path, err := resolveStorageReadPath(dbPath, cfg.Storage.Path)
 			if err != nil {
 				return err

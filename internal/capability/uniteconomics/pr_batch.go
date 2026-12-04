@@ -23,10 +23,11 @@ type PRBatchWindow struct {
 
 // PRBatch describes shared work on several merges in a single workflow.
 type PRBatch struct {
-	WorkflowID string          `json:"workflow_id"`
-	MergeSHAs  []string        `json:"merge_shas"`
-	Windows    []PRBatchWindow `json:"windows"`
-	Repo       string          `json:"-"` // Optional local override; otherwise resolve from recorded sessions.
+	WorkflowID string            `json:"workflow_id"`
+	MergeSHAs  []string          `json:"merge_shas"`
+	Windows    []PRBatchWindow   `json:"windows"`
+	Repo       string            `json:"-"` // Optional local override; otherwise resolve from recorded sessions.
+	Roots      sessiondirs.Roots `json:"-"` // Local session paths from TokenOps configuration.
 }
 
 // PRBatchMerge is a merge confirmed in the repository's default-branch history.
@@ -90,7 +91,7 @@ func MeasurePRBatch(ctx context.Context, repos *gitlog.Repos, turns commits.Turn
 		return PRBatchReport{}, errors.New("no recorded usage for the workflow in the selected windows")
 	}
 	if inferRepo {
-		root, err := recordedBatchRoot(ctx, repos, sessions, windows[0].Start)
+		root, err := recordedBatchRoot(ctx, repos, b.Roots, sessions, windows[0].Start)
 		if err != nil {
 			return PRBatchReport{}, err
 		}
@@ -102,8 +103,8 @@ func MeasurePRBatch(ctx context.Context, repos *gitlog.Repos, turns commits.Turn
 	return r, nil
 }
 
-func recordedBatchRoot(ctx context.Context, repos *gitlog.Repos, sessions map[string]bool, since time.Time) (string, error) {
-	dirs := sessiondirs.Find(sessiondirs.Roots{}, since)
+func recordedBatchRoot(ctx context.Context, repos *gitlog.Repos, roots sessiondirs.Roots, sessions map[string]bool, since time.Time) (string, error) {
+	dirs := sessiondirs.Find(roots, since)
 	root := ""
 	for id, codex := range sessions {
 		dir, ok := dirs[id]

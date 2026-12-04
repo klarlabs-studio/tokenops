@@ -128,6 +128,7 @@ func (a *AnalyticsHandlers) spendPRBatch(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusBadRequest, err)
 		return
 	}
+	batch.Roots = a.sessionRoots
 	res, err := uniteconomics.MeasurePRBatch(r.Context(), a.repos, a.aggregator, batch)
 	if err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, err)

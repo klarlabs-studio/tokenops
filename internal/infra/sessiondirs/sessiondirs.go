@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/claudecodejsonl"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/codexjsonl"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/codexrollout"
@@ -31,6 +32,16 @@ type Dir struct {
 // defaults.
 type Roots struct {
 	Claude, Codex, Opencode, Copilot string
+}
+
+// ConfiguredRoots uses the same local paths as the usage pollers.
+func ConfiguredRoots(cfg config.VendorUsageConfig) Roots {
+	return Roots{
+		Claude:   cfg.ClaudeCodeJSONL.Root,
+		Codex:    cfg.CodexJSONL.Root,
+		Opencode: cfg.OpenCode.Root,
+		Copilot:  cfg.CopilotCLI.Root,
+	}
 }
 
 // claudeHeadLines is how far into a Claude Code transcript the working
