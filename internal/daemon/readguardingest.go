@@ -10,9 +10,6 @@ import (
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
-// readGuardSource tags events ingested from the read guard's ledger.
-const readGuardSource = "read-guard"
-
 // runReadGuardIngest publishes the read guard's prevented re-reads as
 // optimization events.
 //
@@ -97,12 +94,17 @@ func (g *readGuardIngester) scan(ctx context.Context) {
 
 // reclamationEnvelope wraps one prevented re-read as an OptimizationEvent.
 func reclamationEnvelope(r readguard.Reclamation) *eventschema.Envelope {
+	var association eventschema.Association
+	if r.SessionID != "" {
+		association.Actor = "session:" + r.SessionID
+	}
 	return &eventschema.Envelope{
 		ID:            r.ID(),
 		SchemaVersion: eventschema.SchemaVersion,
 		Type:          eventschema.EventTypeOptimization,
 		Timestamp:     r.At,
-		Source:        readGuardSource,
+		Source:        readguard.ReclamationSource,
+		Association:   association,
 		Attributes: map[string]string{
 			"path":       r.Path,
 			"session_id": r.SessionID,
@@ -116,7 +118,7 @@ func reclamationEnvelope(r readguard.Reclamation) *eventschema.Envelope {
 			EstimatedSavingsTokens: r.Tokens,
 			Reason:                 "read guard blocked a redundant unchanged re-read",
 			// OptimizationEvent carries workflow/agent attribution, not
-			// session; the session id rides in Attributes above.
+			// session; keep the session attribute for existing consumers.
 			AgentID: r.AgentID,
 		},
 	}

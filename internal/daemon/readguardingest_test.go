@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/infra/readguard"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
@@ -119,5 +120,17 @@ func TestReadGuardIngestPublishesEachReclamationOnce(t *testing.T) {
 	ing.scan(ctx)
 	if bus.waiting != 4 {
 		t.Errorf("published %d after a new reclamation, want 4", bus.waiting)
+	}
+}
+
+func TestReclamationEnvelopeAssociatesSessionActor(t *testing.T) {
+	reclamation := readguard.Reclamation{At: time.Now(), SessionID: "s1", Tokens: 10}
+	env := reclamationEnvelope(reclamation)
+	if env.Association.Actor != "session:s1" || env.Attributes["session_id"] != "s1" {
+		t.Errorf("reclamation actor = %q, session attribute = %q", env.Association.Actor, env.Attributes["session_id"])
+	}
+	reclamation.SessionID = ""
+	if actor := reclamationEnvelope(reclamation).Association.Actor; actor != "" {
+		t.Errorf("reclamation without a session has actor %q", actor)
 	}
 }
