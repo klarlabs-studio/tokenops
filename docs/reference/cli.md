@@ -922,10 +922,41 @@ Unit costs since 8 Oct 00:05, against the 4 weeks before
 - **Merged PR**: a pull request of yours that landed on the default branch,
   read from git alone: a squash commit whose subject ends `(#N)` or a
   `Merge pull request #N` commit, on `main` or `origin/main` (whatever
-  `origin/HEAD` names). A turn goes to the next one merged in its
-  repository within 7 days. No forge is asked, so fetch to see the latest
-  merges. Only pull requests with agent work on them are units; the others
-  are counted apart.
+  `origin/HEAD` names). An operator can link the assessed work using
+  `tokenops outcome record <execution-id> --result achieved --merged-pr-sha <full-sha>`.
+  The ID can also name a workflow or a session. If the ID covers other
+  tasks, add `--pr-work-start` and `--pr-work-end` with RFC3339 timestamps
+  to record an assessment for just that PR. The start is inclusive and
+  the end is exclusive. The report shows the
+  explicitly linked portion after checking the merge SHA against fetched
+  history for the work's repository. An unresolved link leaves the work
+  unplaced. For turns without a link, the estimate uses the next PR merged
+  in the same repository within seven days. Only PRs with attributed
+  agent work count as units.
+
+  When work on several PRs is interleaved within one workflow, measure
+  their shared usage with the local batch report:
+
+  ```bash
+  tokenops spend pr-batch <workflow-id> \
+    --merge <full-sha> --merge <full-sha> \
+    --window <start-rfc3339>/<end-rfc3339>
+  ```
+
+  Repeat `--window` for separate work intervals. The start is inclusive
+  and the end is exclusive. TokenOps verifies the nominated merges in
+  default-branch Git history and reads the selected workflow's usage
+  once per window. The report provides a single total for the batch
+  without assigning individual PR costs. Use `--json` for the windows,
+  merge references, and usage totals.
+
+  Agents can use `tokenops_spend` with `view: pr_batch`, `workflow_id`,
+  `merge_shas`, and `windows` (an array of objects with RFC3339 `start`
+  and `end`). TokenOps can resolve the Git checkout from local Claude Code,
+  Codex, GitHub Copilot CLI, and OpenCode sessions. It uses the configured
+  session paths when available. The CLI also accepts an explicit checkout
+  with `--repo`.
+
 - **Outcome**: an outcome recorded with `tokenops outcome record` or the
   `tokenops_outcome` tool, an agent's own report included. A turn goes to it when it ran under the
   execution, the workflow (`tokenops_prepare_work`'s `workflow_id`) or the
@@ -1419,8 +1450,10 @@ from your own similar instructions, before it starts:
   its own.
 
 Everything is labelled an estimate. With fewer than 20 instructions on
-the model in the last 30 days there is no number, only the count. The
-instruction is classified for its kind of work in memory and never stored.
+the model in the last 30 days, the quote shows the sample count and any
+current plan headroom. It takes sufficient history to estimate task cost
+and window share. The instruction is classified for its kind of work in
+memory and never stored.
 
 ```bash
 tokenops task quote "fix the flaky retry test" --model claude-opus-4-5
@@ -1441,12 +1474,19 @@ after it starts and again whenever the event log has moved (checked every
 three hours). Without one, `task quote` computes it on the spot, which
 reads a month of transcripts and takes longer.
 
-Agents get the same quote in `tokenops_prepare_work`'s `quote`, which is
-recorded under the workflow. `tokenops_review_work` then sets it against
-what the task took — the cost of the turns that carried the workflow, and
-the share of the plan window read from the plan's meter at both ends —
-and the calibration line reports how often quoted tasks stayed within
-their p90 (shown once 10 have been checked; about 90% is honest).
+Agents get the same quote in `tokenops_prepare_work`. Preparation shows
+current headroom even before the daemon has computed quote history. Once a
+quote is available, TokenOps records it under the workflow ID.
+`tokenops_review_work` checks the task's API-equivalent cost against the
+list-price quote, including when a subscription covered the turns. It
+also compares the change in the plan's usage meter over the workflow
+against the estimated window share. Calibration shows how often quotes
+stay within their p90 once 10 comparable tasks have been checked.
+
+To include an operator outcome in the review, use
+`tokenops outcome record <workflow-id> --result achieved`. Review can also
+show an outcome under an execution ID when all observed steps carry that
+same execution ID. The outcome scope shows which ID matched.
 
 ## Vendor-side usage
 
@@ -2467,7 +2507,41 @@ runs on each side could detect a 15-point drop; until then `tokenops
 explain moves` reads "not enough evidence yet" with the moved and held-out
 counts and the smallest drop they could detect. With a tenth of the moves
 held back, the held-out side is the short one. `tokenops explain moves`
-says which comparison each verdict rests on.
+says which comparison each verdict rests on. As old sessions expire,
+TokenOps retains randomized counts by task kind, assigned catalog model
+IDs and holdout rate. `tokenops explain moves --json` exposes those counts.
+The command also shows cumulative 95% sequential bounds in shadow mode
+(`sequential_randomized` in JSON). The bounds estimate the difference in
+early bad-run rates between moved and held calls for each assignment.
+Their coverage across repeated looks assumes stable conditional rates
+within each arm. The active verdict still uses recent observations. When the Claude
+bridge and Claude Code use the same explicit session ID,
+`whole_task_outcomes` can also report the recorded assessment and observed
+proxy usage between the assignment and the assessment. This requires
+one settled randomized assignment and one workflow execution in the
+session.
+
+For delayed evidence, attach the full merge SHA to the human assessment
+using `tokenops outcome record <execution-id> --result achieved --merged-pr-sha <full-sha>`.
+Use the same execution or workflow ID as the original assessment. A repeat
+assessment with the same result can attach the merge later while preserving
+the original token cutoff. The session's repository must show the exact
+merge on default-branch history. TokenOps shows explicitly named reverts
+observed within 14 days of the merge. It prefers fetched default-branch
+history when available. `not_observed` means the records available to
+TokenOps contain no matching revert.
+
+`tokenops explain moves --github-checks` also asks the GitHub CLI for check
+runs on that exact merge SHA, using only the GitHub.com origin's repository
+name and SHA. A failed or timed-out run completed within 14 days of the merge
+is reported even if a rerun passed. The default report reads local records.
+
+`pooled_task_bounds` reports moved-minus-held bad-task rates in shadow mode
+when sibling task kinds using the same assigned catalog models and holdout
+rate have decisive human assessments in both arms. Those sibling outcomes
+select a prior from a fixed set. The likelihood uses the named kind's own
+assessments. The bounds have a nominal confidence level and are descriptive
+when reported over the rolling window of selectively assessed tasks.
 
 `tokenops verify` and `tokenops coach stats` compare the sessions that got a
 tip with the ones it was held from: the spend after the tip, whether the

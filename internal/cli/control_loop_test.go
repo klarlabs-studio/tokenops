@@ -28,7 +28,8 @@ func TestOutcomeRecordIsTheOperatorsJudgement(t *testing.T) {
 	cmd := newOutcomeRecordCmd()
 	cmd.SetContext(ctx)
 	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetArgs([]string{"exec-1", "--result", "partial", "--attention-minutes", "4", "--db", db})
+	const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	cmd.SetArgs([]string{"exec-1", "--result", "partial", "--attention-minutes", "4", "--merged-pr-sha", sha, "--db", db})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +50,9 @@ func TestOutcomeRecordIsTheOperatorsJudgement(t *testing.T) {
 	if len(out.Metrics) != 1 || out.Metrics[0].Value != 4 {
 		t.Fatalf("attention = %+v", out.Metrics)
 	}
-	if len(out.Evidence) != 1 || out.Evidence[0].Kind != outcomes.ReportedOutcomeKind || out.Evidence[0].Source != string(outcomes.ViaCLI) {
+	if len(out.Evidence) != 2 || out.Evidence[0].Kind != outcomes.MergedPREvidenceKind ||
+		out.Evidence[0].Scope != sha || out.Evidence[0].Source != string(outcomes.ViaCLI) ||
+		out.Evidence[1].Kind != outcomes.ReportedOutcomeKind || out.Evidence[1].Source != string(outcomes.ViaCLI) {
 		t.Fatalf("evidence = %+v", out.Evidence)
 	}
 }

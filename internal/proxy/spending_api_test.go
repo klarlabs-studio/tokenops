@@ -2,8 +2,31 @@ package proxy
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
+
+func TestPRBatchRequiresRecordedRepository(t *testing.T) {
+	store, done := seedAnalyticsStore(t)
+	defer done()
+	url := "http://" + startAnalyticsProxy(t, store) + "/api/spend/pr-batch"
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{body: `{"repo":"/some/checkout"}`, want: http.StatusBadRequest},
+		{body: `{"workflow_id":"missing","merge_shas":["a","b"],"windows":[{"start":"2026-12-03T00:00:00Z","end":"2026-12-04T00:00:00Z"}]}`, want: http.StatusUnprocessableEntity},
+	} {
+		resp, err := http.Post(url, "application/json", strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("POST %s = %d, want %d", tc.body, resp.StatusCode, tc.want)
+		}
+	}
+}
 
 func TestSpendingRoutesAnswer(t *testing.T) {
 	store, done := seedAnalyticsStore(t)

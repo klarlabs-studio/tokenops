@@ -15,6 +15,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
 	"go.klarlabs.de/tokenops/internal/infra/gitlog"
+	"go.klarlabs.de/tokenops/internal/infra/sessiondirs"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 )
 
@@ -51,6 +52,8 @@ type AnalyticsHandlers struct {
 	// session directories and read every repository's history again on
 	// each request.
 	repos *gitlog.Repos
+	// sessionRoots are the paths used to ingest usage from the local clients.
+	sessionRoots sessiondirs.Roots
 }
 
 // NewAnalyticsHandlers builds the handlers. Store, aggregator, and
@@ -80,6 +83,7 @@ func (a *AnalyticsHandlers) WithConfig(cfg config.Config) *AnalyticsHandlers {
 	a.avoidable = avoidable.DepsFor(cfg, a.aggregator, a.store, a.spend)
 	a.avoidable.Repos = a.repos
 	a.allocation = cfg.AllocationRules()
+	a.sessionRoots = sessiondirs.ConfiguredRoots(cfg.VendorUsage)
 	an := cfg.VendorUsage.Anthropic
 	a.claudeCode = claudecodeorg.Sources(an.AdminKey, an.AnalyticsKey)
 	return a
@@ -117,6 +121,7 @@ func (a *AnalyticsHandlers) Register(mux RouteMux) {
 	mux.HandleFunc("GET /api/spend/top", a.spendTop)
 	mux.HandleFunc("GET /api/spend/commits", a.spendCommits)
 	mux.HandleFunc("GET /api/spend/units", a.spendUnits)
+	mux.HandleFunc("POST /api/spend/pr-batch", a.spendPRBatch)
 	mux.HandleFunc("GET /api/spend/claude-code", a.spendClaudeCode)
 	mux.HandleFunc("GET /api/spend/waste", a.spendWaste)
 	mux.HandleFunc("GET /api/spend/burn-rate", a.spendBurnRate)

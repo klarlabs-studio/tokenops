@@ -127,7 +127,7 @@ func TestProxyStripsTokenopsHeadersBeforeUpstream(t *testing.T) {
 func TestAttributionBridgeHeadersStopAtTheProxy(t *testing.T) {
 	upstream, rec := startHeaderRecorder(t)
 	srv := startStripProxy(t, upstream.URL, true)
-	handler, err := attributionbridge.NewHandler("http://"+srv.Addr(), "exec:bridge", "wf:bridge")
+	handler, err := attributionbridge.NewHandler("http://"+srv.Addr(), "exec:bridge", "wf:bridge", "session:bridge")
 	if err != nil {
 		t.Fatal(err)
 	}

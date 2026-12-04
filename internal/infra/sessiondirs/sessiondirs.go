@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/claudecodejsonl"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/codexjsonl"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/codexrollout"
@@ -33,6 +34,16 @@ type Roots struct {
 	Claude, Codex, Opencode, Copilot string
 }
 
+// ConfiguredRoots uses the same local paths as the usage pollers.
+func ConfiguredRoots(cfg config.VendorUsageConfig) Roots {
+	return Roots{
+		Claude:   cfg.ClaudeCodeJSONL.Root,
+		Codex:    cfg.CodexJSONL.Root,
+		Opencode: cfg.OpenCode.Root,
+		Copilot:  cfg.CopilotCLI.Root,
+	}
+}
+
 // claudeHeadLines is how far into a Claude Code transcript the working
 // directory is looked for: it appears on the first line that carries
 // context, a handful of lines in.
@@ -49,7 +60,7 @@ func Find(roots Roots, since time.Time) map[string]Dir {
 				if claudecodejsonl.IsSubagentTranscript(f) {
 					continue
 				}
-				if id, d, ok := claudeDir(f); ok {
+				if id, d, ok := ClaudeTranscript(f); ok {
 					out[id] = d
 				}
 			}
@@ -83,6 +94,28 @@ func Find(roots Roots, since time.Time) map[string]Dir {
 	return out
 }
 
+// FindArchivedCodex reads the directory of an archived Codex session.
+func FindArchivedCodex(sessionID string) (Dir, bool) {
+	root, err := codexjsonl.DefaultRoot()
+	if err != nil {
+		return Dir{}, false
+	}
+	files, err := codexjsonl.FindSessionFiles(filepath.Join(filepath.Dir(root), "archived_sessions"))
+	if err != nil {
+		return Dir{}, false
+	}
+	for _, path := range files {
+		name := strings.TrimSuffix(filepath.Base(path), ".zst")
+		if !strings.HasSuffix(name, "-"+sessionID+".jsonl") {
+			continue
+		}
+		if id, dir, ok := codexDir(path); ok && id == sessionID {
+			return dir, true
+		}
+	}
+	return Dir{}, false
+}
+
 func orDefault(root string, def func() (string, error)) string {
 	if root != "" {
 		return root
@@ -104,9 +137,8 @@ func changedSince(files []string, since time.Time) []string {
 	return out
 }
 
-// claudeDir reads a Claude Code transcript's first lines for its session
-// and working directory.
-func claudeDir(path string) (string, Dir, bool) {
+// ClaudeTranscript reads a Claude Code transcript's session and directory.
+func ClaudeTranscript(path string) (string, Dir, bool) {
 	f, err := os.Open(path) //nolint:gosec // a transcript under Claude Code's projects directory
 	if err != nil {
 		return "", Dir{}, false

@@ -21,6 +21,7 @@ func newAnthropicBridgeCmd() *cobra.Command {
 	var executionID string
 	var workflowID string
 	var proxyURL string
+	var sessionID string
 	cmd := &cobra.Command{
 		Use:   "anthropic-bridge -- <command> [args...]",
 		Short: "Launch a client through TokenOps with stable execution attribution",
@@ -38,7 +39,14 @@ trial.`,
 			if strings.TrimSpace(executionID) == "" {
 				executionID = "claude:" + uuid.NewString()
 			}
-			handler, err := attributionbridge.NewHandler(proxyURL, executionID, workflowID)
+			if sessionID != "" {
+				parsed, err := uuid.Parse(sessionID)
+				if err != nil || parsed == uuid.Nil {
+					return fmt.Errorf("--session-id: expected a Claude Code session UUID")
+				}
+				sessionID = parsed.String()
+			}
+			handler, err := attributionbridge.NewHandler(proxyURL, executionID, workflowID, sessionID)
 			if err != nil {
 				return err
 			}
@@ -80,6 +88,7 @@ trial.`,
 	}
 	cmd.Flags().StringVar(&executionID, "execution-id", "", "stable ID for this work attempt (generated if omitted)")
 	cmd.Flags().StringVar(&workflowID, "workflow-id", "", "workflow_id returned by tokenops_prepare_work")
+	cmd.Flags().StringVar(&sessionID, "session-id", "", "session UUID also passed to Claude Code for transcript attribution")
 	cmd.Flags().StringVar(&proxyURL, "proxy-url", "http://127.0.0.1:7878", "local TokenOps proxy base URL")
 	return cmd
 }

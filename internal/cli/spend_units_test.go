@@ -50,7 +50,7 @@ func TestWriteUnitReport(t *testing.T) {
 		"recorded outcome           —      0",
 		"By change class, per commit", "bugfix",
 		"no pull request merged yet $1.00",
-		"How work was joined", "merged PR: time window",
+		"How work was joined", "merged PR: operator-linked merge commit",
 		"Work that did not stand: 83% of the period", "reverted within 14 days  $5.00 on 1 commit",
 		"did not stand: work placed on a commit",
 	} {

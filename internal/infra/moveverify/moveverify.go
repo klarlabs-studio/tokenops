@@ -6,6 +6,8 @@
 //     settled subagent observations and its default-model observation.
 //     Each session's Stop hook writes only its own file, so concurrent
 //     sessions never race on the evidence.
+//   - randomized.json: counts of expired randomized subagent observations
+//     and fingerprints to deduplicate replayed calls.
 //   - retractions.json: the retraction decisions, written under a file
 //     lock, and read on the hook path to hold a retracted move.
 //
@@ -112,17 +114,25 @@ func (s Store) SaveSession(f SessionFile) error {
 	if !ok {
 		return errors.New("moveverify: no store or unusable session id")
 	}
-	b, err := json.Marshal(f)
-	if err != nil {
-		return err
-	}
-	return writeAtomic(p, b)
+	return s.withLock(".sessions.lock", func() error {
+		// Concurrent Stop hooks can settle different calls in one session.
+		f.Merge(s.LoadSession(f.Session).Calls)
+		b, err := json.Marshal(f)
+		if err != nil {
+			return err
+		}
+		return writeAtomic(p, b)
+	})
 }
 
 // Sessions loads every session file written within the lookback. With
-// prune it also removes older ones: evidence the judge no longer reads is
-// not kept. Readers that only report (status, explain) pass false.
+// prune it saves randomized counts before removing older session files.
+// Readers that only report (status, explain) pass false.
 func (s Store) Sessions(now time.Time, prune bool) []SessionFile {
+	return s.sessions(now, prune, false)
+}
+
+func (s Store) sessions(now time.Time, prune, includeExpired bool) []SessionFile {
 	if s.Dir == "" {
 		return nil
 	}
@@ -141,9 +151,9 @@ func (s Store) Sessions(now time.Time, prune bool) []SessionFile {
 		if err != nil {
 			continue
 		}
-		if now.Sub(info.ModTime()) > moveverdict.Lookback+moveverdict.MaxRun {
+		if !includeExpired && now.Sub(info.ModTime()) > moveverdict.Lookback+moveverdict.MaxRun {
 			if prune {
-				_ = os.Remove(p)
+				_ = s.pruneSession(p, now)
 			}
 			continue
 		}
@@ -182,13 +192,27 @@ func (s Store) Load() State {
 // Update changes the retraction state under an exclusive lock, so two
 // sessions judging at once cannot lose each other's decisions.
 func (s Store) Update(change func(*State) error) error {
+	return s.withLock(".lock", func() error {
+		st := s.Load()
+		if err := change(&st); err != nil {
+			return err
+		}
+		b, err := json.MarshalIndent(st, "", "  ")
+		if err != nil {
+			return err
+		}
+		return writeAtomic(s.statePath(), b)
+	})
+}
+
+func (s Store) withLock(name string, change func() error) error {
 	if s.Dir == "" {
 		return errors.New("moveverify: no store")
 	}
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
-	lf, err := os.OpenFile(filepath.Join(s.Dir, ".lock"), os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // tokenops' own state
+	lf, err := os.OpenFile(filepath.Join(s.Dir, name), os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // tokenops' own state
 	if err != nil {
 		return err
 	}
@@ -198,15 +222,7 @@ func (s Store) Update(change func(*State) error) error {
 		return err
 	}
 	defer unlock()
-	st := s.Load()
-	if err := change(&st); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeAtomic(s.statePath(), b)
+	return change()
 }
 
 // Retracted reports, for the hook path, whether a move kind (task kind,

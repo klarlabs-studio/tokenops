@@ -50,6 +50,9 @@ type TeamConfig struct {
 	// upload says so beside the plan (a yes or no, never who), so the team
 	// view does not count one subscription as two seats. Default none.
 	SharedPlans []string `yaml:"shared_plans,omitempty"`
+	// ExplicitPRAttribution opts in to using local outcome links for team
+	// merged PR cost totals. The upload contains only the aggregate totals.
+	ExplicitPRAttribution bool `yaml:"explicit_pr_attribution,omitempty"`
 }
 
 // UploadsEnabled reports whether uploads may run once joined.
@@ -82,10 +85,8 @@ func (t TeamConfig) EffectiveRepoNames() string {
 	return t.RepoNames
 }
 
-// applyTeamEnv reads TOKENOPS_TEAM_ENABLED, TOKENOPS_TEAM_INTERVAL,
-// TOKENOPS_TEAM_DAYS, TOKENOPS_TEAM_REPO_NAMES and TOKENOPS_TEAM_STATE.
-// A malformed value is ignored, as the other overrides are, and the file's
-// setting stands.
+// applyTeamEnv applies the TOKENOPS_TEAM_* overrides. Malformed values
+// leave the file's settings in effect.
 func applyTeamEnv(t *TeamConfig) {
 	if v := os.Getenv("TOKENOPS_TEAM_ENABLED"); v != "" {
 		switch strings.ToLower(v) {
@@ -112,6 +113,12 @@ func applyTeamEnv(t *TeamConfig) {
 	}
 	if v := os.Getenv("TOKENOPS_TEAM_STATE"); v != "" {
 		t.StatePath = v
+	}
+	switch strings.ToLower(os.Getenv("TOKENOPS_TEAM_EXPLICIT_PR_ATTRIBUTION")) {
+	case "1", "true", "yes", "on":
+		t.ExplicitPRAttribution = true
+	case "0", "false", "no", "off":
+		t.ExplicitPRAttribution = false
 	}
 }
 

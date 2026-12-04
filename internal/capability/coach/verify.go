@@ -1,6 +1,7 @@
 package coach
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -12,6 +13,26 @@ import (
 	"go.klarlabs.de/tokenops/internal/infra/moveverify"
 	"go.klarlabs.de/tokenops/internal/infra/routeguard"
 )
+
+// MoveReport contains the operator-facing verdicts and shadow evidence.
+type MoveReport struct {
+	MoveVerdicts
+	RetainedRandomized   []mv.RandomizedCount  `json:"retained_randomized,omitempty"`
+	SequentialRandomized []mv.SequentialBelief `json:"sequential_randomized,omitempty"`
+	WholeTaskOutcomes    []MoveTaskEvidence    `json:"whole_task_outcomes,omitempty"`
+	PooledTaskBounds     []mv.PooledTaskBound  `json:"pooled_task_bounds,omitempty"`
+}
+
+// ReadMoveReport reads the verdicts and randomized subagent evidence.
+func ReadMoveReport(store moveverify.Store, now time.Time) (MoveReport, error) {
+	retained, counts, err := store.RandomizedEvidence()
+	if err != nil {
+		return MoveReport{}, fmt.Errorf("read randomized outcome counts: %w", err)
+	}
+	return MoveReport{
+		MoveVerdicts: Verdicts(store, now), RetainedRandomized: retained, SequentialRandomized: mv.JudgeSequential(counts),
+	}, nil
+}
 
 // judgeEvery is how often the evidence is read and judged at most. Every
 // turn only notes the session (its start, against the default-model
@@ -203,7 +224,12 @@ func subagentMoves(l Ledger) map[string]mv.Move {
 		if !held && (en.Type != ft.EntryOffer || (en.Channel != ft.ChannelMove && en.Channel != ft.ChannelApproval)) {
 			continue
 		}
-		out[en.Ref] = mv.Move{ID: en.ID, Kind: en.Kind, From: routeguard.AliasFor(en.From), To: routeguard.AliasFor(en.To), Held: held}
+		move := mv.Move{ID: en.ID, Kind: en.Kind, From: routeguard.AliasFor(en.From), To: routeguard.AliasFor(en.To), Held: held}
+		if en.Channel == ft.ChannelMove && en.HoldoutPercent > 0 &&
+			move.From != "" && move.To != "" && en.From != move.From && en.To != move.To {
+			move.Assignment = &mv.RandomAssignment{AssignedFrom: en.From, AssignedTo: en.To, HoldoutPercent: en.HoldoutPercent}
+		}
+		out[en.Ref] = move
 	}
 	return out
 }

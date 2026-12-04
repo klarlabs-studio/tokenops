@@ -2,8 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -13,14 +15,16 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/glossary"
 	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/infra/boundaryledger"
+	"go.klarlabs.de/tokenops/internal/infra/moveverify"
 	"go.klarlabs.de/tokenops/internal/infra/routeguard"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
-func newExplainCmd() *cobra.Command {
+func newExplainCmd(rf *rootFlags) *cobra.Command {
 	var (
-		jsonOut bool
-		dbPath  string
+		jsonOut      bool
+		dbPath       string
+		githubChecks bool
 	)
 	cmd := &cobra.Command{
 		Use:   "explain [term | decision-id | moves | price]",
@@ -55,6 +59,9 @@ they go a tier down.
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
+			if githubChecks && (len(args) == 0 || !strings.EqualFold(strings.TrimSpace(args[0]), "moves")) {
+				return fmt.Errorf("--github-checks applies to explain moves")
+			}
 			if len(args) == 0 {
 				if jsonOut {
 					return json.NewEncoder(out).Encode(glossary.List())
@@ -63,11 +70,68 @@ they go a tier down.
 				return nil
 			}
 			if strings.EqualFold(strings.TrimSpace(args[0]), "moves") {
-				v := coachcap.Verdicts(coachcap.MoveStore(), time.Now())
-				if jsonOut {
-					return json.NewEncoder(out).Encode(v)
+				store := coachcap.MoveStore()
+				now := time.Now()
+				report, err := coachcap.ReadMoveReport(store, now)
+				if err != nil {
+					return err
 				}
-				writeMoveVerdicts(out, v)
+				taskOutcomes, err := readExplainMoveTasks(cmd, rf, dbPath, store.Sessions(now, false),
+					coachcap.MoveTaskOptions{Now: now, GitHubChecks: githubChecks})
+				if err != nil {
+					return err
+				}
+				pooled := coachcap.PoolMoveTaskOutcomes(taskOutcomes)
+				if jsonOut {
+					report.WholeTaskOutcomes = taskOutcomes
+					report.PooledTaskBounds = pooled
+					return json.NewEncoder(out).Encode(report)
+				}
+				writeMoveVerdicts(out, report.MoveVerdicts)
+				if len(report.RetainedRandomized) != 0 {
+					fmt.Fprintln(out, "\nRandomized assignments retained from expired sessions (catalog IDs)")
+				}
+				for _, c := range report.RetainedRandomized {
+					fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved (%d bad) · %d held (%d bad)\n",
+						c.Kind, c.AssignedFrom, c.AssignedTo, c.HoldoutPercent, c.Moved, c.MovedBad, c.Held, c.HeldBad)
+				}
+				if len(report.SequentialRandomized) != 0 {
+					fmt.Fprintln(out, "\nEarly subagent outcomes in shadow mode (moved minus held bad-run rate)")
+				}
+				for _, b := range report.SequentialRandomized {
+					fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved (%d bad) · %d held (%d bad) · %.0f%% sequential bounds [%+.1f, %+.1f] pp · %s\n",
+						b.Kind, b.AssignedFrom, b.AssignedTo, b.HoldoutPercent, b.Moved, b.MovedBad,
+						b.Held, b.HeldBad, b.Confidence*100, b.Lower*100, b.Upper*100, b.Verdict)
+				}
+				if len(taskOutcomes) > 0 {
+					fmt.Fprintln(out, "\nExplicitly linked task outcomes (proxy tokens from assignment to assessment)")
+				}
+				for _, task := range taskOutcomes {
+					arm := "moved"
+					if task.Held {
+						arm = "held"
+					}
+					fmt.Fprintf(out, "  %s, %s → %s · %s · %d tokens over %d requests · %s (%s)\n",
+						task.Kind, task.AssignedFrom, task.AssignedTo, arm, task.Tokens, task.Requests, task.Result, task.Assessment)
+					if f := task.Followup; f != nil {
+						fmt.Fprintf(out, "    merge %.12s · revert %s", f.MergeSHA, f.Revert)
+						if f.RevertedAt != nil {
+							fmt.Fprintf(out, " %s", f.RevertedAt.Format(time.DateOnly))
+						}
+						if f.Checks != "" {
+							fmt.Fprintf(out, " · GitHub checks %s", f.Checks)
+						}
+						fmt.Fprintln(out)
+					}
+				}
+				if len(pooled) > 0 {
+					fmt.Fprintln(out, "\nPooled human task assessments in shadow mode (moved minus held bad-task rate)")
+					for _, b := range pooled {
+						fmt.Fprintf(out, "  %s, %s → %s (%d%% holdout) · %d moved · %d held · %d sibling moved · %d sibling held · nominal %.0f%% bounds [%+.1f, %+.1f] pp\n",
+							b.Kind, b.AssignedFrom, b.AssignedTo, b.HoldoutPercent, b.Moved, b.Held, b.SiblingMoved,
+							b.SiblingHeld, b.NominalConfidence*100, b.Lower*100, b.Upper*100)
+					}
+				}
 				return nil
 			}
 			if strings.EqualFold(strings.TrimSpace(args[0]), "price") {
@@ -100,8 +164,35 @@ they go a tier down.
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit JSON")
-	cmd.Flags().StringVar(&dbPath, "db", "", "event store for decisions (defaults to the configured one)")
+	cmd.Flags().BoolVar(&githubChecks, "github-checks", false, "for moves, read linked GitHub check runs using gh")
+	cmd.Flags().StringVar(&dbPath, "db", "", "event store for move outcomes and decisions (defaults to the configured one)")
 	return cmd
+}
+
+func readExplainMoveTasks(cmd *cobra.Command, rf *rootFlags, path string, sessions []moveverify.SessionFile, opts coachcap.MoveTaskOptions) ([]coachcap.MoveTaskEvidence, error) {
+	if len(sessions) == 0 {
+		return nil, nil
+	}
+	explicitDB := path != ""
+	if !explicitDB {
+		cfg, err := loadConfig(rf)
+		if err != nil {
+			return nil, err
+		}
+		path, err = resolveStorageReadPath("", cfg.Storage.Path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	db, err := openStoreForRead(cmd.Context(), path)
+	if !explicitDB && errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = db.Close() }()
+	return coachcap.MoveTaskOutcomes(cmd.Context(), sessions, db, opts)
 }
 
 // writeExplainList prints every term by area.

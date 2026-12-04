@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/capability/outcomes"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/plans"
 	"go.klarlabs.de/tokenops/internal/infra/gitlog"
@@ -217,5 +218,103 @@ func TestBuildReportsTheExpensiveFailures(t *testing.T) {
 	}
 	if f.Method == "" {
 		t.Error("no method")
+	}
+}
+
+func TestExplicitPRAttribution(t *testing.T) {
+	const (
+		laterSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		otherSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	for _, tc := range []struct {
+		name, sha           string
+		conflict, agent     bool
+		wantLater, unplaced float64
+	}{
+		{name: "explicit link overrides next merge", sha: laterSHA, wantLater: 2},
+		{name: "unfetched link stays unplaced", sha: otherSHA, unplaced: 2},
+		{name: "conflicting links stay unplaced", sha: laterSHA, conflict: true, unplaced: 2},
+		{name: "agent evidence does not override", sha: laterSHA, agent: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := fixture()
+			in.PRsOf["/w/app"][3].SHA = laterSHA
+			mark := func(e *eventschema.Envelope, sha string) {
+				t.Helper()
+				ref, err := outcomes.MergedPRReference(sha, e.Timestamp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := e.Payload.(*eventschema.OutcomeEvent)
+				p.Evidence = []eventschema.EvidenceRef{ref}
+				if tc.agent {
+					p.Assessment = eventschema.OutcomeSelfReport
+				}
+			}
+			mark(in.Outcomes[1], tc.sha)
+			if tc.conflict {
+				e := outcome("wf-1", day, eventschema.OutcomeAchieved)
+				mark(e, otherSHA)
+				in.Outcomes = append(in.Outcomes, e)
+			}
+			placed, unplaced := in.placePRs()
+			var later float64
+			if p := placed[prKey{"/w/app", 4}]; p != nil {
+				later = p.rate.APIEquivalentUSD
+			}
+			if later != tc.wantLater || unplaced.unresolvedLink.APIEquivalentUSD != tc.unplaced {
+				t.Fatalf("later PR received $%g, unresolved links $%g", later, unplaced.unresolvedLink.APIEquivalentUSD)
+			}
+			r := Build(in).PRs
+			if tc.wantLater > 0 && (r.ExplicitAttribution == nil || r.ExplicitAttribution.APIEquivalentUSD != later) {
+				t.Fatalf("explicit attribution = %+v, want $%g", r.ExplicitAttribution, later)
+			}
+		})
+	}
+}
+
+func TestExplicitPRAttributionWindow(t *testing.T) {
+	const (
+		firstSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		nextSHA  = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		workID   = "codex:session/with/subtasks"
+	)
+	addWindow := func(sha string, start, end time.Time) *eventschema.Envelope {
+		t.Helper()
+		e := outcome("scoped-assessment/"+sha, day, eventschema.OutcomeAchieved)
+		ref, err := outcomes.MergedPRWindowReference(sha, workID, start, end, e.Timestamp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Payload.(*eventschema.OutcomeEvent).Evidence = []eventschema.EvidenceRef{ref}
+		return e
+	}
+	boundary := t0.Add(time.Hour)
+	events := []*eventschema.Envelope{
+		addWindow(firstSHA, t0, boundary),
+		addWindow(nextSHA, boundary, boundary.Add(time.Hour)),
+		addWindow(nextSHA, t0.Add(time.Minute), t0.Add(2*time.Minute)),
+	}
+	links := explicitPRLinks(events)
+	for _, tc := range []struct {
+		offset   time.Duration
+		sha      string
+		conflict bool
+	}{
+		{offset: -time.Nanosecond},
+		{offset: 0, sha: firstSHA},
+		{offset: time.Minute, conflict: true},
+		{offset: 2 * time.Minute, sha: firstSHA},
+		{offset: time.Hour, sha: nextSHA},
+		{offset: 2 * time.Hour},
+	} {
+		at := analytics.SessionTurn{At: t0.Add(tc.offset), WorkflowID: workID}
+		link, ok := prLinkFor(links, at)
+		if ok != (tc.sha != "" || tc.conflict) || link.conflict != tc.conflict || (!tc.conflict && link.sha != tc.sha) {
+			t.Errorf("at offset %v got %+v, matched %t", tc.offset, link, ok)
+		}
+	}
+	if scopes := outcomes.MergedPRScopes(events[0]); len(scopes) != 0 {
+		t.Errorf("window resolved as whole-execution evidence: %v", scopes)
 	}
 }

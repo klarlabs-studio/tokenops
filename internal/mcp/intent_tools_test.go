@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/capability/outcomes"
 	"go.klarlabs.de/tokenops/internal/contexts/coaching/waste"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
@@ -40,18 +41,28 @@ func TestReviewWorkComposesTraceUsageAndFindings(t *testing.T) {
 		}
 	}
 
+	for _, record := range []outcomes.Record{
+		{ExecutionID: workflowID, Result: eventschema.OutcomeAchieved, Via: outcomes.ViaCLI, Caveat: "private caveat"},
+		{ExecutionID: workflowID, Result: eventschema.OutcomeNotAchieved, Via: outcomes.ViaAgent},
+		{ExecutionID: "different-workflow", Result: eventschema.OutcomeNotAchieved, Via: outcomes.ViaCLI},
+	} {
+		if err := store.Append(context.Background(), outcomes.Event(record)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	eng := spend.NewEngine(spend.DefaultTable())
 	srv := NewServer("tokenops", "test", slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err := RegisterTools(srv, Deps{Store: store, Aggregator: analytics.New(store, eng), Spend: eng}); err != nil {
 		t.Fatal(err)
 	}
 	out := execTool(t, srv, "tokenops_review_work", map[string]any{"workflow_id": workflowID})
-	for _, want := range []string{`"workflow_id": "workflow-review"`, `"evidence_status": "measured"`, `"step_count": 2`, `"total_tokens": 650`, `"context_growth_tokens": 400`, `"findings": []`, `"level": "no_finding"`, `this is not an assessment of task success or overall work quality`} {
+	for _, want := range []string{`"workflow_id": "workflow-review"`, `"evidence_status": "measured"`, `"step_count": 2`, `"total_tokens": 650`, `"context_growth_tokens": 400`, `"findings": []`, `"level": "no_finding"`, `"result": "achieved"`, `"assessment": "human"`, `Recorded outcome: achieved (human).`, `this is not an assessment of task success or overall work quality`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("review result missing %s:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, `"prompt_hash"`) {
+	if strings.Contains(out, `"prompt_hash"`) || strings.Contains(out, "private caveat") {
 		t.Errorf("aggregate work review included per-prompt content:\n%s", out)
 	}
 }

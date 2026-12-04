@@ -123,11 +123,12 @@ also returns a stable `workflow_id`, the attribution header used by compatible
 execution paths, and a ready-to-use `tokenops_review_work` handoff. Preserve
 that identifier through execution rather than inventing another one.
 Afterward, call `tokenops_review_work` with that `workflow_id` to get measured
-token/cost totals, context growth, and any
-evidence-based coaching findings. The review returns aggregate metrics, not
-prompt content. These intent tools compose existing measurements and advice;
-they do not replace the harness that plans or performs the work, and preparing
-an identifier does not claim that execution started.
+tokens, cost, context growth, and evidence-based coaching findings. If you
+recorded an outcome under that ID or its single linked execution, the
+review shows the result and how it was assessed. Quote reviews compare list-price values even when a plan
+covered every turn. Preparing a workflow ID records the advice and headroom
+before execution. See the [Claude Code](docs/integrations/claude-code.md) and
+[Codex CLI](docs/integrations/codex-cli.md) task walkthroughs.
 
 ## Capabilities
 

@@ -19,6 +19,8 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/money"
 
 	"go.klarlabs.de/tokenops/internal/config"
+	"go.klarlabs.de/tokenops/internal/infra/gitlog"
+	"go.klarlabs.de/tokenops/internal/infra/sessiondirs"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
@@ -49,8 +51,8 @@ type Deps struct {
 	Money func(ctx context.Context) (money.Rate, bool)
 
 	// Config is the configuration in effect, read at call time for each
-	// guardrail's stage in the waste report. Optional: nil reads the
-	// defaults.
+	// guardrail's stage in the waste report and for PR batch session paths.
+	// Optional: nil reads the defaults.
 	Config func() config.Config
 
 	// Allocation returns the allocation rules at call time. Optional: nil
@@ -306,6 +308,20 @@ func RegisterTools(s *Server, d Deps) error {
 			r, err := uniteconomics.Compute(ctx, uniteconomics.Deps{
 				Turns: commits.TurnsIn(d.Aggregator, spending.Window{}), Events: d.Store,
 			}, since, time.Now())
+			if err != nil {
+				return nil, err
+			}
+			return &r, nil
+		})
+
+	s.Tool("tokenops_pr_batch").
+		Description("Measure shared usage for merged PRs in selected work windows of one workflow. Verify the merges in the sessions' recorded repository.").
+		OutputSchema(uniteconomics.PRBatchReport{}).
+		Handler(func(ctx context.Context, in uniteconomics.PRBatch) (*uniteconomics.PRBatchReport, error) {
+			if d.Config != nil {
+				in.Roots = sessiondirs.ConfiguredRoots(d.Config().VendorUsage)
+			}
+			r, err := uniteconomics.MeasurePRBatch(ctx, gitlog.NewRepos(), d.Aggregator, in)
 			if err != nil {
 				return nil, err
 			}

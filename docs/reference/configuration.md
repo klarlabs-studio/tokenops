@@ -1270,6 +1270,7 @@ each time it computes the glance, so no restart is needed.
 | `TOKENOPS_TEAM_DAYS`                 | `team.days`                 |
 | `TOKENOPS_TEAM_REPO_NAMES`           | `team.repo_names`           |
 | `TOKENOPS_TEAM_STATE`                | `team.state_path`           |
+| `TOKENOPS_TEAM_EXPLICIT_PR_ATTRIBUTION` | `team.explicit_pr_attribution` |
 
 ## Team plane (`team`)
 
@@ -1287,6 +1288,7 @@ team:
   repo_names: remote   # remote (owner/name from origin) | directory | hidden
   state_path: ""       # default ~/.tokenops/team.json
   shared_plans: []     # providers whose subscription you share with someone else, e.g. [openai]
+  explicit_pr_attribution: false  # use human-linked pull requests for team cost totals
 ```
 
 `shared_plans` names the providers whose subscription this machine's member
@@ -1294,6 +1296,11 @@ shares with someone else, such as one ChatGPT account two people use. Each
 plan the upload lists (upload schema 6) then carries `shared: true`, a yes or
 no and never who, so the team view does not count one subscription as two
 seats. Default: none.
+
+Set `explicit_pr_attribution: true` on a pilot machine to use local
+human-recorded merge links when computing the team's cost per merged PR.
+`tokenops team preview` shows the resulting totals. The upload carries
+aggregate counts and costs by day and repository.
 
 `repo_names: hidden` files every repository's work under `hidden`; work
 outside a git repository is always filed under `none`. Allocation tags are

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # integ-codex-cli: end-to-end smoke test for the Codex path through the
-# TokenOps proxy. Sends a chat.completions request and verifies a
-# PromptEvent lands in the local events.db.
+# TokenOps proxy. Sends a Responses API request and verifies that its
+# workflow ID lands in the local events.db.
 set -euo pipefail
 
 : "${OPENAI_API_KEY:?OPENAI_API_KEY must be set (sk-...)}"
@@ -18,24 +18,25 @@ if [[ ! -f "$EVENTS_DB" ]]; then
   exit 2
 fi
 
-before=$(sqlite3 "$EVENTS_DB" "SELECT COUNT(*) FROM events WHERE type='prompt';")
-echo "events before: $before"
-
+workflow_id="workflow:codex-smoke:$(python3 -c 'import uuid; print(uuid.uuid4())')"
 response=$(curl -fsS -X POST \
   -H "Authorization: Bearer ${OPENAI_API_KEY}" \
   -H "Content-Type: application/json" \
   -H "X-Tokenops-Agent-Id: codex-smoketest" \
-  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"reply with the single word: ok"}]}' \
-  "${OPENAI_BASE_URL}/chat/completions")
+  -H "X-Tokenops-Workflow-Id: ${workflow_id}" \
+  -d '{"model":"gpt-4o-mini","input":"Reply with the single word: ok.","store":false}' \
+  "${OPENAI_BASE_URL}/responses")
 
-echo "$response" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert "choices" in r, r; print("upstream ok")'
+echo "$response" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r.get("object") == "response", r; print("upstream ok")'
 
-sleep 1
-after=$(sqlite3 "$EVENTS_DB" "SELECT COUNT(*) FROM events WHERE type='prompt';")
-echo "events after: $after"
+for ((attempt = 0; attempt < 10; attempt++)); do
+  count=$(sqlite3 "$EVENTS_DB" "SELECT COUNT(*) FROM events WHERE type='prompt' AND workflow_id='${workflow_id}'")
+  if (( count > 0 )); then
+    echo "PASS: Codex Responses API workflow attribution"
+    exit 0
+  fi
+  sleep 1
+done
 
-if (( after <= before )); then
-  echo "FAIL: no new prompt event recorded" >&2
-  exit 1
-fi
-echo "PASS: codex smoke test"
+echo "FAIL: no prompt event recorded for ${workflow_id}" >&2
+exit 1

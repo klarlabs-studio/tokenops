@@ -7,16 +7,17 @@ import (
 )
 
 func TestNewHandlerAddsExecutionAndWorkflowIdentityAndPreservesRequest(t *testing.T) {
-	var gotMethod, gotPath, gotQuery, gotExecutionID, gotWorkflowID, gotAPIKey string
+	var gotMethod, gotPath, gotQuery, gotExecutionID, gotWorkflowID, gotSessionID, gotAPIKey string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod, gotPath, gotQuery = r.Method, r.URL.Path, r.URL.RawQuery
 		gotExecutionID, gotAPIKey = r.Header.Get(executionHeader), r.Header.Get("x-api-key")
 		gotWorkflowID = r.Header.Get(workflowHeader)
+		gotSessionID = r.Header.Get(sessionHeader)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer upstream.Close()
 
-	handler, err := NewHandler(upstream.URL, "execution:operator-selected", "workflow:prepared")
+	handler, err := NewHandler(upstream.URL, "execution:operator-selected", "workflow:prepared", "session:test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,8 +43,8 @@ func TestNewHandlerAddsExecutionAndWorkflowIdentityAndPreservesRequest(t *testin
 	if gotExecutionID != "execution:operator-selected" || gotAPIKey != "test-key" {
 		t.Fatalf("headers = execution %q, API key %q", gotExecutionID, gotAPIKey)
 	}
-	if gotWorkflowID != "workflow:prepared" {
-		t.Fatalf("workflow header = %q", gotWorkflowID)
+	if gotWorkflowID != "workflow:prepared" || gotSessionID != "session:test" {
+		t.Fatalf("workflow header = %q, session header = %q", gotWorkflowID, gotSessionID)
 	}
 }
 
@@ -59,7 +60,7 @@ func TestNewHandlerRejectsUnsafeConfiguration(t *testing.T) {
 		{name: "workflow header injection", target: "http://127.0.0.1:7878", executionID: "exec", workflowID: "wf\r\nX-Evil: yes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := NewHandler(tc.target, tc.executionID, tc.workflowID); err == nil {
+			if _, err := NewHandler(tc.target, tc.executionID, tc.workflowID, ""); err == nil {
 				t.Fatal("unsafe configuration accepted")
 			}
 		})
@@ -67,7 +68,7 @@ func TestNewHandlerRejectsUnsafeConfiguration(t *testing.T) {
 }
 
 func TestHandlerRejectsNonAnthropicPaths(t *testing.T) {
-	handler, err := NewHandler("http://127.0.0.1:7878", "exec", "")
+	handler, err := NewHandler("http://127.0.0.1:7878", "exec", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

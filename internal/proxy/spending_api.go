@@ -122,6 +122,21 @@ func (a *AnalyticsHandlers) spendUnits(w http.ResponseWriter, r *http.Request) {
 	writeAPIJSON(w, http.StatusOK, res)
 }
 
+func (a *AnalyticsHandlers) spendPRBatch(w http.ResponseWriter, r *http.Request) {
+	var batch uniteconomics.PRBatch
+	if err := decodeAction(r, &batch); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err)
+		return
+	}
+	batch.Roots = a.sessionRoots
+	res, err := uniteconomics.MeasurePRBatch(r.Context(), a.repos, a.aggregator, batch)
+	if err != nil {
+		writeAPIError(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeAPIJSON(w, http.StatusOK, res)
+}
+
 // spendClaudeCode is the organisation's Claude Code use as Anthropic
 // reports it, per UTC day, from every report a configured key reaches,
 // summed over users with no names kept.

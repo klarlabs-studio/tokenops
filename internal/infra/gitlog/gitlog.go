@@ -133,6 +133,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // fixed git subcommands over a session's own directory
+	cmd.Env = append(cmd.Environ(), "GIT_NO_LAZY_FETCH=1")
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }

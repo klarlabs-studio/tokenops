@@ -99,7 +99,7 @@ func NewRoot() *cobra.Command {
 		newReadGuardCmd(rf),
 		newRouteGuardCmd(),
 		newStatuslineCmd(),
-		newExplainCmd(),
+		newExplainCmd(rf),
 		newCoachHookCmd(rf),
 		newHooksCmd(),
 		newBoundariesCmd(),
