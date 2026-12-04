@@ -924,7 +924,10 @@ Unit costs since 8 Oct 00:05, against the 4 weeks before
   `Merge pull request #N` commit, on `main` or `origin/main` (whatever
   `origin/HEAD` names). An operator can link the assessed work using
   `tokenops outcome record <execution-id> --result achieved --merged-pr-sha <full-sha>`.
-  The ID can also name a workflow or a session. The report shows the
+  The ID can also name a workflow or a session. If the ID covers other
+  tasks, add `--pr-work-start` and `--pr-work-end` with RFC3339 timestamps
+  to record an assessment for just that PR. The start is inclusive and
+  the end is exclusive. The report shows the
   explicitly linked portion after checking the merge SHA against fetched
   history for the work's repository. An unresolved link leaves the work
   unplaced. For turns without a link, the estimate uses the next PR merged

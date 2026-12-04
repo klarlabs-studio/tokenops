@@ -89,7 +89,7 @@ func newOutcomeDetectCmd() *cobra.Command {
 }
 
 func newOutcomeRecordCmd() *cobra.Command {
-	var result, decisionID, caveat, dbPath, mergedPRSHA string
+	var result, decisionID, caveat, dbPath, mergedPRSHA, prWorkStart, prWorkEnd string
 	var attentionMinutes float64
 	cmd := &cobra.Command{
 		Use: "record <execution-id>", Short: "Record the operator's assessment", Args: cobra.ExactArgs(1),
@@ -106,19 +106,39 @@ func newOutcomeRecordCmd() *cobra.Command {
 				attention = &attentionMinutes
 			}
 			var evidence []eventschema.EvidenceRef
+			executionID := args[0]
 			if cmd.Flags().Changed("merged-pr-sha") {
-				ref, err := outcomes.MergedPRReference(mergedPRSHA, time.Now())
+				now := time.Now()
+				ref, err := outcomes.MergedPRReference(mergedPRSHA, now)
 				if err != nil {
 					return fmt.Errorf("--merged-pr-sha: %w", err)
 				}
+				if cmd.Flags().Changed("pr-work-start") {
+					start, err := time.Parse(time.RFC3339Nano, prWorkStart)
+					if err != nil {
+						return fmt.Errorf("--pr-work-start: %w", err)
+					}
+					end, err := time.Parse(time.RFC3339Nano, prWorkEnd)
+					if err != nil {
+						return fmt.Errorf("--pr-work-end: %w", err)
+					}
+					// Keep the assessment separate from the larger work ID.
+					executionID += "/pr/" + ref.Scope + "/" + start.UTC().Format(time.RFC3339Nano)
+					ref, err = outcomes.MergedPRWindowReference(mergedPRSHA, args[0], start, end, now)
+					if err != nil {
+						return err
+					}
+				}
 				evidence = append(evidence, ref)
+			} else if cmd.Flags().Changed("pr-work-start") {
+				return fmt.Errorf("--pr-work-start and --pr-work-end require --merged-pr-sha")
 			}
 			store, closeStore, err := openControlStore(cmd, dbPath)
 			if err != nil {
 				return err
 			}
 			defer closeStore()
-			env := outcomes.Event(outcomes.Record{ExecutionID: args[0], DecisionID: decisionID, Result: r, Via: outcomes.ViaCLI, Caveat: caveat, AttentionMinutes: attention, Evidence: evidence})
+			env := outcomes.Event(outcomes.Record{ExecutionID: executionID, DecisionID: decisionID, Result: r, Via: outcomes.ViaCLI, Caveat: caveat, AttentionMinutes: attention, Evidence: evidence})
 			if env.Correlation.Decision != "" {
 				history, err := store.Query(cmd.Context(), sqlite.Filter{Decision: env.Correlation.Decision, Limit: 10_000})
 				if err != nil {
@@ -129,7 +149,7 @@ func newOutcomeRecordCmd() *cobra.Command {
 			if err := store.Append(cmd.Context(), env); err != nil {
 				return err
 			}
-			return writeControlJSON(cmd, map[string]any{"event_id": env.ID, "execution_id": args[0], "result": r, "assessment": outcomes.ViaCLI.Assessment(), "recorded_via": outcomes.ViaCLI})
+			return writeControlJSON(cmd, map[string]any{"event_id": env.ID, "execution_id": executionID, "result": r, "assessment": outcomes.ViaCLI.Assessment(), "recorded_via": outcomes.ViaCLI})
 		},
 	}
 	cmd.Flags().StringVar(&result, "result", "", "achieved | partial | not_achieved")
@@ -137,6 +157,9 @@ func newOutcomeRecordCmd() *cobra.Command {
 	cmd.Flags().StringVar(&caveat, "caveat", "", "assessment context")
 	cmd.Flags().Float64Var(&attentionMinutes, "attention-minutes", 0, "operator-reported active human effort for this execution, in minutes")
 	cmd.Flags().StringVar(&mergedPRSHA, "merged-pr-sha", "", "full default-branch merge or squash commit SHA for this work")
+	cmd.Flags().StringVar(&prWorkStart, "pr-work-start", "", "inclusive start of PR work within the supplied work ID (RFC3339)")
+	cmd.Flags().StringVar(&prWorkEnd, "pr-work-end", "", "exclusive end of PR work within the supplied work ID (RFC3339)")
+	cmd.MarkFlagsRequiredTogether("pr-work-start", "pr-work-end")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db")
 	_ = cmd.MarkFlagRequired("result")
 	return cmd

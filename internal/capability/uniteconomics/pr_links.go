@@ -11,24 +11,28 @@ type prLink struct {
 	conflict bool
 }
 
-func explicitPRLinks(events []*eventschema.Envelope) map[string]prLink {
-	links := make(map[string]prLink)
+func explicitPRLinks(events []*eventschema.Envelope) map[string][]outcomes.MergedPRAttribution {
+	links := make(map[string][]outcomes.MergedPRAttribution)
 	for _, e := range events {
-		if e == nil || e.Association.Execution == "" {
-			continue
-		}
-		for _, sha := range outcomes.MergedPRScopes(e) {
-			id := e.Association.Execution
-			prev := links[id]
-			links[id] = prLink{sha: sha, conflict: prev.conflict || (prev.sha != "" && prev.sha != sha)}
+		for _, link := range outcomes.MergedPRAttributions(e) {
+			if link.WorkID != "" {
+				links[link.WorkID] = append(links[link.WorkID], link)
+			}
 		}
 	}
 	return links
 }
 
-func prLinkFor(links map[string]prLink, t analytics.SessionTurn) (prLink, bool) {
+func prLinkFor(links map[string][]outcomes.MergedPRAttribution, t analytics.SessionTurn) (prLink, bool) {
 	for _, id := range []string{t.ExecutionID, t.WorkflowID, t.SessionID} {
-		if link, ok := links[id]; ok {
+		var link prLink
+		for _, candidate := range links[id] {
+			if candidate.Includes(t.At) {
+				link.conflict = link.conflict || (link.sha != "" && link.sha != candidate.SHA)
+				link.sha = candidate.SHA
+			}
+		}
+		if link.sha != "" {
 			return link, true
 		}
 	}

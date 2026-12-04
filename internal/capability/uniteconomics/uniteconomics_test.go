@@ -272,3 +272,49 @@ func TestExplicitPRAttribution(t *testing.T) {
 		})
 	}
 }
+
+func TestExplicitPRAttributionWindow(t *testing.T) {
+	const (
+		firstSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		nextSHA  = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		workID   = "codex:session/with/subtasks"
+	)
+	addWindow := func(sha string, start, end time.Time) *eventschema.Envelope {
+		t.Helper()
+		e := outcome("scoped-assessment/"+sha, day, eventschema.OutcomeAchieved)
+		ref, err := outcomes.MergedPRWindowReference(sha, workID, start, end, e.Timestamp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Payload.(*eventschema.OutcomeEvent).Evidence = []eventschema.EvidenceRef{ref}
+		return e
+	}
+	boundary := t0.Add(time.Hour)
+	events := []*eventschema.Envelope{
+		addWindow(firstSHA, t0, boundary),
+		addWindow(nextSHA, boundary, boundary.Add(time.Hour)),
+		addWindow(nextSHA, t0.Add(time.Minute), t0.Add(2*time.Minute)),
+	}
+	links := explicitPRLinks(events)
+	for _, tc := range []struct {
+		offset   time.Duration
+		sha      string
+		conflict bool
+	}{
+		{offset: -time.Nanosecond},
+		{offset: 0, sha: firstSHA},
+		{offset: time.Minute, conflict: true},
+		{offset: 2 * time.Minute, sha: firstSHA},
+		{offset: time.Hour, sha: nextSHA},
+		{offset: 2 * time.Hour},
+	} {
+		at := analytics.SessionTurn{At: t0.Add(tc.offset), WorkflowID: workID}
+		link, ok := prLinkFor(links, at)
+		if ok != (tc.sha != "" || tc.conflict) || link.conflict != tc.conflict || (!tc.conflict && link.sha != tc.sha) {
+			t.Errorf("at offset %v got %+v, matched %t", tc.offset, link, ok)
+		}
+	}
+	if scopes := outcomes.MergedPRScopes(events[0]); len(scopes) != 0 {
+		t.Errorf("window resolved as whole-execution evidence: %v", scopes)
+	}
+}
