@@ -83,6 +83,28 @@ func Find(roots Roots, since time.Time) map[string]Dir {
 	return out
 }
 
+// FindArchivedCodex reads the directory of an archived Codex session.
+func FindArchivedCodex(sessionID string) (Dir, bool) {
+	root, err := codexjsonl.DefaultRoot()
+	if err != nil {
+		return Dir{}, false
+	}
+	files, err := codexjsonl.FindSessionFiles(filepath.Join(filepath.Dir(root), "archived_sessions"))
+	if err != nil {
+		return Dir{}, false
+	}
+	for _, path := range files {
+		name := strings.TrimSuffix(filepath.Base(path), ".zst")
+		if !strings.HasSuffix(name, "-"+sessionID+".jsonl") {
+			continue
+		}
+		if id, dir, ok := codexDir(path); ok && id == sessionID {
+			return dir, true
+		}
+	}
+	return Dir{}, false
+}
+
 func orDefault(root string, def func() (string, error)) string {
 	if root != "" {
 		return root

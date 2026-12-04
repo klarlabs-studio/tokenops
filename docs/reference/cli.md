@@ -950,6 +950,11 @@ Unit costs since 8 Oct 00:05, against the 4 weeks before
   without assigning individual PR costs. Use `--json` for the windows,
   merge references, and usage totals.
 
+  Agents can use `tokenops_spend` with `view: pr_batch`, `workflow_id`,
+  `merge_shas`, and `windows` (an array of objects with RFC3339 `start`
+  and `end`). TokenOps finds the Git checkout from the recorded sessions.
+  The CLI also accepts an explicit checkout with `--repo`.
+
 - **Outcome**: an outcome recorded with `tokenops outcome record` or the
   `tokenops_outcome` tool, an agent's own report included. A turn goes to it when it ran under the
   execution, the workflow (`tokenops_prepare_work`'s `workflow_id`) or the

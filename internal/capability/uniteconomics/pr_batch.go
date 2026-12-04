@@ -12,6 +12,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/outcomes"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
 	"go.klarlabs.de/tokenops/internal/infra/gitlog"
+	"go.klarlabs.de/tokenops/internal/infra/sessiondirs"
 )
 
 // PRBatchWindow is an operator-selected interval of shared work, [Start, End).
@@ -22,10 +23,10 @@ type PRBatchWindow struct {
 
 // PRBatch describes shared work on several merges in a single workflow.
 type PRBatch struct {
-	WorkflowID string
-	Repo       string
-	MergeSHAs  []string
-	Windows    []PRBatchWindow
+	WorkflowID string          `json:"workflow_id"`
+	MergeSHAs  []string        `json:"merge_shas"`
+	Windows    []PRBatchWindow `json:"windows"`
+	Repo       string          `json:"-"` // Optional local override; otherwise resolve from recorded sessions.
 }
 
 // PRBatchMerge is a merge confirmed in the repository's default-branch history.
@@ -47,8 +48,8 @@ type PRBatchReport struct {
 // the workflow's selected windows. The operator supplies the link between
 // the windows and the batch.
 func MeasurePRBatch(ctx context.Context, repos *gitlog.Repos, turns commits.TurnReader, b PRBatch) (PRBatchReport, error) {
-	if strings.TrimSpace(b.WorkflowID) == "" || strings.TrimSpace(b.Repo) == "" {
-		return PRBatchReport{}, errors.New("expected a workflow ID and repository")
+	if strings.TrimSpace(b.WorkflowID) == "" {
+		return PRBatchReport{}, errors.New("expected a workflow ID")
 	}
 	if len(b.Windows) == 0 || len(b.MergeSHAs) < 2 {
 		return PRBatchReport{}, errors.New("expected at least one work window and two merge SHAs")
@@ -63,11 +64,16 @@ func MeasurePRBatch(ctx context.Context, repos *gitlog.Repos, turns commits.Turn
 			return PRBatchReport{}, errors.New("work windows must not overlap")
 		}
 	}
-	merges, err := confirmBatchMerges(ctx, repos, b.Repo, b.MergeSHAs, windows[0].Start)
-	if err != nil {
-		return PRBatchReport{}, err
+	r := PRBatchReport{WorkflowID: b.WorkflowID, Windows: windows}
+	inferRepo := b.Repo == ""
+	if !inferRepo {
+		var err error
+		r.Merges, err = confirmBatchMerges(ctx, repos, b.Repo, b.MergeSHAs, windows[0].Start)
+		if err != nil {
+			return PRBatchReport{}, err
+		}
 	}
-	r := PRBatchReport{WorkflowID: b.WorkflowID, Merges: merges, Windows: windows}
+	sessions := make(map[string]bool)
 	for _, w := range windows {
 		rows, err := turns.SessionTurns(ctx, analytics.Filter{WorkflowID: b.WorkflowID, Since: w.Start, Until: w.End})
 		if err != nil {
@@ -75,12 +81,45 @@ func MeasurePRBatch(ctx context.Context, repos *gitlog.Repos, turns commits.Turn
 		}
 		for _, t := range rows {
 			r.Cost.Add(t)
+			if inferRepo {
+				sessions[t.SessionID] = t.Source == "codex-jsonl" || sessions[t.SessionID]
+			}
 		}
 	}
 	if r.Cost.Turns == 0 {
 		return PRBatchReport{}, errors.New("no recorded usage for the workflow in the selected windows")
 	}
+	if inferRepo {
+		root, err := recordedBatchRoot(ctx, repos, sessions, windows[0].Start)
+		if err != nil {
+			return PRBatchReport{}, err
+		}
+		r.Merges, err = confirmBatchMerges(ctx, repos, root, b.MergeSHAs, windows[0].Start)
+		if err != nil {
+			return PRBatchReport{}, err
+		}
+	}
 	return r, nil
+}
+
+func recordedBatchRoot(ctx context.Context, repos *gitlog.Repos, sessions map[string]bool, since time.Time) (string, error) {
+	dirs := sessiondirs.Find(sessiondirs.Roots{}, since)
+	root := ""
+	for id, codex := range sessions {
+		dir, ok := dirs[id]
+		if !ok && codex {
+			dir, ok = sessiondirs.FindArchivedCodex(id)
+		}
+		if !ok {
+			return "", errors.New("no recorded working directory for a batch session")
+		}
+		sessionRoot := repos.Root(ctx, dir.CWD)
+		if sessionRoot == "" || (root != "" && root != sessionRoot) {
+			return "", errors.New("all batch sessions must resolve to one Git repository")
+		}
+		root = sessionRoot
+	}
+	return root, nil
 }
 
 func confirmBatchMerges(ctx context.Context, repos *gitlog.Repos, repo string, shas []string, since time.Time) ([]PRBatchMerge, error) {

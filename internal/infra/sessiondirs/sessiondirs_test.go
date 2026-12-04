@@ -44,6 +44,22 @@ func write(t *testing.T, path, body string, mtime time.Time) string {
 
 func lines(ls ...string) string { return strings.Join(ls, "\n") + "\n" }
 
+func TestFindArchivedCodex(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	archive := filepath.Join(home, "archived_sessions")
+	write(t, filepath.Join(archive, "rollout-date-session-a.jsonl"),
+		lines(`{"type":"session_meta","payload":{"id":"session-a","cwd":"/work/repo"}}`), time.Time{})
+	write(t, filepath.Join(archive, "rollout-date-session-b.jsonl"),
+		lines(`{"type":"session_meta","payload":{"id":"other","cwd":"/work/other"}}`), time.Time{})
+	if dir, ok := FindArchivedCodex("session-a"); !ok || dir.CWD != "/work/repo" {
+		t.Errorf("archived session: %+v, %t", dir, ok)
+	}
+	if dir, ok := FindArchivedCodex("session-b"); ok {
+		t.Errorf("accepted mismatched session metadata: %+v", dir)
+	}
+}
+
 func TestClaudeDir(t *testing.T) {
 	filler := make([]string, 0, claudeHeadLines+1)
 	for range claudeHeadLines {

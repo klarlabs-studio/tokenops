@@ -8893,6 +8893,141 @@
         "summary": "Daily spend projected forward"
       }
     },
+    "/api/spend/pr-batch": {
+      "post": {
+        "operationId": "postSpendPrBatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "merge_shas": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "windows": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "end": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "start": {
+                          "format": "date-time",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "workflow_id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "merges": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "merged_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "number": {
+                            "type": "integer"
+                          },
+                          "sha": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "shared_usage": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "api_equivalent_usd": {
+                          "type": "number"
+                        },
+                        "cache_read_share": {
+                          "type": "number"
+                        },
+                        "cache_read_tokens": {
+                          "type": "integer"
+                        },
+                        "cost_usd": {
+                          "type": "number"
+                        },
+                        "input_tokens": {
+                          "type": "integer"
+                        },
+                        "tokens": {
+                          "type": "integer"
+                        },
+                        "turns": {
+                          "type": "integer"
+                        },
+                        "unpriced_turns": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "windows": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "end": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "start": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "workflow_id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "description": "The request was refused; the body says why"
+          },
+          "401": {
+            "description": "Missing or wrong API token"
+          }
+        },
+        "summary": "Read combined usage over selected workflow windows for several verified PR merges"
+      }
+    },
     "/api/spend/series": {
       "get": {
         "operationId": "getSpendSeries",

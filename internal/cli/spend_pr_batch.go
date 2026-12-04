@@ -69,12 +69,11 @@ func newSpendPRBatchCmd(rf *rootFlags) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&repo, "repo", "", "Git checkout that contains the merges")
+	cmd.Flags().StringVar(&repo, "repo", "", "Git checkout that contains the merges (defaults to the sessions' recorded repository)")
 	cmd.Flags().StringArrayVar(&shas, "merge", nil, "full merge commit SHA (repeat for each PR)")
 	cmd.Flags().StringArrayVar(&windows, "window", nil, "inclusive start/exclusive end as RFC3339 timestamps separated by / (repeat for each work window)")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db (defaults to config.storage.path)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit JSON")
-	_ = cmd.MarkFlagRequired("repo")
 	_ = cmd.MarkFlagRequired("merge")
 	_ = cmd.MarkFlagRequired("window")
 	return cmd

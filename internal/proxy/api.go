@@ -117,6 +117,7 @@ func (a *AnalyticsHandlers) Register(mux RouteMux) {
 	mux.HandleFunc("GET /api/spend/top", a.spendTop)
 	mux.HandleFunc("GET /api/spend/commits", a.spendCommits)
 	mux.HandleFunc("GET /api/spend/units", a.spendUnits)
+	mux.HandleFunc("POST /api/spend/pr-batch", a.spendPRBatch)
 	mux.HandleFunc("GET /api/spend/claude-code", a.spendClaudeCode)
 	mux.HandleFunc("GET /api/spend/waste", a.spendWaste)
 	mux.HandleFunc("GET /api/spend/burn-rate", a.spendBurnRate)
