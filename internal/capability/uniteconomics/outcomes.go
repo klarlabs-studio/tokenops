@@ -20,8 +20,8 @@ type judged struct {
 }
 
 type outcomeWindow struct {
-	attribution outcomes.MergedPRAttribution
-	judgment    *judged
+	window   outcomes.WorkWindow
+	judgment *judged
 }
 
 type outcomeIndex struct {
@@ -56,13 +56,20 @@ func indexOutcomes(envs []*eventschema.Envelope) outcomeIndex {
 				if link.Start.IsZero() {
 					continue
 				}
-				j.scoped = true
-				out.windows[link.WorkID] = append(out.windows[link.WorkID], outcomeWindow{link, j})
+				out.addWindow(outcomes.WorkWindow{WorkID: link.WorkID, Start: link.Start, End: link.End}, j)
+			}
+			for _, window := range outcomes.SessionWindows(e) {
+				out.addWindow(window, j)
 			}
 		}
 		out.byID[id] = j
 	}
 	return out
+}
+
+func (o outcomeIndex) addWindow(w outcomes.WorkWindow, j *judged) {
+	j.scoped = true
+	o.windows[w.WorkID] = append(o.windows[w.WorkID], outcomeWindow{w, j})
 }
 
 // forTurn uses the execution, workflow, then session ID. At each ID, a
@@ -71,7 +78,7 @@ func (o outcomeIndex) forTurn(t analytics.SessionTurn) *judged {
 	for _, id := range []string{t.ExecutionID, t.WorkflowID, t.SessionID} {
 		var match *judged
 		for _, window := range o.windows[id] {
-			if !window.attribution.Includes(t.At) {
+			if !window.window.Includes(t.At) {
 				continue
 			}
 			if match != nil && match != window.judgment {

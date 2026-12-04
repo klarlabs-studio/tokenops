@@ -81,8 +81,7 @@ func ExtractCodex(opts ExtractOptions) ([]Record, error) {
 	return out, nil
 }
 
-// sessionIDFromPath recovers the session id from a rollout filename of
-// the form rollout-<timestamp>-<uuid>.jsonl.
+// sessionIDFromPath is a fallback for rollouts lacking session metadata.
 func sessionIDFromPath(path string) string {
 	if id, ok := codexrollout.SessionID(path); ok {
 		return id
@@ -94,6 +93,7 @@ type codexLine struct {
 	Timestamp string `json:"timestamp"`
 	Type      string `json:"type"`
 	Payload   struct {
+		ID      string `json:"id"`
 		Type    string `json:"type"`
 		Role    string `json:"role"`
 		Name    string `json:"name"`
@@ -214,6 +214,11 @@ func (c *codexReader) line(b []byte) {
 
 	switch e.Type {
 	case "session_meta":
+		// The usage meter keys the session by this ID, which lacks the
+		// timestamp carried by the rollout filename.
+		if e.Payload.ID != "" {
+			c.sessionID = e.Payload.ID
+		}
 		c.role = codexSessionRole(e.Payload.Source)
 	case "turn_context":
 		c.model, c.effort = e.Payload.Model, normEffort(e.Payload.Effort)

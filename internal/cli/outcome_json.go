@@ -22,6 +22,7 @@ const maxOutcomeJSONBytes = 1 << 20
 // either the response body or the expected value in TokenOps evidence.
 func newOutcomeCheckJSONCmd() *cobra.Command {
 	var filePath, pointer, expected, decisionID, dbPath string
+	var intentScope intentScopeFlags
 	cmd := &cobra.Command{
 		Use: "check-json <execution-id>", Short: "Verify a scalar in a local JSON response", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -36,14 +37,19 @@ func newOutcomeCheckJSONCmd() *cobra.Command {
 				caveat = "the selected JSON scalar matched; response content and the expected value were not retained"
 			}
 			at := time.Now().UTC()
+			intent, evidence, err := intentScope.reference(cmd, args[0], at)
+			if err != nil {
+				return err
+			}
 			env := outcomes.Event(outcomes.Record{
 				ExecutionID: args[0], DecisionID: decisionID, Result: result,
 				Assessment: eventschema.OutcomeVerification, Caveat: caveat, At: at,
-				Evidence: []eventschema.EvidenceRef{{
+				Evidence: append(evidence, eventschema.EvidenceRef{
 					Kind: "json_equality_verification", Source: "local_file", ObservedAt: at,
 					Confidence: 1, Scope: "json_pointer:" + pointer,
-				}},
+				}),
 			})
+			env.Association.Work = intent.WorkID
 			store, closeStore, err := openControlStore(cmd, dbPath)
 			if err != nil {
 				return err
@@ -82,6 +88,7 @@ func newOutcomeCheckJSONCmd() *cobra.Command {
 	cmd.Flags().StringVar(&expected, "equals", "", "expected scalar value")
 	cmd.Flags().StringVar(&decisionID, "decision-id", "", "decision id this outcome evaluates")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db")
+	intentScope.register(cmd)
 	_ = cmd.MarkFlagRequired("file")
 	_ = cmd.MarkFlagRequired("pointer")
 	_ = cmd.MarkFlagRequired("equals")
