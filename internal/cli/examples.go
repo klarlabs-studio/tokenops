@@ -26,6 +26,7 @@ tokenops plan set openai gpt-pro-5x --price 229 --currency EUR`,
 tokenops spend claude-code --days 30 --json`,
 	"spend units": `tokenops spend units                # the last 7 days against the 4 weeks before
 tokenops spend units --since 30d --json`,
+	"spend pr-batch": `tokenops spend pr-batch codex:workflow --repo . --merge 1111111111111111111111111111111111111111 --merge 2222222222222222222222222222222222222222 --window 2026-10-10T09:00:00Z/2026-10-10T10:00:00Z`,
 	"spend waste": `tokenops spend waste                # the last 7 days
 tokenops spend waste --since 30d --json`,
 	"spend export": `tokenops spend export --format focus -o month.csv   # this month so far

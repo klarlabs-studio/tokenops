@@ -933,6 +933,23 @@ Unit costs since 8 Oct 00:05, against the 4 weeks before
   unplaced. For turns without a link, the estimate uses the next PR merged
   in the same repository within seven days. Only PRs with attributed
   agent work count as units.
+
+  When work on several PRs is interleaved within one workflow, measure
+  their shared usage with the local batch report:
+
+  ```bash
+  tokenops spend pr-batch <workflow-id> --repo <checkout> \
+    --merge <full-sha> --merge <full-sha> \
+    --window <start-rfc3339>/<end-rfc3339>
+  ```
+
+  Repeat `--window` for separate work intervals. The start is inclusive
+  and the end is exclusive. TokenOps verifies the nominated merges in
+  default-branch Git history and reads the selected workflow's usage
+  once per window. The report provides a single total for the batch
+  without assigning individual PR costs. Use `--json` for the windows,
+  merge references, and usage totals.
+
 - **Outcome**: an outcome recorded with `tokenops outcome record` or the
   `tokenops_outcome` tool, an agent's own report included. A turn goes to it when it ran under the
   execution, the workflow (`tokenops_prepare_work`'s `workflow_id`) or the

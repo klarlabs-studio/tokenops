@@ -73,6 +73,7 @@ var subCLIOnly = map[string]string{
 	"boundaries presence":       "enrolling this Mac's approval key raises the Touch ID dialog and requiring it tightens what approves; both are the operator's acts, as promote is (ADR 0015)",
 	"statusline install":        "edits the operator's Claude Code settings; init runs it",
 	"spend export":              "writes a billing file for FinOps tools, not an answer an agent reasons over; GET /api/spend/export serves it",
+	"spend pr-batch":            "the operator supplies a local Git checkout, verified merge IDs, and timestamps for shared work",
 	"coach stats":               "reads the hooks' local ledgers on this machine; GET /api/findings serves what they show",
 	"statusline uninstall":      "restores the operator's own status line",
 	"fmt hook":                  "is a hook entry point invoked by a client, not a user",
