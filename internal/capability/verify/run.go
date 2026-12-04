@@ -8,6 +8,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/savings"
 	"go.klarlabs.de/tokenops/internal/capability/sessions"
 	"go.klarlabs.de/tokenops/internal/contexts/work"
+	"go.klarlabs.de/tokenops/internal/infra/readguard"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
@@ -61,7 +62,8 @@ func Run(ctx context.Context, events EventReader, w Window, experimentID string,
 }
 
 // CompareStored compares rs against every event recorded at or after
-// since (zero reads them all), as CompareReconstructedExperiment does.
+// since (zero reads them all), restoring session attribution from older
+// read-guard events before comparing.
 //
 // A busy store holds hundreds of thousands of events in a period, and a
 // capped read dropped the oldest without saying so. The events are
@@ -81,6 +83,31 @@ func CompareStored(ctx context.Context, events EventReader, rs []reconstruct.Wor
 	})
 	if err != nil {
 		return Report{}, err
+	}
+	// Older read-guard events carried their session only in attributes and
+	// are excluded by the linked query. Read that source separately; explicit
+	// associations keep their usual precedence and must not be added twice.
+	if len(f.Actors) > 0 {
+		legacy := sqlite.Filter{Since: since, Type: eventschema.EventTypeOptimization, Source: readguard.ReclamationSource}
+		err = events.EachMatching(ctx, legacy, func(env *eventschema.Envelope) error {
+			if env == nil || env.Association.Execution != "" || env.Association.Actor != "" || env.Correlation.Experiment != "" {
+				return nil
+			}
+			opt, ok := env.Payload.(*eventschema.OptimizationEvent)
+			session := env.Attributes["session_id"]
+			if !ok || opt.Kind != eventschema.OptimizationTypeReadDedup || opt.Decision != eventschema.OptimizationDecisionApplied || session == "" {
+				return nil
+			}
+			linked := *env
+			linked.Association.Actor = "session:" + session
+			if relevant(&linked) {
+				kept = append(kept, &linked)
+			}
+			return nil
+		})
+		if err != nil {
+			return Report{}, err
+		}
 	}
 	return CompareReconstructedExperiment(rs, kept, experimentID), nil
 }
