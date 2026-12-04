@@ -27,6 +27,7 @@ func newVerifyCmd() *cobra.Command {
 		dbPath       string
 		idleGap      time.Duration
 		showEach     bool
+		intent       bool
 		experimentID string
 	)
 	cmd := &cobra.Command{
@@ -45,12 +46,15 @@ Explicit human and verifier outcomes linked to an execution are included in
 each cohort's assessed success rate. A quality drop can flag harm even when
 the token count fell; missing outcomes remain unknown.
 
+Use --intent to compare the bounded Codex and Claude Code tasks shown by
+tokenops story --intent and their exact snapshot assessments.
+
 Randomized results are evidence about the selected experiment, not a guarantee
 for other work.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			report, err := runVerify(cmd, verifyOptions{
-				days: days, dbPath: dbPath, idleGap: idleGap, showEach: showEach, experimentID: experimentID,
+				days: days, dbPath: dbPath, idleGap: idleGap, showEach: showEach, experimentID: experimentID, intent: intent,
 			})
 			if err != nil {
 				return err
@@ -68,6 +72,8 @@ for other work.`,
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit JSON")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db (defaults to ~/.tokenops/events.db)")
 	cmd.Flags().DurationVar(&idleGap, "idle-gap", 0, "pause that starts a new attempt (default 10m)")
+	cmd.Flags().BoolVar(&intent, "intent", false, "compare bounded Codex and Claude Code tasks with explicit assessments")
+	cmd.MarkFlagsMutuallyExclusive("intent", "idle-gap")
 	cmd.Flags().BoolVar(&showEach, "each", false, "list every attempt, not only the comparison")
 	cmd.Flags().StringVar(&experimentID, "experiment-id", "", "compare one execution-linked randomized experiment; defaults to the only comparable trial, or the most recent")
 	return cmd
@@ -80,6 +86,9 @@ func writeVerifyText(out io.Writer, r verify.Report) {
 	}
 	if r.RandomizedSelection != "" {
 		fmt.Fprintf(out, "  %s\n", r.RandomizedSelection)
+	}
+	if r.Intent && r.Observational() {
+		fmt.Fprintln(out, "Task boundaries from Codex and Claude Code transcripts.")
 	}
 	fmt.Fprintf(out, "attempts compared: %d baseline, %d intervention\n\n",
 		r.BaselineCount, r.InterventionCount)
@@ -182,6 +191,7 @@ type verifyOptions struct {
 	dbPath       string
 	idleGap      time.Duration
 	showEach     bool
+	intent       bool
 	experimentID string
 }
 
@@ -200,11 +210,11 @@ func runVerify(cmd *cobra.Command, opt verifyOptions) (verify.Report, error) {
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
-	defer cancel()
 	deps := savings.DefaultDeps()
-	report, readErr, err := verify.Run(ctx, store,
-		verify.Window{Days: opt.days, All: opt.days <= 0, IdleGap: opt.idleGap, Savings: &deps}, opt.experimentID, time.Now())
+	report, readErr, err := verify.Run(parent, store, verify.Window{
+		Days: opt.days, All: opt.days <= 0, IdleGap: opt.idleGap, Intent: opt.intent,
+		EventReadTimeout: 30 * time.Second, Savings: &deps,
+	}, opt.experimentID, time.Now())
 	if readErr != nil {
 		// A reader that broke is reported; whatever the others yielded is
 		// still worth comparing.

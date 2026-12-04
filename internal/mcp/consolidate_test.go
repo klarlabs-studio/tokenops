@@ -38,7 +38,7 @@ func fullServer(t *testing.T) *Server {
 		RegisterAgentDXTools(srv, AgentDXDeps{}),
 		RegisterExplainTools(srv),
 		RegisterStoryTools(srv, StoryDeps{}),
-		RegisterVerifyTool(srv, VerifyDeps{}),
+		RegisterVerifyTool(srv, VerifyDeps{Store: store, Root: t.TempDir()}),
 		RegisterOutcomeTools(srv, OutcomeDeps{Store: store}),
 		RegisterDecisionTools(srv, DecisionDeps{Store: store}),
 		RegisterExperimentTools(srv, ExperimentDeps{Manager: experiments.New(store)}),
@@ -180,6 +180,10 @@ func TestConsolidatedRouting(t *testing.T) {
 	}
 	if out, err := callPublic(t, srv, "tokenops_status", map[string]any{"view": "version"}); err != nil || out["version"] == nil {
 		t.Errorf("status version = %v %v", out, err)
+	}
+	out, err = callPublic(t, srv, "tokenops_records", map[string]any{"view": "verify", "intent": true})
+	if comparison, _ := out["verify"].(map[string]any); err != nil || comparison["intent"] != true {
+		t.Errorf("verify intent = %v %v", out, err)
 	}
 	var ie *server.ToolInputError
 	_, err = callPublic(t, srv, "tokenops_spend", map[string]any{"view": "burn", "since": "1h"})

@@ -31,6 +31,11 @@ type Window struct {
 	// IdleGap is the pause that starts a new attempt; zero takes the
 	// default.
 	IdleGap time.Duration
+	// Intent compares the bounded Codex and Claude Code tasks from story --intent.
+	Intent bool
+	// EventReadTimeout limits store reads after transcript reconstruction.
+	// Zero uses the caller's context deadline alone.
+	EventReadTimeout time.Duration
 	// Savings, when set, adds the coach's holdout cohorts from the
 	// realized-savings ledger to the report.
 	Savings *savings.Deps
@@ -45,16 +50,32 @@ type Window struct {
 // and the tool could not ask for every transcript the way the command
 // could: its "0 reads everything" meant 30 days.
 func Run(ctx context.Context, events EventReader, w Window, experimentID string, now time.Time) (report Report, readErr error, err error) {
-	units, readErr := sessions.Units(sessions.Window{Root: w.Root, Days: w.Days, All: w.All}, now)
-	reconstructed := reconstruct.FromUnits(units, reconstruct.Options{IdleGap: w.IdleGap})
+	window := sessions.Window{Root: w.Root, Days: w.Days, All: w.All}
+	var reconstructed []reconstruct.Work
+	var intent *intentJoin
+	if w.Intent {
+		var tasks []reconstruct.IntentTask
+		tasks, readErr = reconstruct.ReadIntent(window, now, 0)
+		reconstructed, intent = newIntentJoin(tasks)
+	} else {
+		var units []sessions.Unit
+		units, readErr = sessions.Units(window, now)
+		reconstructed = reconstruct.FromUnits(units, reconstruct.Options{IdleGap: w.IdleGap})
+	}
 	var since time.Time
 	if !w.All && w.Days > 0 {
 		since = now.AddDate(0, 0, -w.Days)
 	}
-	report, err = CompareStored(ctx, events, reconstructed, since, experimentID)
+	if w.EventReadTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, w.EventReadTimeout)
+		defer cancel()
+	}
+	report, err = compareStored(ctx, events, reconstructed, since, experimentID, intent)
 	if err != nil {
 		return Report{}, readErr, err
 	}
+	report.Intent = w.Intent
 	if w.Savings != nil {
 		report.Holdout = savings.Build(ctx, *w.Savings, now).Holdouts()
 	}
@@ -70,15 +91,25 @@ func Run(ctx context.Context, events EventReader, w Window, experimentID string,
 // streamed instead, and only those that can bear on the comparison are
 // kept, so the read covers the whole period without holding it.
 func CompareStored(ctx context.Context, events EventReader, rs []reconstruct.Work, since time.Time, experimentID string) (Report, error) {
+	return compareStored(ctx, events, rs, since, experimentID, nil)
+}
+
+func compareStored(ctx context.Context, events EventReader, rs []reconstruct.Work, since time.Time, experimentID string, intent *intentJoin) (Report, error) {
 	relevant := bearsOn(rs)
 	var kept []*eventschema.Envelope
+	keep := func(env *eventschema.Envelope) {
+		if intent != nil && env != nil {
+			env = intent.link(env)
+		}
+		if relevant(env) {
+			kept = append(kept, env)
+		}
+	}
 	// The store drops the rows bearsOn would drop on their columns alone,
 	// so they are never decoded; bearsOn still checks the time of the rest.
 	f := sqlite.Filter{Since: since, Linked: true, Actors: actorsOf(rs)}
 	err := events.EachMatching(ctx, f, func(env *eventschema.Envelope) error {
-		if relevant(env) {
-			kept = append(kept, env)
-		}
+		keep(env)
 		return nil
 	})
 	if err != nil {
@@ -100,12 +131,15 @@ func CompareStored(ctx context.Context, events EventReader, rs []reconstruct.Wor
 			}
 			linked := *env
 			linked.Association.Actor = "session:" + session
-			if relevant(&linked) {
-				kept = append(kept, &linked)
-			}
+			keep(&linked)
 			return nil
 		})
 		if err != nil {
+			return Report{}, err
+		}
+	}
+	if intent != nil {
+		if err := intent.readUsage(ctx, events, f.Actors, keep); err != nil {
 			return Report{}, err
 		}
 	}

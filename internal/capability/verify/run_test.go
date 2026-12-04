@@ -208,3 +208,27 @@ func TestCompareStoredAttributesReadGuardReclamationsToTheirSession(t *testing.T
 		}
 	}
 }
+
+func TestRunIntentKeepsExplicitExperimentPairs(t *testing.T) {
+	execs, events := randomizedFixture(3, "experiment:intent", "direct")
+	for _, event := range events {
+		if event.Type != eventschema.EventTypePrompt {
+			continue
+		}
+		for _, exec := range execs {
+			if event.Association.Actor == string(exec.By) && !event.Timestamp.Before(exec.StartedAt) && event.Timestamp.Before(exec.EndedAt) {
+				event.Association.Execution = string(exec.ID)
+				event.Correlation.Experiment = "experiment:intent"
+				break
+			}
+		}
+	}
+	store := storeWith(t, events)
+	report, readErr, err := verify.Run(context.Background(), store, verify.Window{Root: t.TempDir(), All: true, Intent: true}, "experiment:intent", t0.AddDate(0, 0, 1))
+	if err != nil || readErr != nil {
+		t.Fatalf("run errors: %v, %v", err, readErr)
+	}
+	if !report.Intent || report.Observational() || report.RandomizedExperimentID != "experiment:intent" || report.RandomizedPairs != 3 {
+		t.Fatalf("explicit experiment lost its paired comparison: %+v", report)
+	}
+}
