@@ -108,21 +108,28 @@ func FindSessionFiles(root string) ([]string, error) {
 	return out, err
 }
 
-// project is the directory Gemini CLI files the session under: the one
-// holding chats/, whether the recording sits in chats/ or, for a
-// subagent, in a directory below it.
-func project(path string) string {
-	parts := strings.Split(filepath.ToSlash(path), "/")
-	p := ""
-	for i := len(parts) - 2; i > 0; i-- {
-		if parts[i] == "chats" {
-			p = parts[i-1]
+// projectDir finds the directory holding chats/, including for recordings
+// in a subagent directory below it.
+func projectDir(path string) string {
+	for dir := filepath.Dir(path); dir != "." && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == "chats" {
+			parent := filepath.Dir(dir)
+			if parent != "." && parent != filepath.Dir(parent) {
+				return parent
+			}
 			break
 		}
 	}
-	if p == "" {
+	return ""
+}
+
+// project names the directory Gemini CLI files the session under.
+func project(path string) string {
+	dir := projectDir(path)
+	if dir == "" {
 		return "unknown"
 	}
+	p := filepath.Base(dir)
 	if len(p) == 64 && isHex(p) {
 		return "gemini-" + p[:8] // a hash of the project path
 	}

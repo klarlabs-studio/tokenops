@@ -953,9 +953,10 @@ Unit costs since 8 Oct 00:05, against the 4 weeks before
   Agents can use `tokenops_spend` with `view: pr_batch`, `workflow_id`,
   `merge_shas`, and `windows` (an array of objects with RFC3339 `start`
   and `end`). TokenOps can resolve the Git checkout from local Claude Code,
-  Codex, GitHub Copilot CLI, and OpenCode sessions. It uses the configured
-  session paths when available. The CLI also accepts an explicit checkout
-  with `--repo`.
+  Codex, GitHub Copilot CLI, OpenCode, Pi, Oh My Pi, and Gemini CLI sessions.
+  Gemini CLI needs a local project-root marker. TokenOps uses configured
+  session paths when available. The CLI accepts an explicit checkout with
+  `--repo`.
 
 - **Outcome**: an outcome recorded with `tokenops outcome record` or the
   `tokenops_outcome` tool, an agent's own report included. A turn goes to it when it ran under the
