@@ -13,8 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"go.klarlabs.de/tokenops/internal/capability/outcomes"
 	"go.klarlabs.de/tokenops/internal/capability/reconstruct"
 	"go.klarlabs.de/tokenops/internal/capability/uniteconomics"
+	"go.klarlabs.de/tokenops/internal/capability/verify"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
@@ -24,7 +26,17 @@ func TestIntentOutcomeFromLocalTranscripts(t *testing.T) {
 	for _, harness := range []string{"claude-code", "codex"} {
 		t.Run(harness, func(t *testing.T) {
 			ctx := context.Background()
-			root := t.TempDir()
+			home := t.TempDir()
+			codexHome, claudeHome := filepath.Join(home, "codex"), filepath.Join(home, "claude")
+			t.Setenv("CODEX_HOME", codexHome)
+			t.Setenv("CLAUDE_CONFIG_DIR", claudeHome)
+			roots := map[string]string{"codex": filepath.Join(codexHome, "sessions"), "claude-code": filepath.Join(claudeHome, "projects")}
+			root := roots[harness]
+			for _, dir := range roots {
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
 			seedIntentTranscript(t, root, harness, at)
 			db := filepath.Join(t.TempDir(), "events.db")
@@ -104,6 +116,91 @@ func TestIntentOutcomeFromLocalTranscripts(t *testing.T) {
 					t.Errorf("at %v outcome = %q, want %q", check.at, result, check.want)
 				}
 			}
+
+			prompt := func(id, source string, at time.Time, tokens int64) *eventschema.Envelope {
+				return &eventschema.Envelope{
+					ID: id, SchemaVersion: eventschema.SchemaVersion, Timestamp: at,
+					Type: eventschema.EventTypePrompt, Source: source,
+					Payload: &eventschema.PromptEvent{Provider: "openai", RequestModel: "test", SessionID: intentTestSession,
+						InputTokens: tokens, TotalTokens: tokens, TokenSource: eventschema.TokenSourceVendorReported},
+				}
+			}
+			apply := func(id string, at time.Time, legacy bool) *eventschema.Envelope {
+				event := &eventschema.Envelope{
+					ID: id, SchemaVersion: eventschema.SchemaVersion, Timestamp: at,
+					Type: eventschema.EventTypeOptimization, Source: "read-guard",
+					Payload: &eventschema.OptimizationEvent{
+						Kind: eventschema.OptimizationTypeReadDedup, Decision: eventschema.OptimizationDecisionApplied,
+					},
+				}
+				if legacy {
+					event.Attributes = map[string]string{"session_id": intentTestSession}
+				} else {
+					event.Association.Actor = "session:" + intentTestSession
+				}
+				return event
+			}
+			// A later judgment with the correct IDs and a conflicting scope
+			// must not replace the human assessment for the actual window.
+			wrongRef, err := outcomes.SessionWindowReference(exploration.Window(), time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			wrongAssessment := &eventschema.Envelope{
+				ID: "wrong-scope", SchemaVersion: eventschema.SchemaVersion, Timestamp: time.Now().Add(time.Second),
+				Type:        eventschema.EventTypeOutcome,
+				Association: eventschema.Association{Work: coding.WorkID, Execution: coding.ExecutionID},
+				Payload: &eventschema.OutcomeEvent{Result: eventschema.OutcomeAchieved, Assessment: eventschema.OutcomeHuman,
+					Evidence: []eventschema.EvidenceRef{wrongRef}},
+			}
+			if err := store.AppendBatch(ctx, []*eventschema.Envelope{
+				prompt("coding", harness+"-jsonl", coding.Start, 80),
+				prompt("exploration", harness+"-jsonl", exploration.Start, 100),
+				prompt("outside", harness+"-jsonl", exploration.End, 999),
+				prompt("wrong-source", "other", coding.Start, 999),
+				apply("coding-applied", coding.Start, harness == "claude-code"),
+				apply("outside-applied", coding.End, false),
+				wrongAssessment,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			verifyTasks := func() verify.Report {
+				t.Helper()
+				var report verify.Report
+				output := runIntentTestCommand(t, newVerifyCmd(), "--intent", "--days", "1", "--each", "--json", "--db", db)
+				if err := json.Unmarshal(output, &report); err != nil {
+					t.Fatal(err)
+				}
+				for _, secret := range []string{"Repair the checkout", "guest checkout", "Explore billing"} {
+					if bytes.Contains(output, []byte(secret)) {
+						t.Fatalf("transcript text in comparison: %s", secret)
+					}
+				}
+				return report
+			}
+			report := verifyTasks()
+			if !report.Intent || !report.Observational() || report.BaselineCount != 1 || report.InterventionCount != 1 ||
+				report.BaselineOutcomes.Achieved != 1 || report.InterventionOutcomes.Partial != 1 {
+				t.Fatalf("unexpected intent comparison: %+v", report)
+			}
+			wantTokens := map[string]float64{coding.ExecutionID: 80, exploration.ExecutionID: 100}
+			for _, attempt := range report.Attributed {
+				id := string(attempt.Execution.ID)
+				if tokens := attempt.Tokens.AmountOr(-1); tokens != wantTokens[id] || attempt.Intervened != (id == coding.ExecutionID) {
+					t.Errorf("unexpected attributed attempt: %+v", attempt)
+				}
+			}
+			if len(report.Attributed) != len(wantTokens) {
+				t.Fatalf("got %d attempts, want %d", len(report.Attributed), len(wantTokens))
+			}
+
+			resumeIntentTranscript(t, root, harness, at, exploration.End.Add(time.Second))
+			report = verifyTasks()
+			if report.BaselineOutcomes.Unknown != 1 || report.BaselineOutcomes.Achieved != 0 ||
+				report.InterventionOutcomes.Partial != 1 {
+				t.Fatalf("a resumed task retained an old assessment: %+v", report)
+			}
 		})
 	}
 }
@@ -155,6 +252,27 @@ func seedIntentTranscript(t *testing.T, root, harness string, at time.Time) {
 		}
 	}
 	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func resumeIntentTranscript(t *testing.T, root, harness string, at, resume time.Time) {
+	t.Helper()
+	stamp := resume.Format(time.RFC3339)
+	var file, line string
+	if harness == "claude-code" {
+		file = filepath.Join(root, "project", intentTestSession+".jsonl")
+		line = fmt.Sprintf(`{"type":"user","timestamp":%q,"sessionId":%q,"message":{"content":"Go ahead"}}`, stamp, intentTestSession)
+	} else {
+		file = filepath.Join(root, "rollout-"+at.Format("2006-01-02T15-04-05")+"-"+intentTestSession+".jsonl")
+		line = fmt.Sprintf(`{"type":"response_item","timestamp":%q,"payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Go ahead"}]}}`, stamp)
+	}
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := f.WriteString(line + "\n"); err != nil {
 		t.Fatal(err)
 	}
 }

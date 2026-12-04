@@ -263,6 +263,7 @@ func within(e work.Execution, env *eventschema.Envelope) bool {
 // Report is what a comparison over real executions found, and what it is
 // allowed to claim.
 type Report struct {
+	Intent     bool                    `json:"intent,omitempty"`
 	Comparison intervention.Comparison `json:"comparison"`
 	Verdict    intervention.Verdict    `json:"verdict"`
 	// BaselineCount and InterventionCount say how many attempts fell in

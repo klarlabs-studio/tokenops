@@ -32,19 +32,30 @@ func (t IntentTask) Window() outcomes.WorkWindow {
 	return outcomes.WorkWindow{WorkID: t.SessionID, Start: t.Start, End: t.End}
 }
 
+// MatchesAssessment reports whether an explicit judgment applies to this snapshot.
+func (t IntentTask) MatchesAssessment(event *eventschema.Envelope) bool {
+	if event == nil || event.Association.Work != t.WorkID || event.Association.Execution != t.ExecutionID {
+		return false
+	}
+	window := t.Window()
+	refs := outcomes.SessionWindows(event)
+	if len(refs) == 0 || event.Timestamp.Before(window.End) {
+		return false
+	}
+	for _, ref := range refs {
+		if ref.WorkID != window.WorkID || !ref.Start.Equal(window.Start) || !ref.End.Equal(window.End) {
+			return false
+		}
+	}
+	return true
+}
+
 // Assess resolves only judgments linked to this observed transcript window.
 func (t IntentTask) Assess(events []*eventschema.Envelope) eventschema.OutcomeEvent {
-	window := t.Window()
 	var matched []*eventschema.Envelope
 	for _, event := range events {
-		if event == nil || event.Association.Work != t.WorkID || event.Association.Execution != t.ExecutionID {
-			continue
-		}
-		for _, ref := range outcomes.SessionWindows(event) {
-			if ref.WorkID == window.WorkID && ref.Start.Equal(window.Start) && ref.End.Equal(window.End) {
-				matched = append(matched, event)
-				break
-			}
+		if t.MatchesAssessment(event) {
+			matched = append(matched, event)
 		}
 	}
 	return outcomes.Resolve(matched)

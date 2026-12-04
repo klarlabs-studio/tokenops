@@ -22,6 +22,7 @@ type VerifyDeps struct {
 }
 
 type verifyInput struct {
+	Intent       bool   `json:"intent,omitempty" jsonschema:"description=Compare bounded Codex and Claude Code tasks with explicit snapshot assessments."`
 	Days         int    `json:"days,omitempty" jsonschema:"description=Window in days (default 30)."`
 	All          bool   `json:"all,omitempty" jsonschema:"description=Read every transcript and event on disk. Overrides days."`
 	ExperimentID string `json:"experiment_id,omitempty" jsonschema:"description=Optional execution-linked experiment to compare; defaults to the only comparable trial, or the most recent."`
@@ -34,6 +35,7 @@ type verifyInput struct {
 // to take a number at face value and repeat it, so the refusal has to be
 // structured rather than buried in prose it may not read.
 type verifyResult struct {
+	Intent bool `json:"intent,omitempty"`
 	// Reading is the one-line judgement, worded by the capability so
 	// this and `tokenops verify` cannot describe it differently.
 	Reading string `json:"reading"`
@@ -101,6 +103,7 @@ func outcomesPayload(s verify.OutcomeSummary) outcomeSummary {
 // verifyPayload renders a report for an agent.
 func verifyPayload(r verify.Report) verifyResult {
 	out := verifyResult{
+		Intent:                     r.Intent,
 		Reading:                    r.Reading(),
 		Observational:              r.Observational(),
 		Harmful:                    r.Harmful(),
@@ -163,7 +166,7 @@ func RegisterVerifyTool(s *Server, d VerifyDeps) error {
 			// clients yielded is still worth comparing, and failing the
 			// call would hide the comparison entirely.
 			deps := savings.DefaultDeps()
-			report, _, err := verify.Run(ctx, d.Store, verify.Window{Root: d.Root, Days: days, All: in.All, Savings: &deps}, in.ExperimentID, time.Now())
+			report, _, err := verify.Run(ctx, d.Store, verify.Window{Root: d.Root, Days: days, All: in.All, Intent: in.Intent, Savings: &deps}, in.ExperimentID, time.Now())
 			if err != nil {
 				return nil, err
 			}

@@ -3847,6 +3847,7 @@ observational and does not establish causality.
 ```bash
 tokenops verify --days 30 --each          # list every attempt, not only the comparison
 tokenops verify --experiment-id experiment:6f1c… --json
+tokenops verify --intent --days 14 --each --json
 ```
 
 When execution-linked randomized assignments exist, it compares a complete
@@ -3862,6 +3863,14 @@ Explicit human and verifier outcomes count toward each cohort's assessed
 success rate, so a quality drop can flag harm even when the token count
 fell; missing outcomes stay unknown. Randomized results are evidence about
 that experiment, not a guarantee for other work.
+
+Use `--intent` to compare the bounded Codex and Claude Code tasks shown by
+`tokenops story --intent`. A human or verifier assessment counts only for
+the exact task snapshot it judged. If the task continues, assess the new
+snapshot to include its outcome. Native token usage and session-linked
+interventions are attributed within each task's observed window. The same
+mode is available via MCP `tokenops_records` with
+`{"view":"verify","intent":true}`.
 
 It also lists the [coach holdout](#tokenops-coach-holdout-off-on-percent):
 per kind of tip, how many were shown and held back, the expected saving, and
