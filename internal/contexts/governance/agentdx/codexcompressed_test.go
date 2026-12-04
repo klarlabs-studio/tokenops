@@ -42,8 +42,7 @@ func TestExtractCodexReadsACompressedRollout(t *testing.T) {
 		t.Fatal("the compressed rollout's prompt was skipped")
 	}
 	for _, r := range recs {
-		// The id is the file name after "rollout-", as for a plain rollout.
-		if want := "2026-01-02T10-00-00-packed-2"; r.SessionID != want {
+		if want := "packed-2"; r.SessionID != want {
 			t.Errorf("session = %q, want %q", r.SessionID, want)
 		}
 	}

@@ -18,6 +18,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/explain"
 	"go.klarlabs.de/tokenops/internal/capability/learn"
 	"go.klarlabs.de/tokenops/internal/capability/outcomes"
+	"go.klarlabs.de/tokenops/internal/capability/reconstruct"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
@@ -56,6 +57,9 @@ func newOutcomeDetectCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "detect <execution-id>", Short: "Record the final local verifier result after the last edit", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if reconstruct.IsIntentExecution(args[0]) {
+				return fmt.Errorf("use 'tokenops outcome check-json' for an intent execution; detect checks a whole Claude Code session")
+			}
 			env, ok, err := outcomes.DetectSession(args[0], decisionID, sessionID)
 			if err != nil {
 				return err
@@ -91,6 +95,7 @@ func newOutcomeDetectCmd() *cobra.Command {
 func newOutcomeRecordCmd() *cobra.Command {
 	var result, decisionID, caveat, dbPath, mergedPRSHA, prWorkStart, prWorkEnd string
 	var attentionMinutes float64
+	var intentScope intentScopeFlags
 	cmd := &cobra.Command{
 		Use: "record <execution-id>", Short: "Record the operator's assessment", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -105,8 +110,15 @@ func newOutcomeRecordCmd() *cobra.Command {
 				}
 				attention = &attentionMinutes
 			}
-			var evidence []eventschema.EvidenceRef
+			at := time.Now()
 			executionID := args[0]
+			intent, evidence, err := intentScope.reference(cmd, executionID, at)
+			if err != nil {
+				return err
+			}
+			if intent.WorkID != "" && cmd.Flags().Changed("pr-work-start") {
+				return fmt.Errorf("intent executions already specify a work window")
+			}
 			if cmd.Flags().Changed("merged-pr-sha") {
 				now := time.Now()
 				ref, err := outcomes.MergedPRReference(mergedPRSHA, now)
@@ -129,7 +141,18 @@ func newOutcomeRecordCmd() *cobra.Command {
 						return err
 					}
 				}
-				evidence = append(evidence, ref)
+				if intent.WorkID == "" {
+					evidence = append(evidence, ref)
+				} else {
+					// The merge is linked to the session window, since usage
+					// emitted by the harness has no intent execution ID.
+					window := intent.Window()
+					ref, err = outcomes.MergedPRWindowReference(mergedPRSHA, window.WorkID, window.Start, window.End, at)
+					if err != nil {
+						return err
+					}
+					evidence = append(evidence, ref)
+				}
 			} else if cmd.Flags().Changed("pr-work-start") {
 				return fmt.Errorf("--pr-work-start and --pr-work-end require --merged-pr-sha")
 			}
@@ -138,7 +161,8 @@ func newOutcomeRecordCmd() *cobra.Command {
 				return err
 			}
 			defer closeStore()
-			env := outcomes.Event(outcomes.Record{ExecutionID: executionID, DecisionID: decisionID, Result: r, Via: outcomes.ViaCLI, Caveat: caveat, AttentionMinutes: attention, Evidence: evidence})
+			env := outcomes.Event(outcomes.Record{ExecutionID: executionID, DecisionID: decisionID, Result: r, Via: outcomes.ViaCLI, Caveat: caveat, AttentionMinutes: attention, Evidence: evidence, At: at})
+			env.Association.Work = intent.WorkID
 			if env.Correlation.Decision != "" {
 				history, err := store.Query(cmd.Context(), sqlite.Filter{Decision: env.Correlation.Decision, Limit: 10_000})
 				if err != nil {
@@ -161,6 +185,7 @@ func newOutcomeRecordCmd() *cobra.Command {
 	cmd.Flags().StringVar(&prWorkEnd, "pr-work-end", "", "exclusive end of PR work within the supplied work ID (RFC3339)")
 	cmd.MarkFlagsRequiredTogether("pr-work-start", "pr-work-end")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db")
+	intentScope.register(cmd)
 	_ = cmd.MarkFlagRequired("result")
 	return cmd
 }

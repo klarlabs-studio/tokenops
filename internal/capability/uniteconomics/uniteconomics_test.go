@@ -318,3 +318,62 @@ func TestExplicitPRAttributionWindow(t *testing.T) {
 		t.Errorf("window resolved as whole-execution evidence: %v", scopes)
 	}
 }
+
+func TestScopedOutcomeUsage(t *testing.T) {
+	const (
+		merge = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		first = "codex:shared/workflow"
+		other = "claude:separate/workflow"
+	)
+	window := func(id, workID string, start, end time.Duration, result eventschema.OutcomeResult) *eventschema.Envelope {
+		t.Helper()
+		e := outcome(id, day, result)
+		ref, err := outcomes.MergedPRWindowReference(merge, workID, t0.Add(start), t0.Add(end), e.Timestamp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Payload.(*eventschema.OutcomeEvent).Evidence = []eventschema.EvidenceRef{ref}
+		return e
+	}
+	const hour = time.Hour
+	assessed := window("pr/first", first, 0, hour, eventschema.OutcomeAchieved)
+	in := Inputs{Since: t0, Until: t0.Add(2 * day), Outcomes: []*eventschema.Envelope{
+		outcome(first, day, eventschema.OutcomePartial),
+		assessed,
+		assessed, // Retried evidence still assigns one turn to one outcome.
+		window("pr/overlap", first, time.Minute, 2*time.Minute, eventschema.OutcomeAchieved),
+		window("pr/second", first, hour, 2*hour, eventschema.OutcomeNotAchieved),
+		window("pr/from-other-harness", other, 0, hour, eventschema.OutcomeAchieved),
+	}}
+	join := OutcomeJoin(in.Outcomes)
+	for _, tc := range []struct {
+		workID string
+		at     time.Duration
+		value  float64
+		want   eventschema.OutcomeResult
+	}{
+		{first, 0, 1, eventschema.OutcomeAchieved},
+		{first, time.Minute, 2, ""},
+		{first, hour, 4, eventschema.OutcomeNotAchieved},
+		{first, 2 * hour, 8, eventschema.OutcomePartial},
+		{other, 0, 16, eventschema.OutcomeAchieved},
+		{"unrelated", 0, 32, ""},
+	} {
+		tt := turn("session", tc.at, tc.value)
+		tt.WorkflowID = tc.workID
+		if got, ok := join(tt); got != tc.want || ok != (tc.want != "") {
+			t.Errorf("%s at %s: joined (%q, %t), want %q", tc.workID, tc.at, got, ok, tc.want)
+		}
+		in.Turns = append(in.Turns, tt)
+	}
+	r := Build(in)
+	if got := r.Outcomes.Current; got.Turns != 4 || got.APIEquivalentUSD != 29 {
+		t.Errorf("outcomes did not place each assessed turn once: %+v", got)
+	}
+	if got := r.Achieved.Current; got.Turns != 4 || got.APIEquivalentUSD != 29 {
+		t.Errorf("achieved outcomes did not include all assessed work: %+v", got)
+	}
+	if got := r.Failures; got.NotAchievedOutcomes != 1 || got.NotAchieved.APIEquivalentUSD != 4 {
+		t.Errorf("failed outcome did not use the bounded join: %+v", got)
+	}
+}

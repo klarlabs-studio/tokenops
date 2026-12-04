@@ -11,17 +11,27 @@ import (
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
-// judged is one execution an outcome was recorded for.
+// judged is one assessed execution or work window.
 type judged struct {
 	at     time.Time
 	result eventschema.OutcomeResult
 	rate   Rate
+	scoped bool
 }
 
-// judgedExecutions resolves the outcomes recorded for each execution to
-// the strongest assessment, dated by the last one. An execution whose
-// assessments leave it unknown is not a unit.
-func judgedExecutions(envs []*eventschema.Envelope) map[string]*judged {
+type outcomeWindow struct {
+	window   outcomes.WorkWindow
+	judgment *judged
+}
+
+type outcomeIndex struct {
+	byID    map[string]*judged
+	windows map[string][]outcomeWindow
+}
+
+// indexOutcomes resolves each assessment and indexes bounded PR assessments
+// by the original work ID carried in their evidence.
+func indexOutcomes(envs []*eventschema.Envelope) outcomeIndex {
 	byExec := map[string][]*eventschema.Envelope{}
 	for _, e := range envs {
 		if e == nil || e.Association.Execution == "" {
@@ -31,7 +41,7 @@ func judgedExecutions(envs []*eventschema.Envelope) map[string]*judged {
 			byExec[e.Association.Execution] = append(byExec[e.Association.Execution], e)
 		}
 	}
-	out := map[string]*judged{}
+	out := outcomeIndex{byID: map[string]*judged{}, windows: map[string][]outcomeWindow{}}
 	for id, es := range byExec {
 		res := outcomes.Resolve(es)
 		if res.Result == eventschema.OutcomeUnknown || res.Result == "" {
@@ -42,17 +52,45 @@ func judgedExecutions(envs []*eventschema.Envelope) map[string]*judged {
 			if e.Timestamp.After(j.at) {
 				j.at = e.Timestamp
 			}
+			for _, link := range outcomes.MergedPRAttributions(e) {
+				if link.Start.IsZero() {
+					continue
+				}
+				out.addWindow(outcomes.WorkWindow{WorkID: link.WorkID, Start: link.Start, End: link.End}, j)
+			}
+			for _, window := range outcomes.SessionWindows(e) {
+				out.addWindow(window, j)
+			}
 		}
-		out[id] = j
+		out.byID[id] = j
 	}
 	return out
 }
 
-// judgedFor is the judged execution a turn ran under: its execution's,
-// else its workflow's, else its session's; nil when none was judged.
-func judgedFor(execs map[string]*judged, t analytics.SessionTurn) *judged {
+func (o outcomeIndex) addWindow(w outcomes.WorkWindow, j *judged) {
+	j.scoped = true
+	o.windows[w.WorkID] = append(o.windows[w.WorkID], outcomeWindow{w, j})
+}
+
+// forTurn uses the execution, workflow, then session ID. At each ID, a
+// bounded assessment takes precedence over an assessment of the whole ID.
+func (o outcomeIndex) forTurn(t analytics.SessionTurn) *judged {
 	for _, id := range []string{t.ExecutionID, t.WorkflowID, t.SessionID} {
-		if j := execs[id]; id != "" && j != nil {
+		var match *judged
+		for _, window := range o.windows[id] {
+			if !window.window.Includes(t.At) {
+				continue
+			}
+			if match != nil && match != window.judgment {
+				// Overlapping assessments cannot both claim this turn.
+				return nil
+			}
+			match = window.judgment
+		}
+		if match != nil {
+			return match
+		}
+		if j := o.byID[id]; j != nil && !j.scoped {
 			return j
 		}
 	}
@@ -61,11 +99,11 @@ func judgedFor(execs map[string]*judged, t analytics.SessionTurn) *judged {
 
 // OutcomeJoin is the join the outcome units use, for another report to
 // read the same way: for a turn, the result recorded for the execution,
-// workflow or session it ran under, and false when none was.
+// workflow or session it ran under, including assessed work windows.
 func OutcomeJoin(outcomes []*eventschema.Envelope) func(analytics.SessionTurn) (eventschema.OutcomeResult, bool) {
-	execs := judgedExecutions(outcomes)
+	index := indexOutcomes(outcomes)
 	return func(t analytics.SessionTurn) (eventschema.OutcomeResult, bool) {
-		if j := judgedFor(execs, t); j != nil {
+		if j := index.forTurn(t); j != nil {
 			return j.result, true
 		}
 		return "", false
@@ -73,15 +111,13 @@ func OutcomeJoin(outcomes []*eventschema.Envelope) func(analytics.SessionTurn) (
 }
 
 // outcomeUnits are the cost per recorded outcome and per achieved
-// outcome. A turn goes to the outcome recorded for the execution it ran
-// under, else its workflow's, else its session's.
-func (in Inputs) outcomeUnits(total float64) (Unit, Unit) {
+// outcome using the same join as OutcomeJoin.
+func (in Inputs) outcomeUnits(index outcomeIndex, total float64) (Unit, Unit) {
 	all := Unit{Name: "outcome", Method: OutcomeMethod}
 	achieved := Unit{Name: "achieved_outcome", Method: OutcomeMethod}
-	execs := judgedExecutions(in.Outcomes)
 	var none commits.Cost
 	for _, t := range in.Turns {
-		j := judgedFor(execs, t)
+		j := index.forTurn(t)
 		if j == nil {
 			if in.period(t.At) == 1 {
 				none.Add(t)
@@ -91,7 +127,7 @@ func (in Inputs) outcomeUnits(total float64) (Unit, Unit) {
 		j.rate.add(t)
 	}
 	withoutWork := 0
-	for _, j := range execs {
+	for _, j := range index.byID {
 		p := in.period(j.at)
 		if p < 0 {
 			continue

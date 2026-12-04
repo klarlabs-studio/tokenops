@@ -29,6 +29,8 @@ func newStoryCmd(rf *rootFlags) *cobra.Command {
 		jsonOut  bool
 		audience string
 		runtime  bool
+		intent   bool
+		dbPath   string
 		cohort   cohortFlags
 
 		includeScratch bool
@@ -73,7 +75,11 @@ status per task (completed, last_observed, or open while it may still be
 running). A category a client does not record is unknown, not zero.
 --runtime --json is the derived-only export: no instruction text, file
 paths or session ids. --model and --role choose the instructions, the
-same filters tokenops_sessions takes.`,
+same filters tokenops_sessions takes.
+
+--intent shows the inferred or stated task, subsequent corrections and
+the separately assessed outcome for Claude Code and Codex. Use the
+execution ID with 'tokenops outcome record' to assess the observed window.`,
 		Args: cobra.NoArgs,
 		PreRunE: func(_ *cobra.Command, _ []string) error {
 			if err := cohort.validate(); err != nil {
@@ -83,6 +89,12 @@ same filters tokenops_sessions takes.`,
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			win := cohort.apply(transcriptWindow(root, source, days, includeScratch))
+			if intent {
+				if cmd.Flags().Changed("idle-gap") || cmd.Flags().Changed("model") || cmd.Flags().Changed("role") || includeScratch {
+					return fmt.Errorf("--intent uses the default task boundaries and primary instructions from regular sessions")
+				}
+				return writeIntents(cmd, win, dbPath, limit, jsonOut)
+			}
 			if runtime {
 				return writeRuntime(cmd, rf, win, limit, idleGap, jsonOut)
 			}
@@ -117,6 +129,9 @@ same filters tokenops_sessions takes.`,
 	cmd.Flags().StringVar(&audience, "for", audienceMe, "who the account is written for: me | agent | report | handoff")
 	cmd.Flags().BoolVar(&includeScratch, "include-scratch", false, scratchFlagHelp)
 	cmd.Flags().BoolVar(&runtime, "runtime", false, "where each task's time went, with coverage; with --json, the derived-only export")
+	cmd.Flags().BoolVar(&intent, "intent", false, "show task intent, revisions and assessed outcome for Claude Code and Codex")
+	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db for --intent")
+	cmd.MarkFlagsMutuallyExclusive("intent", "runtime")
 	cohort.register(cmd)
 	return cmd
 }

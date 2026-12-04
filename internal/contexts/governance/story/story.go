@@ -42,6 +42,8 @@ const (
 	BoundarySessionStart Boundary = "session start"
 	// BoundaryIdle is a pause longer than the idle gap.
 	BoundaryIdle Boundary = "idle gap"
+	// BoundaryNewIntent marks an operator's explicit switch to a different task.
+	BoundaryNewIntent Boundary = "new intent"
 )
 
 // Task is one piece of work: consecutive instructions and everything the
@@ -61,6 +63,8 @@ type Options struct {
 	// IdleGap overrides DefaultIdleGap. Zero uses the default; negative
 	// disables idle splitting, so a task is exactly a session.
 	IdleGap time.Duration
+	// IntentBoundaries recognizes instructions that explicitly start or revise work.
+	IntentBoundaries bool
 }
 
 func (o Options) idleGap() time.Duration {
@@ -89,7 +93,7 @@ func Group(units []agentdx.Unit, opts Options) []Task {
 	sessions := partitionBySession(units)
 	out := make([]Task, 0, len(sessions))
 	for _, bySession := range sessions {
-		out = append(out, groupOne(bySession, gap)...)
+		out = append(out, groupOne(bySession, gap, opts.IntentBoundaries)...)
 	}
 	sortByStart(out)
 	for i := range out {
@@ -107,16 +111,18 @@ func Group(units []agentdx.Unit, opts Options) []Task {
 // partitionBySession splits units per session, preserving each session's
 // own chronological order and the order in which sessions first appear.
 func partitionBySession(units []agentdx.Unit) [][]agentdx.Unit {
-	var order []string
-	byID := map[string][]agentdx.Unit{}
+	type session struct{ harness, id string }
+	var keys []session
+	byID := map[session][]agentdx.Unit{}
 	for _, u := range units {
-		if _, seen := byID[u.SessionID]; !seen {
-			order = append(order, u.SessionID)
+		key := session{u.Harness, u.SessionID}
+		if _, seen := byID[key]; !seen {
+			keys = append(keys, key)
 		}
-		byID[u.SessionID] = append(byID[u.SessionID], u)
+		byID[key] = append(byID[key], u)
 	}
-	out := make([][]agentdx.Unit, 0, len(order))
-	for _, id := range order {
+	out := make([][]agentdx.Unit, 0, len(keys))
+	for _, id := range keys {
 		out = append(out, byID[id])
 	}
 	return out
@@ -127,10 +133,10 @@ func sortByStart(ts []Task) {
 }
 
 // groupOne walks a single session's units, splitting on idle gaps.
-func groupOne(units []agentdx.Unit, gap time.Duration) []Task {
+func groupOne(units []agentdx.Unit, gap time.Duration, intent bool) []Task {
 	var out []Task
 	for i, u := range units {
-		boundary, isNew := boundaryFor(i, u, units, gap)
+		boundary, isNew := boundaryFor(i, u, units, gap, intent)
 		if isNew {
 			out = append(out, Task{
 				SessionID: u.SessionID,
@@ -151,9 +157,17 @@ func groupOne(units []agentdx.Unit, gap time.Duration) []Task {
 	return out
 }
 
-func boundaryFor(i int, u agentdx.Unit, units []agentdx.Unit, gap time.Duration) (Boundary, bool) {
+func boundaryFor(i int, u agentdx.Unit, units []agentdx.Unit, gap time.Duration, intent bool) (Boundary, bool) {
 	if i == 0 {
 		return BoundarySessionStart, true
+	}
+	if intent {
+		switch readIntent(u).kind {
+		case intentSwitch:
+			return BoundaryNewIntent, true
+		case intentNone, intentRevision, intentStated:
+			return "", false
+		}
 	}
 	// An instruction that only means something in reference to the work in
 	// flight continues it, however long the pause was. This is what keeps

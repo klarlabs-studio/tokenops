@@ -961,8 +961,13 @@ Unit costs since 8 Oct 00:05, against the 4 weeks before
 - **Outcome**: an outcome recorded with `tokenops outcome record` or the
   `tokenops_outcome` tool, an agent's own report included. A turn goes to it when it ran under the
   execution, the workflow (`tokenops_prepare_work`'s `workflow_id`) or the
-  session the outcome names. The cost per achieved outcome carries the
-  work on every judged execution, including the ones that failed.
+  session the outcome names. A bounded PR assessment joins only turns in
+  its work window. A matching window takes precedence over an assessment
+  of the whole work ID. When distinct assessments claim the same turn
+  at that ID, the outcome report leaves the turn unplaced. Each assessment
+  counts as a separate outcome, even when multiple assessments link to
+  the same PR. The cost per achieved outcome carries the work on every
+  judged execution or window, including the ones that failed.
 - **Change class**: from the Conventional Commits type of each commit's
   subject: `feat` is feature, `fix` bugfix, `refactor` and `perf`
   refactor, `test`, `docs`, and `chore`, `ci`, `build`, `style`, `revert`
@@ -2830,7 +2835,35 @@ tokenops story --for handoff        # for a teammate picking the work up
 tokenops story --runtime            # where each task's time went, with coverage
 tokenops story --runtime --json     # the same, as a derived-only export
 tokenops story --runtime --role primary --source codex
+tokenops story --intent            # task, revisions, and assessed outcome
 ```
+
+With `--intent`, TokenOps reads primary instructions from Claude Code and
+Codex. It proposes an intent from the first substantive instruction and
+keeps it when a resumed session starts with an acknowledgment such as
+“Go ahead.” Clear corrections such as “Actually, use the test database”
+revise it. You can state intent in ordinary language, use `Intent: …` to
+label it explicitly, or use `New task: …` to mark a change of work. Idle
+boundaries and language cues are heuristic, so review the intent and work
+window before assessing it.
+
+Use the execution ID shown by `story --intent` to assess the observed
+window. For example, an exploratory task can be achieved once it answers
+the question you set out to investigate.
+
+```bash
+tokenops outcome record <execution-id> --result achieved
+tokenops outcome check-json <execution-id> --file result.json --pointer /ready --equals true
+tokenops spend units --since 7d
+```
+
+Use `--story-source`, `--story-root` and `--story-days` on the outcome
+command if you used the corresponding options on the story command. The
+execution ID names the observed window, so refresh the report after more
+activity in that task. Usage joins by session and that window. A verifier
+judges the check you specified. A finished turn or merged PR on its own
+leaves the outcome unknown. Intent excerpts are displayed locally, and
+outcome events contain IDs, time bounds and assessment evidence.
 
 ```
 Your work — last 2d

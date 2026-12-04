@@ -27,10 +27,9 @@ type Failures struct {
 }
 
 // failures finds the period's work that did not stand.
-func (in Inputs) failures(current []analytics.SessionTurn, total float64) Failures {
+func (in Inputs) failures(current []analytics.SessionTurn, index outcomeIndex, total float64) Failures {
 	f := Failures{Method: FailuresMethod}
 	undone := commits.Reverted(in.CommitsOf)
-	execs := judgedExecutions(in.Outcomes)
 	revertedCommits := map[[2]string]bool{}
 	notAchieved := map[*judged]bool{}
 	var failed float64
@@ -44,7 +43,7 @@ func (in Inputs) failures(current []analytics.SessionTurn, total float64) Failur
 				bad = true
 			}
 		}
-		if j := judgedFor(execs, t); j != nil && j.result == eventschema.OutcomeNotAchieved {
+		if j := index.forTurn(t); j != nil && j.result == eventschema.OutcomeNotAchieved {
 			f.NotAchieved.Add(t)
 			notAchieved[j] = true
 			bad = true
