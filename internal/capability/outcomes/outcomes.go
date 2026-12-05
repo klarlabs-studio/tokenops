@@ -219,12 +219,12 @@ func DetectSession(executionID, decisionID, sessionID string) (*eventschema.Enve
 
 // DetectWindow uses only verifier calls and results from one bounded Claude
 // Code task. Association with a task snapshot is set by the caller.
-func DetectWindow(executionID, decisionID, root string, w WorkWindow) (*eventschema.Envelope, bool, error) {
+func DetectWindow(executionID, decisionID, root string, w WorkWindow) (*eventschema.Envelope, VerificationGap, error) {
 	events, err := toolcoach.Extract(toolcoach.ExtractOptions{
 		Root: root, SessionID: w.WorkID, Since: w.Start, Until: w.End, RequireComplete: true,
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	inWindow := events[:0]
 	for _, event := range events {
@@ -232,8 +232,8 @@ func DetectWindow(executionID, decisionID, root string, w WorkWindow) (*eventsch
 			inWindow = append(inWindow, event)
 		}
 	}
-	env, ok := FromToolEvents(executionID, decisionID, inWindow)
-	return env, ok, nil
+	env, gap := fromToolEvents(executionID, decisionID, "local_transcript", inWindow)
+	return env, gap, nil
 }
 
 // Resolve selects the strongest assessment. Conflicting assessments at the
