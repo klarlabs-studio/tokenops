@@ -77,6 +77,8 @@ var intentSources = []agentdx.Source{
 	agentdx.SourceCursor,
 	agentdx.SourceOpencode,
 	agentdx.SourceCopilot,
+	agentdx.SourceGeminiCLI,
+	agentdx.SourcePi,
 }
 
 // IntentSource reports whether the source has a reader for local task intent.

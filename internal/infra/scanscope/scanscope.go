@@ -71,6 +71,11 @@ func Ephemeral(projectDir string) bool {
 	return false
 }
 
+// EphemeralWorkingDir reports whether a recorded working directory is temporary.
+func EphemeralWorkingDir(cwd string) bool {
+	return cwd != "" && Ephemeral(encode(cwd))
+}
+
 // EphemeralPath is Ephemeral for a transcript file, whose parent
 // directory carries the project name.
 func EphemeralPath(transcriptPath string) bool {

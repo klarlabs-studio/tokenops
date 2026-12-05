@@ -36,7 +36,7 @@ func (f intentScopeFlags) reference(cmd *cobra.Command, id string, at time.Time)
 		return reconstruct.IntentTask{}, nil, nil
 	}
 	if !reconstruct.IntentSource(f.source) {
-		return reconstruct.IntentTask{}, nil, fmt.Errorf("--story-source must be auto, claude-code, codex, cursor, opencode, or copilot")
+		return reconstruct.IntentTask{}, nil, fmt.Errorf("--story-source must be auto, claude-code, codex, cursor, opencode, copilot, gemini-cli, or pi")
 	}
 	win := transcriptWindow(f.root, f.source, f.days, false)
 	tasks, readErr := reconstruct.ReadIntent(win, at, 0)
@@ -58,7 +58,7 @@ func (f intentScopeFlags) reference(cmd *cobra.Command, id string, at time.Time)
 
 func writeIntents(cmd *cobra.Command, win sessions.Window, dbPath string, limit int, jsonOut bool) error {
 	if !reconstruct.IntentSource(win.Source) {
-		return fmt.Errorf("--intent supports --source auto, claude-code, codex, cursor, opencode, and copilot")
+		return fmt.Errorf("--intent supports --source auto, claude-code, codex, cursor, opencode, copilot, gemini-cli, and pi")
 	}
 	tasks, readErr := reconstruct.ReadIntent(win, time.Now(), limit)
 	if readErr != nil {
@@ -134,6 +134,10 @@ func intentHarnessName(source string) string {
 		return "OpenCode"
 	case "copilot":
 		return "GitHub Copilot CLI"
+	case "gemini-cli":
+		return "Gemini CLI"
+	case "pi":
+		return "Pi"
 	default:
 		return source
 	}

@@ -429,6 +429,7 @@ func TestIntentReportsRateLimitsAcrossClients(t *testing.T) {
 		{source: "codex", label: "Codex"},
 		{source: "copilot", label: "GitHub Copilot CLI"},
 		{source: "opencode", label: "OpenCode via openrouter", provider: "openrouter"},
+		{source: "pi", label: "Pi via openrouter", provider: "openrouter"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			root := t.TempDir()
@@ -522,6 +523,32 @@ func seedProviderBlockerTranscript(t *testing.T, root, source string, at time.Ti
 		}
 	}
 
+	if source == "pi" {
+		return func(recovered bool) {
+			t.Helper()
+			stamp := func(delta time.Duration) string { return at.Add(delta).Format(time.RFC3339) }
+			header := fmt.Sprintf(`{"type":"session","version":3,"id":%q,"cwd":"/projects/billing"}`, intentTestSession)
+			message := func(id, parent string, delta time.Duration, data string) string {
+				return fmt.Sprintf(`{"type":"message","id":%q,"parentId":%q,"timestamp":%q,"message":{%s}}`, id, parent, stamp(delta), data)
+			}
+			lines := []string{
+				header,
+				message("start", "", 0, fmt.Sprintf(`"role":"user","content":[{"type":"text","text":%q}]`, first)),
+				message("error", "start", time.Second, `"role":"assistant","api":"openai-completions","provider":"openrouter","stopReason":"error","errorMessage":"429: private error details"`),
+				message("abandoned", "error", 2*time.Second, `"role":"assistant","stopReason":"stop"`),
+			}
+			leaf := "error"
+			if recovered {
+				lines = append(lines, message("recovery", leaf, 3*time.Second, `"role":"assistant","stopReason":"toolUse"`))
+				leaf = "recovery"
+			}
+			lines = append(lines, message("next", leaf, 2*time.Minute, fmt.Sprintf(`"role":"user","content":%q`, next)))
+			if err := os.WriteFile(filepath.Join(root, "session.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
 	var path string
 	var wrap func(time.Time, string, string) string
 	var promptKind, errorKind, replyKind string
@@ -596,5 +623,55 @@ func TestIntentAutoKeepsClientSessionIDsSeparate(t *testing.T) {
 	}
 	if blocked != 1 {
 		t.Fatalf("got %d blocked tasks, want 1", blocked)
+	}
+}
+
+func TestGeminiIntentReplaysSavedConversation(t *testing.T) {
+	root := t.TempDir()
+	chats := filepath.Join(root, "checkout", "chats")
+	t.Setenv("GEMINI_CLI_HOME", filepath.Join(root, "unrelated"))
+	if err := os.MkdirAll(chats, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	message := func(id, kind string, at time.Time, content string) string {
+		return fmt.Sprintf(`{"id":%q,"type":%q,"timestamp":%q,"content":%s}`, id, kind, at.Format(time.RFC3339), content)
+	}
+	legacy := message("legacy", "user", stamp, `"Inspect the legacy billing export"`)
+	stream := []string{
+		`{"sessionId":"gemini-replay","kind":"main"}`,
+		message("intent", "user", stamp, `[{"text":"Inspect the checkout receipts"}]`),
+		message("answer", "gemini", stamp.Add(time.Second), `[{"text":"a response"}]`),
+		message("removed", "user", stamp.Add(2*time.Second), `"New task: discard the old direction"`),
+		`{"$rewindTo":"removed"}`,
+		message("notice", "error", stamp.Add(3*time.Second), `[{"text":"429: private error details"}]`),
+		`{"$patch":{"updates":[{"id":"intent","content":[{"text":"Inspect the receipts for renewal discrepancies"}]}]}}`,
+	}
+	for name, contents := range map[string]string{
+		"session-legacy.json":    `{"sessionId":"gemini-legacy","messages":[` + legacy + `]}`,
+		"session-current.jsonl":  strings.Join(stream, "\n") + "\n",
+		"session-subagent.jsonl": `{"sessionId":"gemini-subagent","kind":"subagent"}` + "\n" + legacy,
+	} {
+		if err := os.WriteFile(filepath.Join(chats, name), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	output := runIntentTestCommand(t, newStoryCmd(&rootFlags{}), "--intent", "--json", "--root", root, "--source", "gemini-cli")
+	var rows []reconstruct.IntentTask
+	if err := json.Unmarshal(output, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || !bytes.Contains(output, []byte("Inspect the receipts for renewal discrepancies")) ||
+		!bytes.Contains(output, []byte("Inspect the legacy billing export")) {
+		t.Fatalf("expected one legacy task and one patched task, got %s", output)
+	}
+	for _, row := range rows {
+		if row.Harness != "gemini-cli" || row.Blocker != nil {
+			t.Fatalf("unexpected task or blocker: %+v", row)
+		}
+	}
+	if bytes.Contains(output, []byte("private error details")) || bytes.Contains(output, []byte("discard the old direction")) {
+		t.Fatal("notification text or discarded message escaped the transcript reader")
 	}
 }
