@@ -19,6 +19,7 @@ type recordingBus struct {
 	mu       sync.Mutex
 	dropping int // Publish: silently discards on a full queue
 	waiting  int // PublishWait: blocks for room
+	events   []*eventschema.Envelope
 }
 
 func (b *recordingBus) Publish(*eventschema.Envelope) {
@@ -27,10 +28,11 @@ func (b *recordingBus) Publish(*eventschema.Envelope) {
 	b.dropping++
 }
 
-func (b *recordingBus) PublishWait(_ context.Context, _ *eventschema.Envelope) error {
+func (b *recordingBus) PublishWait(_ context.Context, env *eventschema.Envelope) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.waiting++
+	b.events = append(b.events, env)
 	return nil
 }
 func (b *recordingBus) PublishedCount() int64 { return 0 }
@@ -132,5 +134,40 @@ func TestReclamationEnvelopeAssociatesSessionActor(t *testing.T) {
 	reclamation.SessionID = ""
 	if actor := reclamationEnvelope(reclamation).Association.Actor; actor != "" {
 		t.Errorf("reclamation without a session has actor %q", actor)
+	}
+}
+
+func TestReadGuardIngestRecordsUnestimatedBlockAsAppliedDecision(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "events.jsonl")
+	ledger := `{"ts":"2026-11-17T17:56:00Z","mode":"active","session":"s","agent":"a","path":"/private/example.go","action":"blocked"}
+{"ts":"2026-11-17T17:56:01Z","mode":"observe","session":"s","path":"/private/other.go","action":"would_block","est_tokens":42}
+`
+	if err := os.WriteFile(path, []byte(ledger), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bus := &recordingBus{}
+	ing := &readGuardIngester{bus: bus, dir: dir}
+	ing.scan(context.Background())
+	ing.scan(context.Background())
+	if len(bus.events) != 1 {
+		t.Fatalf("published %d events, want one applied block", len(bus.events))
+	}
+	env := bus.events[0]
+	decision, ok := env.Payload.(*eventschema.DecisionEvent)
+	if !ok || env.Type != eventschema.EventTypeDecision || decision.Stage != eventschema.DecisionStageApplied ||
+		decision.Kind != string(eventschema.OptimizationTypeReadDedup) {
+		t.Fatalf("block was not recorded as applied decision evidence: %+v", env)
+	}
+	if env.Association.Actor != "session:s" || decision.Actor.AgentID != "a" ||
+		env.Correlation.Decision == "" || env.Correlation.Intervention == "" {
+		t.Fatalf("block is missing session or decision attribution: %+v", env)
+	}
+	if len(env.Attributes) != 0 || len(decision.Evidence) != 1 || decision.Evidence[0].Caveat == "" {
+		t.Fatalf("block leaked attributes or is missing an estimate caveat: %+v", env)
+	}
+	reclamations, err := readguard.Reclamations(dir)
+	if err != nil || len(reclamations) != 0 {
+		t.Fatalf("unestimated block entered the savings report: %v, %v", reclamations, err)
 	}
 }
