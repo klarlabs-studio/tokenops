@@ -133,6 +133,10 @@ func CorrelateDecisionLifecycle(env *eventschema.Envelope, history []*eventschem
 // FromToolEvents uses the last completed verifier after the final edit. Tool
 // output and command bodies are deliberately not copied into the event.
 func FromToolEvents(executionID, decisionID string, events []toolcoach.ToolEvent) (*eventschema.Envelope, bool) {
+	return fromToolEvents(executionID, decisionID, "local_transcript", events)
+}
+
+func fromToolEvents(executionID, decisionID, source string, events []toolcoach.ToolEvent) (*eventschema.Envelope, bool) {
 	uses := map[string]toolcoach.ToolEvent{}
 	results := map[string]toolcoach.ToolEvent{}
 	var lastEdit time.Time
@@ -172,7 +176,7 @@ func FromToolEvents(executionID, decisionID string, events []toolcoach.ToolEvent
 		ExecutionID: executionID, DecisionID: decisionID, Result: result,
 		Assessment: eventschema.OutcomeVerification, Caveat: caveat, At: last.result.Timestamp,
 		Evidence: []eventschema.EvidenceRef{{
-			Kind: "command_verification", Source: "local_transcript", ObservedAt: last.result.Timestamp,
+			Kind: "command_verification", Source: source, ObservedAt: last.result.Timestamp,
 			Confidence: 1, Scope: verifierKind(last.use.RawCommand),
 		}},
 	}), true

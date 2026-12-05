@@ -3843,19 +3843,20 @@ tokenops outcome check-json exec-42 --file response.json --pointer /status --equ
   `mcp_agent`) as a `reported_outcome` evidence ref. Outcomes recorded over
   MCP before this distinction carry no channel and cannot be told apart from
   the operator's own.
-- `detect` reads a Claude Code session and records the result of the last
-  recognised verifier (a test run, say) started after the final edit. Run
-  the verifier as a standalone command so its tool result identifies its
-  exit status. Pipelines and command lists do not qualify. With no
-  verifier after the last edit it fails and asks you to run tests or
-  record a human outcome. To assess one Claude Code task, pass the
-  execution ID from `tokenops story --intent` to `detect` and use the same
-  transcript root, source, and day range. Both the verifier command and
-  its result must occur inside the task. This checks the selected
-  command's scope and records neither the command line nor its output.
-  Go commands that only compile or list tests, print help, or dry-run do
-  not count as verifiers.
-  Use `check-json` or `record` for Codex tasks.
+- `detect` records the last recognized verifier started after the final
+  observed edit. Pass an execution ID from `tokenops story --intent`
+  for a Claude Code or Codex task and use the same transcript root,
+  source, and day range. Both the verifier and its result must occur
+  inside that task. For whole-session detection, use `--session-id`
+  with a Claude Code session.
+  Run the verifier as a standalone command. Pipelines, command lists,
+  and Go commands that only compile, list tests, print help, or dry-run
+  do not qualify. Codex requires a direct shell call with a completed
+  exit status. Batched tool calls and asynchronous shell results lack
+  the required evidence. An overlapping patch or possible shell edit
+  leaves the outcome unknown. Detection records the verifier's scope
+  and result. Command lines and output stay in the local transcript.
+  Use `check-json` or `record` when the transcript lacks a usable result.
 - `check-json` verifies one scalar in a local JSON response, selected by
   an RFC 6901 JSON Pointer.
 

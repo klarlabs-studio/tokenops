@@ -66,13 +66,17 @@ func newOutcomeDetectCmd() *cobra.Command {
 			var env *eventschema.Envelope
 			var ok bool
 			if intent.WorkID != "" {
-				if intent.Harness != "claude-code" {
-					return fmt.Errorf("transcript verification currently supports Claude Code intent executions; use 'tokenops outcome check-json' for %s", intent.Harness)
-				}
 				if cmd.Flags().Changed("session-id") && sessionID != intent.SessionID {
 					return fmt.Errorf("--session-id does not match the intent execution")
 				}
-				env, ok, err = outcomes.DetectWindow(executionID, decisionID, intentScope.root, intent.Window())
+				switch intent.Harness {
+				case "claude-code":
+					env, ok, err = outcomes.DetectWindow(executionID, decisionID, intentScope.root, intent.Window())
+				case "codex":
+					env, ok, err = outcomes.DetectCodexWindow(executionID, decisionID, intentScope.root, intent.Window())
+				default:
+					return fmt.Errorf("transcript verification supports Claude Code and Codex intent executions; use 'tokenops outcome check-json' for %s", intent.Harness)
+				}
 				if ok {
 					env.Timestamp = at
 					env.Association.Work = intent.WorkID
