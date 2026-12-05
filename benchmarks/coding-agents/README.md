@@ -30,7 +30,7 @@ The pilot used TokenOps `dc4ad61d`, Claude Code 2.1.337 with `claude-opus-5-5`, 
 | Claude Code, guarded | 2 | 2/2 | 29,359 / 29,577 | 14.00 / 14.26 s | 1 each |
 | Codex, stock | 2 | 2/2 | 94,620 / 94,697 | 15.83 / 13.98 s | Guard off |
 
-Totals include cache usage. The guarded runs used 31 and 273 more reported tokens and took 1.60 and 1.55 seconds longer than their paired stock runs. The guard estimated each blocked result at 26 tokens. The pilot establishes that an applied refusal preserved the fixture outcome. Cost, quota change, and impact on repository work are still unmeasured.
+For Claude Code, the total adds uncached input, cache creation, cache reads, and output. For Codex, it adds input and output because the input total already includes cache reads. The guarded runs used 31 and 273 more reported tokens and took 1.60 and 1.55 seconds longer than their paired stock runs. The guard estimated each blocked result at 26 tokens. The pilot establishes that an applied refusal preserved the fixture outcome. Cost, quota change, and impact on repository work are still unmeasured.
 
 ## Comparison protocol
 

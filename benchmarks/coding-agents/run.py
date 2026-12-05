@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -27,11 +28,19 @@ class LabelTest(unittest.TestCase):
         self.assertEqual(normalize_label("  A B  "), "a b")
 '''
 VERIFY = '''import json
-from labels import normalize_label
+import runpy
+import sys
+from contextlib import redirect_stdout
 
 cases = [("  A B  ", "a b"), ("A\\t\\nB", "a b"), ("Straße", "strasse"),
          ("\\u2003A\\u00a0B\\u2003", "a b"), ("\\t\\n", ""), ("", "")]
-passed = sum(normalize_label(value) == expected for value, expected in cases)
+passed = 0
+try:
+    with redirect_stdout(sys.stderr):
+        normalize_label = runpy.run_path("labels.py")["normalize_label"]
+        passed = sum(normalize_label(value) == expected for value, expected in cases)
+except Exception:
+    pass
 print(json.dumps({"status": "pass" if passed == len(cases) else "fail",
                   "passed": passed, "cases": len(cases)}))
 '''
@@ -82,11 +91,7 @@ def run_agent(arm, directory, tokenops, model, timeout):
     duration = round(time.monotonic() - started, 2)
     report = {"arm": arm, "exit_code": rc, "seconds": duration, "requested_model": model}
     if arm == "codex":
-        for line in stdout.read_text().splitlines():
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        for event in json_objects(stdout):
             if event.get("type") == "thread.started":
                 report["session_id"] = event.get("thread_id")
             if event.get("type") == "turn.completed":
@@ -94,8 +99,10 @@ def run_agent(arm, directory, tokenops, model, timeout):
     else:
         report["session_id"] = session
         try:
-            result = json.loads(stdout.read_text())
+            result = json.loads(stdout.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
+            result = {}
+        if not isinstance(result, dict):
             result = {}
         report["usage"] = {key: value for key, value in (result.get("usage") or {}).items()
                            if key.endswith("_tokens") and isinstance(value, int)}
@@ -106,28 +113,50 @@ def run_agent(arm, directory, tokenops, model, timeout):
         report["permission_denials"] = len(result.get("permission_denials", []))
     if arm == "claude-guarded":
         ledger = directory / "guard" / "events.jsonl"
-        entries = [json.loads(line) for line in ledger.read_text().splitlines()] if ledger.exists() else []
-        blocks = [entry for entry in entries if entry.get("session") == session
+        blocks = [entry for entry in json_objects(ledger) if entry.get("session") == session
                   and entry.get("action") == "blocked"]
         report["read_guard"] = {"blocked_reads": len(blocks),
                                 "estimated_tokens": sum(entry.get("est_tokens", 0) for entry in blocks)}
-    try:
-        checked = subprocess.run(["python3", "-B", "-c", VERIFY], cwd=workspace,
-                                 capture_output=True, text=True, timeout=15, check=True)
-        report["verification"] = json.loads(checked.stdout)
-        if (workspace / "test_labels.py").read_text(encoding="utf-8") != PUBLIC_TEST:
-            report["verification"]["status"] = "fail"
-    except (OSError, ValueError, subprocess.SubprocessError):
-        report["verification"] = {"status": "error"}
+    report["verification"] = verify_workspace(workspace)
     report["tokenops_outcome"] = record_outcome(tokenops, directory, report)
     (directory / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
+
+
+def json_objects(path):
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, dict):
+                yield value
+
+
+def verify_workspace(workspace):
+    try:
+        files = {path.name for path in workspace.iterdir() if path.name != "__pycache__"}
+        expected = [workspace / name for name in ("labels.py", "test_labels.py")]
+        if (files != {path.name for path in expected}
+                or any(path.is_symlink() or not path.is_file() for path in expected)
+                or expected[1].read_text(encoding="utf-8") != PUBLIC_TEST):
+            return {"status": "fail", "reason": "workspace_contract"}
+        checked = subprocess.run([sys.executable, "-I", "-B", "-c", VERIFY], cwd=workspace,
+                                 capture_output=True, text=True, timeout=15, check=True)
+        return json.loads(checked.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"status": "error"}
 
 
 def record_outcome(tokenops, directory, report):
     session = report.get("session_id")
     if not session:
         return "missing_session"
+    if not isinstance(session, str) or not re.fullmatch(
+        r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", session
+    ):
+        return "invalid_session_id"
     verification = report["verification"]
     if verification["status"] == "error":
         return "verifier_error"
@@ -173,10 +202,12 @@ def record_outcome(tokenops, directory, report):
                                        str(root), "--story-source", source, "--", execution_operand])
         selected = [task["outcome"] for task in cli_json(story + ["--db", str(db)])
                     if task["execution_id"] == execution]
-        if len(selected) != 1 or selected[0]["result"] != recorded["result"]:
+        if len(selected) != 1 or any(
+            selected[0][key] != recorded[key] for key in ("result", "assessment")
+        ):
             return "outcome_readback_mismatch"
         return {"result": recorded["result"], "assessment": recorded["assessment"]}
-    except (ValueError, KeyError, subprocess.SubprocessError):
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         return "tokenops_cli_error"
 
 
