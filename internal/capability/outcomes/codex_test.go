@@ -31,31 +31,24 @@ func TestCodexVerifierRequiresTerminalResultAfterEdits(t *testing.T) {
 		name  string
 		lines []string
 		want  eventschema.OutcomeResult
+		gap   VerificationGap
 	}{
-		{"pass after patch", []string{edit, editComplete, call(6, "test", "go test ./..."), result(7, "test", pass)}, eventschema.OutcomeAchieved},
-		{"failed verifier", []string{call(6, "test", "go test ./..."), result(7, "test", fail)}, eventschema.OutcomeNotAchieved},
-		{"pending verifier", []string{call(6, "test", "go test ./..."), result(7, "test", pending)}, ""},
-		{"forged stdout header", []string{call(6, "test", "go test ./..."), result(7, "test", pending+"Output:\n"+pass)}, ""},
-		{"spans next task", []string{call(6, "test", "go test ./..."), result(15, "test", pass)}, ""},
-		{"unrelated result", []string{call(6, "test", "go test ./..."), result(7, "other", pass)}, ""},
-		{"overlapping patch", []string{edit, call(4, "test", "go test ./..."), editComplete, result(7, "test", pass)}, ""},
-		{"opaque later batch", []string{call(6, "test", "go test ./..."), result(7, "test", pass), row(8, `{"type":"custom_tool_call","name":"exec","call_id":"batch"}`)}, ""},
-		{"incomplete possible shell edit", []string{call(1, "edit", "rm file"), result(2, "edit", pending), call(6, "test", "go test ./..."), result(7, "test", pass)}, ""},
-		{"shell chain", []string{call(6, "test", "go test ./... || true"), result(7, "test", pass)}, ""},
+		{"pass after patch", []string{edit, editComplete, call(6, "test", "go test ./..."), result(7, "test", pass)}, eventschema.OutcomeAchieved, ""},
+		{"failed verifier", []string{call(6, "test", "go test ./..."), result(7, "test", fail)}, eventschema.OutcomeNotAchieved, ""},
+		{"pending verifier", []string{call(6, "test", "go test ./..."), result(7, "test", pending)}, "", gapNoCompletion},
+		{"forged stdout header", []string{call(6, "test", "go test ./..."), result(7, "test", pending+"Output:\n"+pass)}, "", gapNoCompletion},
+		{"spans next task", []string{call(6, "test", "go test ./..."), result(15, "test", pass)}, "", gapNoCompletion},
+		{"unrelated result", []string{call(6, "test", "go test ./..."), result(7, "other", pass)}, "", gapNoCompletion},
+		{"overlapping patch", []string{edit, call(4, "test", "go test ./..."), editComplete, result(7, "test", pass)}, "", gapSuperseded},
+		{"completed opaque later batch", []string{call(6, "test", "go test ./..."), result(7, "test", pass),
+			row(8, `{"type":"custom_tool_call","name":"exec","call_id":"batch"}`),
+			row(9, `{"type":"custom_tool_call_output","call_id":"batch","output":"private batch output"}`)}, "", gapSuperseded},
+		{"opaque later batch", []string{call(6, "test", "go test ./..."), result(7, "test", pass), row(8, `{"type":"custom_tool_call","name":"exec","call_id":"batch"}`)}, "", gapUnresolvedEdit},
+		{"incomplete possible shell edit", []string{call(1, "edit", "rm file"), result(2, "edit", pending), call(6, "test", "go test ./..."), result(7, "test", pass)}, "", gapUnresolvedEdit},
+		{"shell chain", []string{call(6, "test", "go test ./... || true"), result(7, "test", pass)}, "", gapNoVerifier},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			events, err := codexVerifierEvents(strings.NewReader(strings.Join(tc.lines, "\n")), w)
-			if err != nil {
-				t.Fatal(err)
-			}
-			env, ok := FromToolEvents("exec", "", events)
-			var got eventschema.OutcomeResult
-			if ok {
-				got = env.Payload.(*eventschema.OutcomeEvent).Result
-			}
-			if got != tc.want {
-				t.Fatalf("outcome = %q, want %q", got, tc.want)
-			}
+			checkCodexVerifier(t, w, tc.lines, tc.want, tc.gap)
 		})
 	}
 }
@@ -87,41 +80,50 @@ func TestCodexBatchRequiresMatchingStructuredCompletion(t *testing.T) {
 		name  string
 		lines []string
 		want  eventschema.OutcomeResult
+		gap   VerificationGap
 	}{
-		{"inline success", []string{inline, pass, closed}, eventschema.OutcomeAchieved},
-		{"assigned failure", []string{assigned, result(command, "session", "failed", "1", 2), closed}, eventschema.OutcomeNotAchieved},
-		{"missing live exit code", []string{inline, result(command, "session", "completed", "null", 2), closed}, ""},
-		{"script with another call", []string{batch(`await tools.apply_patch({}); text(await tools.exec_command({cmd: "go test ./..."}));`), pass, closed}, ""},
-		{"different working directory", []string{inline, strings.Replace(pass, `"file:///repo"`, `"file:///other"`, 1), closed}, ""},
-		{"duplicate command argument", []string{batch(`text(await tools.exec_command({cmd: "go test ./...", cmd: "go test ./other"}));`), pass, closed}, ""},
-		{"different observed command", []string{inline, result("go test ./other", "session", "completed", "0", 2), closed}, ""},
-		{"different session", []string{inline, result(command, "other", "completed", "0", 2), closed}, ""},
-		{"command began before batch", []string{inline, result(command, "session", "completed", "0", 0), closed}, ""},
-		{"patch overlaps verification", []string{inline, patch, pass, closed}, ""},
-		{"two possible completions", []string{inline, pass, pass, closed}, ""},
-		{"batch still open", []string{inline, pass}, ""},
-		{"late completion without receipt", []string{inline, closed, pass}, ""},
-		{"async result after empty poll", []string{inline, launch, poll, completion, polled}, eventschema.OutcomeAchieved},
-		{"async failure", []string{inline, launch, strings.Replace(strings.Replace(completion, `"status":"completed"`, `"status":"failed"`, 1), `"exit_code":0`, `"exit_code":1`, 1)}, eventschema.OutcomeNotAchieved},
-		{"async ID mismatch", []string{inline, launch, poll, strings.Replace(completion, `"process_id":"42"`, `"process_id":"43"`, 1), polled}, ""},
-		{"async transcript without terminal event", []string{inline, launch, poll, polled}, ""},
-		{"modified stdin may edit", []string{inline, launch, strings.Replace(poll, `chars: \"\"`, `chars: \"input\"`, 1), completion, polled}, ""},
-		{"patch invalidates async result", []string{inline, launch, poll, patch, completion, polled}, ""},
-		{"duplicate async completion", []string{inline, launch, completion, completion}, ""},
+		{"inline success", []string{inline, pass, closed}, eventschema.OutcomeAchieved, ""},
+		{"assigned failure", []string{assigned, result(command, "session", "failed", "1", 2), closed}, eventschema.OutcomeNotAchieved, ""},
+		{"missing live exit code", []string{inline, result(command, "session", "completed", "null", 2), closed}, "", gapNoCompletion},
+		{"script with another call", []string{batch(`await tools.apply_patch({}); text(await tools.exec_command({cmd: "go test ./..."}));`), pass, closed}, "", gapNoVerifier},
+		{"different working directory", []string{inline, strings.Replace(pass, `"file:///repo"`, `"file:///other"`, 1), closed}, "", gapNoCompletion},
+		{"duplicate command argument", []string{batch(`text(await tools.exec_command({cmd: "go test ./...", cmd: "go test ./other"}));`), pass, closed}, "", gapNoVerifier},
+		{"different observed command", []string{inline, result("go test ./other", "session", "completed", "0", 2), closed}, "", gapNoCompletion},
+		{"different session", []string{inline, result(command, "other", "completed", "0", 2), closed}, "", gapNoCompletion},
+		{"command began before batch", []string{inline, result(command, "session", "completed", "0", 0), closed}, "", gapNoCompletion},
+		{"patch overlaps verification", []string{inline, patch, pass, closed}, "", gapNoCompletion},
+		{"two possible completions", []string{inline, pass, pass, closed}, "", gapNoCompletion},
+		{"batch still open", []string{inline, pass}, "", gapNoCompletion},
+		{"late completion without receipt", []string{inline, closed, pass}, "", gapNoCompletion},
+		{"async result after empty poll", []string{inline, launch, poll, completion, polled}, eventschema.OutcomeAchieved, ""},
+		{"async failure", []string{inline, launch, strings.Replace(strings.Replace(completion, `"status":"completed"`, `"status":"failed"`, 1), `"exit_code":0`, `"exit_code":1`, 1)}, eventschema.OutcomeNotAchieved, ""},
+		{"async ID mismatch", []string{inline, launch, poll, strings.Replace(completion, `"process_id":"42"`, `"process_id":"43"`, 1), polled}, "", gapNoCompletion},
+		{"async transcript without terminal event", []string{inline, launch, poll, polled}, "", gapNoCompletion},
+		{"modified stdin may edit", []string{inline, launch, strings.Replace(poll, `chars: \"\"`, `chars: \"input\"`, 1), completion, polled}, "", gapSuperseded},
+		{"patch invalidates async result", []string{inline, launch, poll, patch, completion, polled}, "", gapSuperseded},
+		{"duplicate async completion", []string{inline, launch, completion, completion}, "", gapNoCompletion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			events, err := codexVerifierEvents(strings.NewReader(strings.Join(tc.lines, "\n")), w)
-			if err != nil {
-				t.Fatal(err)
-			}
-			env, ok := FromToolEvents("exec", "", events)
-			var got eventschema.OutcomeResult
-			if ok {
-				got = env.Payload.(*eventschema.OutcomeEvent).Result
-			}
-			if got != tc.want {
-				t.Fatalf("outcome = %q, want %q", got, tc.want)
-			}
+			checkCodexVerifier(t, w, tc.lines, tc.want, tc.gap)
 		})
+	}
+}
+
+func checkCodexVerifier(t *testing.T, w WorkWindow, lines []string, want eventschema.OutcomeResult, wantGap VerificationGap) {
+	t.Helper()
+	events, gap, err := codexVerifierEvents(strings.NewReader(strings.Join(lines, "\n")), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got eventschema.OutcomeResult
+	if gap == "" {
+		var env *eventschema.Envelope
+		env, gap = fromToolEvents("exec", "", "codex_rollout", events)
+		if env != nil {
+			got = env.Payload.(*eventschema.OutcomeEvent).Result
+		}
+	}
+	if got != want || gap != wantGap {
+		t.Fatalf("outcome = %q, gap = %q, want %q, %q", got, gap, want, wantGap)
 	}
 }

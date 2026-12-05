@@ -694,6 +694,12 @@ func TestDetectCodexIntentStoresScopedVerifierEvidence(t *testing.T) {
 		row(2, "response_item", `{"type":"function_call","name":"exec_command","call_id":"test-call","arguments":"{\"cmd\":\"go test ./checkout -run TestPrivateLabel\"}"}`),
 		row(3, "response_item", fmt.Sprintf(`{"type":"function_call_output","call_id":"test-call","output":%q}`, output)),
 		row(4, "event_msg", `{"type":"task_complete"}`),
+		row(1810, "response_item", `{"type":"message","role":"user","content":[{"type":"input_text","text":"Repair a separate retry failure"}]}`),
+		row(1811, "response_item", `{"type":"function_call","name":"exec_command","call_id":"retry-test","arguments":"{\"cmd\":\"go test ./retry\"}"}`),
+		row(1812, "response_item", fmt.Sprintf(`{"type":"function_call_output","call_id":"retry-test","output":%q}`, output)),
+		row(1813, "response_item", `{"type":"function_call","name":"exec_command","call_id":"fmt","arguments":"{\"cmd\":\"gofmt -w retry.go\"}"}`),
+		row(1814, "response_item", fmt.Sprintf(`{"type":"function_call_output","call_id":"fmt","output":%q}`, output)),
+		row(1815, "event_msg", `{"type":"task_complete"}`),
 	}
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -707,19 +713,20 @@ func TestDetectCodexIntentStoresScopedVerifierEvidence(t *testing.T) {
 		reconstruct.IntentTask
 		Outcome eventschema.OutcomeEvent
 	}
-	read := func() view {
+	read := func() []view {
 		t.Helper()
 		var rows []view
 		raw := runIntentTestCommand(t, newStoryCmd(&rootFlags{}), "--intent", "--json", "--root", root, "--source", "codex", "--db", db)
 		if err := json.Unmarshal(raw, &rows); err != nil {
 			t.Fatal(err)
 		}
-		if len(rows) != 1 {
-			t.Fatalf("got %d tasks, want 1", len(rows))
+		if len(rows) != 2 {
+			t.Fatalf("got %d tasks, want 2", len(rows))
 		}
-		return rows[0]
+		return rows
 	}
-	initial := read()
+	rows := read()
+	initial := rows[1]
 	if initial.Outcome.Result != eventschema.OutcomeUnknown {
 		t.Fatalf("initial outcome = %s, want unknown", initial.Outcome.Result)
 	}
@@ -732,8 +739,17 @@ func TestDetectCodexIntentStoresScopedVerifierEvidence(t *testing.T) {
 	if !bytes.Contains(raw, []byte(`"codex_rollout"`)) {
 		t.Fatal("outcome is missing Codex verifier provenance")
 	}
-	after := read().Outcome
+	after := read()[1].Outcome
 	if after.Result != eventschema.OutcomeAchieved || after.Assessment != eventschema.OutcomeVerification {
 		t.Fatalf("unexpected assessed outcome: %+v", after)
+	}
+
+	cmd := newOutcomeDetectCmd()
+	cmd.SetArgs([]string{rows[0].ExecutionID, "--story-root", root, "--story-source", "codex", "--db", db})
+	if err := cmd.ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), "Possible edits continued after a completed verifier started.") {
+		t.Fatalf("post-edit detection = %v, want superseded verifier diagnostic", err)
+	}
+	if result := read()[0].Outcome.Result; result != eventschema.OutcomeUnknown {
+		t.Fatalf("post-edit outcome = %s, want unknown", result)
 	}
 }

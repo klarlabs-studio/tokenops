@@ -18,30 +18,33 @@ import (
 )
 
 // DetectCodexWindow reads verified Codex shell results from one bounded rollout
-// window. The caller associates the result with the observed task snapshot.
-func DetectCodexWindow(executionID, decisionID, root string, w WorkWindow) (*eventschema.Envelope, bool, error) {
+// window. When evidence is insufficient, it explains the gap instead.
+func DetectCodexWindow(executionID, decisionID, root string, w WorkWindow) (*eventschema.Envelope, VerificationGap, error) {
 	if root == "" {
 		var err error
 		root, err = codexhome.SessionsDir()
 		if err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
 	}
 	path, err := findCodexRollout(root, w.WorkID)
-	if err != nil || path == "" {
-		return nil, false, err
+	if err != nil {
+		return nil, "", err
+	}
+	if path == "" {
+		return nil, gapNoRollout, nil
 	}
 	f, err := codexrollout.Open(path)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	defer func() { _ = f.Close() }()
-	events, err := codexVerifierEvents(f, w)
-	if err != nil {
-		return nil, false, err
+	events, gap, err := codexVerifierEvents(f, w)
+	if err != nil || gap != "" {
+		return nil, gap, err
 	}
-	env, ok := fromToolEvents(executionID, decisionID, "codex_rollout", events)
-	return env, ok, nil
+	env, gap := fromToolEvents(executionID, decisionID, "codex_rollout", events)
+	return env, gap, nil
 }
 
 func findCodexRollout(root, session string) (string, error) {
@@ -105,7 +108,7 @@ type codexVerifierLine struct {
 	} `json:"payload"`
 }
 
-func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, error) {
+func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, VerificationGap, error) {
 	var events []toolcoach.ToolEvent
 	calls := make(map[string]toolcoach.ToolEvent)
 	batches := make(map[string]*codexVerifierBatch)
@@ -116,11 +119,11 @@ func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, erro
 	for scanner.Scan() {
 		var row codexVerifierLine
 		if err := json.Unmarshal(scanner.Bytes(), &row); err != nil {
-			return nil, fmt.Errorf("invalid JSON in Codex verifier transcript")
+			return nil, "", fmt.Errorf("invalid JSON in Codex verifier transcript")
 		}
 		p := row.Payload
 		if row.Type == "session_meta" && p.ID != "" && p.ID != w.WorkID {
-			return nil, fmt.Errorf("task session does not match the Codex rollout")
+			return nil, "", fmt.Errorf("task session does not match the Codex rollout")
 		}
 		if !w.Includes(row.Timestamp) {
 			continue
@@ -140,7 +143,7 @@ func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, erro
 				continue
 			}
 			if _, exists := calls[p.CallID]; exists {
-				return nil, fmt.Errorf("duplicate call in Codex verifier transcript")
+				return nil, "", fmt.Errorf("duplicate call in Codex verifier transcript")
 			}
 			calls[p.CallID] = event
 			if p.Type == "custom_tool_call" && p.Name == "exec" {
@@ -172,7 +175,8 @@ func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, erro
 					batch.receipt = row.Timestamp
 					processes[processID] = batch
 				default:
-					events = append(events, toolcoach.ToolEvent{Timestamp: row.Timestamp, Name: "edit"})
+					events = append(events, toolcoach.ToolEvent{Timestamp: batch.start, ToolUseID: batch.id, Name: "bash", RawCommand: batch.command},
+						toolcoach.ToolEvent{Timestamp: row.Timestamp, Name: "edit"})
 				}
 			} else if edit, pending := pendingEdits[p.CallID]; pending && edit.outputType == p.Type {
 				// A possibly mutating call overlaps any verifier that
@@ -192,18 +196,21 @@ func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, erro
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("read Codex verifier transcript: %w", err)
+		return nil, "", fmt.Errorf("read Codex verifier transcript: %w", err)
 	}
-	if len(pendingEdits) > 0 || len(batches) > 0 {
-		return nil, nil
+	if len(pendingEdits) > 0 {
+		return nil, gapUnresolvedEdit, nil
+	}
+	if len(batches) > 0 {
+		return nil, gapNoCompletion, nil
 	}
 	for _, batch := range processes {
 		if !batch.valid {
-			return nil, nil
+			return nil, gapNoCompletion, nil
 		}
 		events = append(events, batch.use, batch.result)
 	}
-	return events, nil
+	return events, "", nil
 }
 
 func (row codexVerifierLine) verifierCall() (toolcoach.ToolEvent, bool) {
