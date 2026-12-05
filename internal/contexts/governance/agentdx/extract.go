@@ -30,6 +30,8 @@ const (
 	SourceCursor     Source = "cursor"
 	SourceOpencode   Source = "opencode"
 	SourceCopilot    Source = "copilot"
+	SourceGeminiCLI  Source = "gemini-cli"
+	SourcePi         Source = "pi"
 )
 
 // ExtractOptions selects which transcripts to read.
@@ -502,6 +504,10 @@ func ExtractAll(opts ExtractOptions) ([]Record, error) {
 		return stamped(SourceOpencode)(withFacts(opts, ExtractOpencode))
 	case opts.Source == SourceCopilot:
 		return stamped(SourceCopilot)(withFacts(opts, ExtractCopilot))
+	case opts.Source == SourceGeminiCLI:
+		return stamped(SourceGeminiCLI)(withFacts(opts, ExtractGemini))
+	case opts.Source == SourcePi:
+		return stamped(SourcePi)(withFacts(opts, ExtractPi))
 	case opts.Root != "":
 		// Pinned tree, unnamed source: read it as Claude Code, the
 		// historical meaning of Root.

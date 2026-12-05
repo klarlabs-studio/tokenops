@@ -74,9 +74,7 @@ type Record struct {
 	// ResponseStatus is set when the transcript identifies the primary request result.
 	ResponseStatus ResponseStatus
 	// Provider is which upstream served the turn, when the client records
-	// it. Only opencode does — it is a multi-provider client, so the
-	// question "which provider is this experience" is one only it can
-	// answer.
+	// it. OpenCode and Pi record a provider for multi-provider sessions.
 	Provider string
 	// Model and Effort are what served an assistant turn, when the client
 	// records them: the model id and its reasoning effort ("low",

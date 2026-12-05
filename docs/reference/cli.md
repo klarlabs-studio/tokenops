@@ -2839,7 +2839,8 @@ tokenops story --intent            # task, revisions, and assessed outcome
 ```
 
 With `--intent`, TokenOps reads primary instructions from Claude Code,
-Codex, Cursor, OpenCode, and GitHub Copilot CLI. It proposes an intent from the first substantive instruction and
+Codex, Cursor, OpenCode, GitHub Copilot CLI, Gemini CLI and Pi. It proposes
+an intent from the first substantive instruction and
 keeps it when a resumed session starts with an acknowledgment such as
 “Go ahead.” Clear corrections such as “Actually, use the test database”
 revise it. You can state intent in ordinary language, use `Intent: …` to
@@ -2850,11 +2851,13 @@ latest known model response for the task records one. Claude Code uses typed
 API errors, Codex uses terminal turn errors when present in the rollout,
 OpenCode uses HTTP 429 on a stored assistant message, and GitHub Copilot CLI
 uses typed quota or rate-limit errors and HTTP 429 on saved session events.
-Cursor currently supplies intent and outcomes. Account-level quota readings
-stay in plan and usage views.
+Pi recognizes terminal HTTP 429 errors from its OpenAI-compatible and
+Anthropic adapters and the Codex adapter's explicit usage-limit notice.
+Cursor and Gemini CLI currently supply intent and outcomes. Account-level
+quota readings stay in plan and usage views.
 
 The JSON view includes a `blocker` with its kind, transcript source and
-timestamp. OpenCode also includes the upstream provider when recorded.
+timestamp. OpenCode and Pi include the upstream provider when recorded.
 A later successful response within the task clears the blocker. The
 outcome is assessed separately.
 
