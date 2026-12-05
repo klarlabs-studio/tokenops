@@ -282,7 +282,8 @@ func isVerifier(ev toolcoach.ToolEvent) bool {
 }
 
 func verifierKind(command string) string {
-	c := strings.Join(strings.Fields(strings.ToLower(command)), " ")
+	fields := strings.Fields(strings.ToLower(command))
+	c := strings.Join(fields, " ")
 	for _, candidate := range []struct{ prefix, kind string }{
 		{"go test", "go_test"}, {"go vet", "go_vet"}, {"golangci-lint", "golangci_lint"},
 		{"pytest", "pytest"}, {"python -m pytest", "pytest"}, {"npm test", "npm_test"},
@@ -290,8 +291,39 @@ func verifierKind(command string) string {
 		{"make test", "make_test"}, {"make verify", "make_verify"},
 	} {
 		if c == candidate.prefix || strings.HasPrefix(c, candidate.prefix+" ") {
+			if (candidate.kind == "go_test" || candidate.kind == "go_vet") && !runsGoVerifier(candidate.kind, fields[2:]) {
+				return ""
+			}
 			return candidate.kind
 		}
 	}
 	return ""
+}
+
+// runsGoVerifier excludes valid Go commands whose exit status cannot verify
+// the work. In particular, go test -c builds a test binary without running it.
+func runsGoVerifier(kind string, args []string) bool {
+	for _, arg := range args {
+		flag, value, _ := strings.Cut(strings.Trim(arg, "\"'"), "=")
+		if !strings.HasPrefix(flag, "-") {
+			continue
+		}
+		switch strings.TrimLeft(flag, "-") {
+		case "n":
+			if value != "false" && value != "0" {
+				return false
+			}
+		case "h", "help":
+			return false
+		case "c":
+			if kind == "go_test" && value != "false" && value != "0" {
+				return false
+			}
+		case "list", "test.list":
+			if kind == "go_test" {
+				return false
+			}
+		}
+	}
+	return true
 }

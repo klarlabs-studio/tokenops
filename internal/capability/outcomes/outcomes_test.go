@@ -27,6 +27,25 @@ func TestFromToolEventsUsesVerifierAfterLastEdit(t *testing.T) {
 	}
 }
 
+func TestGoVerifierRequiresExecution(t *testing.T) {
+	for _, tc := range []struct{ command, want string }{
+		{"go test -race -c", ""},
+		{"go test ./pkg --c=true", ""},
+		{"go test ./pkg -list TestRoundTrip", ""},
+		{"go test ./pkg -test.list=TestRoundTrip", ""},
+		{"go test -n ./pkg", ""},
+		{"go test --help", ""},
+		{"go vet -n ./pkg", ""},
+		{"go vet ./pkg", "go_vet"},
+		{"go test -race -count=1 ./pkg", "go_test"},
+		{"go test -c=false -n=0 ./pkg", "go_test"},
+	} {
+		if got := verifierKind(tc.command); got != tc.want {
+			t.Errorf("verifierKind(%q) = %q, want %q", tc.command, got, tc.want)
+		}
+	}
+}
+
 func TestResolvePrefersHumanAndRefusesEqualConflict(t *testing.T) {
 	verification := Event(Record{Result: eventschema.OutcomeNotAchieved, Assessment: eventschema.OutcomeVerification})
 	human := Event(Record{Result: eventschema.OutcomeAchieved, Assessment: eventschema.OutcomeHuman})
