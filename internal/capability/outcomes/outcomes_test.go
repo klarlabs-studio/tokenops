@@ -112,3 +112,29 @@ func TestAnExplicitAssessmentWithoutAChannelIsKept(t *testing.T) {
 		t.Fatalf("payload = %+v", out)
 	}
 }
+
+func TestFromToolEventsRejectsAmbiguousVerifierResults(t *testing.T) {
+	edit := time.Unix(100, 0).UTC()
+	after := edit.Add(time.Second)
+	for _, tc := range []struct {
+		name, id, command string
+		start, end        time.Time
+	}{
+		{"pipeline", "test", "go test ./... | tail", after, after},
+		{"command list", "test", "go test ./...; true", after, after},
+		{"missing tool ID", "", "go test ./...", after, after},
+		{"started before last edit", "test", "go test ./...", edit.Add(-time.Second), after},
+		{"result predates command", "test", "go test ./...", after, edit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events := []toolcoach.ToolEvent{
+				{Timestamp: edit, ToolUseID: "edit", Name: "Edit"},
+				{Timestamp: tc.start, ToolUseID: tc.id, Name: "Bash", RawCommand: tc.command},
+				{Timestamp: tc.end, ToolUseID: tc.id, IsResult: true},
+			}
+			if env, ok := FromToolEvents("exec:1", "", events); ok || env != nil {
+				t.Fatalf("ambiguous verifier was accepted: %+v", env)
+			}
+		})
+	}
+}
