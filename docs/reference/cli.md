@@ -3894,6 +3894,9 @@ snapshot to include its outcome. Native token usage and session-linked
 interventions are attributed within each task's observed window. The same
 mode is available via MCP `tokenops_records` with
 `{"view":"verify","intent":true}`.
+An applied file read block can join a task even when the hook had no
+token savings estimate. In that case the event records the intervention
+and leaves its estimated savings unknown.
 
 It also lists the [coach holdout](#tokenops-coach-holdout-off-on-percent):
 per kind of tip, how many were shown and held back, the expected saving, and

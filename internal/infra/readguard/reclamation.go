@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// ReclamationSource identifies the daemon's read-guard optimization events.
+// ReclamationSource identifies the daemon's read-guard events.
 const ReclamationSource = "read-guard"
 
 // Reclamation is one re-read the guard actually prevented: tokens that
@@ -39,7 +39,7 @@ func (r Reclamation) ID() string {
 	return "rgd-" + hex.EncodeToString(h[:8])
 }
 
-// Reclamations returns every read the guard blocked, in ledger order.
+// Reclamations returns blocked reads with a positive token estimate, in ledger order.
 //
 // Only ActionBlocked counts. An observe-mode would_block saved nothing —
 // the read went ahead — and crediting it would report uplift the guard
@@ -50,18 +50,23 @@ func (r Reclamation) ID() string {
 // guard has ever run. Malformed lines are skipped so a truncated final
 // write cannot hide every saving before it.
 func Reclamations(dir string) ([]Reclamation, error) {
-	return readsWith(dir, ActionBlocked)
+	return readsWith(dir, ActionBlocked, 1)
+}
+
+// BlockedReads returns applied blocks even when no token estimate was available.
+func BlockedReads(dir string) ([]Reclamation, error) {
+	return readsWith(dir, ActionBlocked, 0)
 }
 
 // RedundantReads returns every redundant re-read the guard watched go
 // ahead (would_block, in observe mode), in ledger order: the waste it
 // would have prevented. Same tolerance as Reclamations.
 func RedundantReads(dir string) ([]Reclamation, error) {
-	return readsWith(dir, ActionWouldBlock)
+	return readsWith(dir, ActionWouldBlock, 1)
 }
 
 // readsWith returns the ledger's reads the guard decided action on.
-func readsWith(dir string, action Action) ([]Reclamation, error) {
+func readsWith(dir string, action Action, minimumTokens int64) ([]Reclamation, error) {
 	dir = resolveDir(dir)
 	f, err := os.Open(filepath.Join(dir, "events.jsonl"))
 	if err != nil {
@@ -80,7 +85,7 @@ func readsWith(dir string, action Action) ([]Reclamation, error) {
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
 			continue
 		}
-		if e.Action != action || e.EstTokens <= 0 {
+		if e.Action != action || e.EstTokens < minimumTokens {
 			continue
 		}
 		out = append(out, Reclamation{

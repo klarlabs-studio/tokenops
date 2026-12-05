@@ -10,8 +10,7 @@ import (
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
-// runReadGuardIngest publishes the read guard's prevented re-reads as
-// optimization events.
+// runReadGuardIngest publishes the read guard's prevented re-reads.
 //
 // The guard runs as a short-lived hook process inside the client, so it
 // cannot reach the daemon's event bus directly — it appends to a ledger on
@@ -68,7 +67,7 @@ func (g *readGuardIngester) scan(ctx context.Context) {
 	if g.published == nil {
 		g.published = map[string]bool{}
 	}
-	recs, err := readguard.Reclamations(g.dir)
+	recs, err := readguard.BlockedReads(g.dir)
 	if err != nil {
 		if g.logger != nil {
 			g.logger.Debug("read-guard ingest failed", "err", err)
@@ -92,34 +91,51 @@ func (g *readGuardIngester) scan(ctx context.Context) {
 	}
 }
 
-// reclamationEnvelope wraps one prevented re-read as an OptimizationEvent.
+// reclamationEnvelope preserves the block independently of its token estimate.
 func reclamationEnvelope(r readguard.Reclamation) *eventschema.Envelope {
 	var association eventschema.Association
 	if r.SessionID != "" {
 		association.Actor = "session:" + r.SessionID
 	}
-	return &eventschema.Envelope{
+	env := &eventschema.Envelope{
 		ID:            r.ID(),
 		SchemaVersion: eventschema.SchemaVersion,
-		Type:          eventschema.EventTypeOptimization,
 		Timestamp:     r.At,
 		Source:        readguard.ReclamationSource,
 		Association:   association,
-		Attributes: map[string]string{
-			"path":       r.Path,
-			"session_id": r.SessionID,
-		},
-		Payload: &eventschema.OptimizationEvent{
-			Kind: eventschema.OptimizationTypeReadDedup,
-			// Interactive: the guard did not recommend this, it applied
-			// it — the re-read never reached the model.
-			Mode:                   eventschema.OptimizationModeInteractive,
-			Decision:               eventschema.OptimizationDecisionApplied,
-			EstimatedSavingsTokens: r.Tokens,
-			Reason:                 "read guard blocked a redundant unchanged re-read",
-			// OptimizationEvent carries workflow/agent attribution, not
-			// session; keep the session attribute for existing consumers.
-			AgentID: r.AgentID,
-		},
 	}
+	const reason = "read guard blocked a redundant unchanged re-read"
+	if r.Tokens == 0 {
+		env.Type = eventschema.EventTypeDecision
+		env.Correlation = eventschema.Correlation{
+			Decision: env.ID, Intervention: "intervention:" + env.ID,
+		}
+		env.Payload = &eventschema.DecisionEvent{
+			Kind:       string(eventschema.OptimizationTypeReadDedup),
+			Stage:      eventschema.DecisionStageApplied,
+			Rationale:  reason,
+			Executable: true,
+			Adapter:    readguard.ReclamationSource,
+			Actor:      eventschema.DecisionActor{SessionID: r.SessionID, AgentID: r.AgentID},
+			Evidence: []eventschema.EvidenceRef{{
+				Kind: "blocked_read", Source: readguard.ReclamationSource, ObservedAt: r.At,
+				Caveat: "no token savings estimate was available",
+			}},
+		}
+		return env
+	}
+	env.Type = eventschema.EventTypeOptimization
+	env.Attributes = map[string]string{
+		"path":       r.Path,
+		"session_id": r.SessionID,
+	}
+	env.Payload = &eventschema.OptimizationEvent{
+		Kind:                   eventschema.OptimizationTypeReadDedup,
+		Mode:                   eventschema.OptimizationModeInteractive,
+		Decision:               eventschema.OptimizationDecisionApplied,
+		EstimatedSavingsTokens: r.Tokens,
+		Reason:                 reason,
+		AgentID:                r.AgentID,
+	}
+	return env
 }
