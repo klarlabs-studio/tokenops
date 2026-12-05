@@ -3851,10 +3851,12 @@ tokenops outcome check-json exec-42 --file response.json --pointer /status --equ
   with a Claude Code session.
   Run the verifier as a standalone command. Pipelines, command lists,
   and Go commands that only compile, list tests, print help, or dry-run
-  do not qualify. Codex requires a direct shell call with a completed
-  exit status. Batched tool calls and asynchronous shell results lack
-  the required evidence. An overlapping patch or possible shell edit
-  leaves the outcome unknown. Detection records the verifier's scope
+  do not qualify. Codex accepts a direct shell call with a completed
+  exit status, or a batch containing one awaited shell call whose command,
+  timing, and exit status match a structured completion in the rollout.
+  A command that finishes later must also match its launch process ID.
+  Ambiguous batches, overlapping patches, and possible shell edits leave
+  the outcome unknown. Detection records the verifier's scope
   and result. Command lines and output stay in the local transcript.
   Use `check-json` or `record` when the transcript lacks a usable result.
 - `check-json` verifies one scalar in a local JSON response, selected by
