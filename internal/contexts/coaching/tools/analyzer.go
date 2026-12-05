@@ -39,6 +39,8 @@ type ExtractOptions struct {
 	Until     time.Time
 	SessionID string
 	Limit     int
+	// RequireComplete rejects an unreadable or truncated matching transcript.
+	RequireComplete bool
 }
 
 // ToolEvent is one parsed tool_use or tool_result block. The
@@ -46,6 +48,7 @@ type ExtractOptions struct {
 type ToolEvent struct {
 	Timestamp  time.Time
 	SessionID  string
+	Sidechain  bool
 	IsResult   bool
 	ToolUseID  string
 	Name       string // populated for tool_use only
@@ -74,6 +77,7 @@ var destructiveRE = regexp.MustCompile(`(?i)\b(rm\s+-rf?|sudo\s+rm|git\s+push\s+
 type rawLine struct {
 	Timestamp string `json:"timestamp"`
 	SessionID string `json:"sessionId"`
+	Sidechain bool   `json:"isSidechain"`
 	Message   struct {
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
@@ -84,6 +88,7 @@ type rawLine struct {
 // tool_use_id + is_error + content.
 type rawContent struct {
 	Type      string          `json:"type"`
+	ID        string          `json:"id,omitempty"`
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	Name      string          `json:"name,omitempty"`
 	Input     json.RawMessage `json:"input,omitempty"`
@@ -122,6 +127,9 @@ func Extract(opts ExtractOptions) ([]ToolEvent, error) {
 		}
 		f, openErr := os.Open(path)
 		if openErr != nil {
+			if opts.RequireComplete {
+				return openErr
+			}
 			return nil
 		}
 		defer func() { _ = f.Close() }()
@@ -140,6 +148,9 @@ func Extract(opts ExtractOptions) ([]ToolEvent, error) {
 					return filepath.SkipAll
 				}
 			}
+		}
+		if opts.RequireComplete {
+			return scanner.Err()
 		}
 		return nil
 	})
@@ -181,10 +192,15 @@ func ParseLine(raw []byte) []ToolEvent {
 	for _, p := range parts {
 		switch p.Type {
 		case "tool_use":
+			id := p.ID
+			if id == "" {
+				id = p.ToolUseID
+			}
 			ev := ToolEvent{
 				Timestamp: ts,
 				SessionID: line.SessionID,
-				ToolUseID: p.ToolUseID,
+				Sidechain: line.Sidechain,
+				ToolUseID: id,
 				Name:      p.Name,
 			}
 			if p.Name == "Bash" && len(p.Input) > 0 {
@@ -200,6 +216,7 @@ func ParseLine(raw []byte) []ToolEvent {
 			out = append(out, ToolEvent{
 				Timestamp: ts,
 				SessionID: line.SessionID,
+				Sidechain: line.Sidechain,
 				IsResult:  true,
 				ToolUseID: p.ToolUseID,
 				IsError:   p.IsError,

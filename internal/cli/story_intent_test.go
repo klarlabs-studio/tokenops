@@ -276,3 +276,78 @@ func resumeIntentTranscript(t *testing.T, root, harness string, at, resume time.
 		t.Fatal(err)
 	}
 }
+
+func TestDetectIntentUsesOnlyCompletedVerifiersWithinTask(t *testing.T) {
+	root := t.TempDir()
+	db := filepath.Join(t.TempDir(), "events.db")
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	const session = intentTestSession
+	var lines []string
+	add := func(offset int, role, content string) {
+		t.Helper()
+		lines = append(lines, fmt.Sprintf(`{"timestamp":%q,"sessionId":%q,"type":%q,"message":{"content":%s}}`,
+			at.Add(time.Duration(offset)*time.Second).Format(time.RFC3339), session, role, content))
+	}
+	add(0, "user", `"Repair checkout timeout handling"`)
+	add(1, "assistant", `[{"type":"tool_use","id":"edit","name":"Edit"}]`)
+	add(2, "assistant", `[{"type":"tool_use","id":"pass","name":"Bash","input":{"command":"go test ./checkout -run TestPrivateLabel"}}]`)
+	add(3, "user", `[{"type":"tool_result","tool_use_id":"pass","content":"private test output"}]`)
+	add(4, "assistant", `[{"type":"tool_use","id":"masked","name":"Bash","input":{"command":"go test ./checkout || true"}}]`)
+	add(5, "user", `[{"type":"tool_result","tool_use_id":"masked","is_error":true}]`)
+	add(6, "assistant", `[{"type":"tool_use","id":"crossing","name":"Bash","input":{"command":"go test ./checkout"}}]`)
+	add(7, "assistant", `[{"type":"text","text":"Checkout done"}]`)
+	add(10, "user", `"New task: Repair billing error handling"`)
+	add(11, "user", `[{"type":"tool_result","tool_use_id":"crossing","is_error":true}]`)
+	add(12, "assistant", `[{"type":"tool_use","id":"racing","name":"Bash","input":{"command":"go test ./billing"}}]`)
+	add(13, "assistant", `[{"type":"tool_use","id":"later-edit","name":"Edit"}]`)
+	add(14, "user", `[{"type":"tool_result","tool_use_id":"racing","content":"passed"}]`)
+	add(15, "assistant", `[{"type":"text","text":"Billing done"}]`)
+	project := filepath.Join(root, "project")
+	if err := os.Mkdir(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, session+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	store, err := sqlite.Open(ctx, db, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	type row struct {
+		reconstruct.IntentTask
+		Outcome eventschema.OutcomeEvent
+	}
+	read := func() []row {
+		t.Helper()
+		var rows []row
+		raw := runIntentTestCommand(t, newStoryCmd(&rootFlags{}), "--intent", "--json", "--root", root, "--source", "claude-code", "--db", db)
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 2 {
+			t.Fatalf("got %d tasks, want 2", len(rows))
+		}
+		return rows
+	}
+	rows := read()
+	billing, checkout := rows[0], rows[1]
+	scope := []string{"--story-root", root, "--story-source", "claude-code", "--db", db}
+	cmd := newOutcomeDetectCmd()
+	cmd.SetArgs(append([]string{billing.ExecutionID}, scope...))
+	if err := cmd.ExecuteContext(ctx); err == nil || !strings.Contains(err.Error(), "no recognized verifier") {
+		t.Fatalf("billing detection = %v, want no verifier", err)
+	}
+	output := runIntentTestCommand(t, newOutcomeDetectCmd(), append([]string{checkout.ExecutionID}, scope...)...)
+	for _, withheld := range []string{"TestPrivateLabel", "private test output"} {
+		if bytes.Contains(output, []byte(withheld)) {
+			t.Fatalf("verifier output retained %q", withheld)
+		}
+	}
+	rows = read()
+	if rows[0].Outcome.Result != eventschema.OutcomeUnknown || rows[1].Outcome.Assessment != eventschema.OutcomeVerification ||
+		rows[1].Outcome.Result != eventschema.OutcomeAchieved {
+		t.Fatalf("unexpected assessed outcomes: %+v, %+v", rows[0].Outcome, rows[1].Outcome)
+	}
+}
