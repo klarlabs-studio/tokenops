@@ -3832,7 +3832,12 @@ tokenops outcome check-json exec-42 --file response.json --pointer /status --equ
 - `detect` reads a Claude Code session and records the result of the last
   recognised verifier (a test run, say) after the final edit. With no
   verifier after the last edit it fails and asks you to run tests or
-  record a human outcome.
+  record a human outcome. To assess one Claude Code task, pass the
+  execution ID from `tokenops story --intent` to `detect` and use the same
+  transcript root, source, and day range. Both the verifier command and
+  its result must occur inside the task. This checks the selected
+  command's scope and records neither the command line nor its output.
+  Use `check-json` or `record` for Codex tasks.
 - `check-json` verifies one scalar in a local JSON response, selected by
   an RFC 6901 JSON Pointer.
 

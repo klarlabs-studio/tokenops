@@ -18,7 +18,6 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/explain"
 	"go.klarlabs.de/tokenops/internal/capability/learn"
 	"go.klarlabs.de/tokenops/internal/capability/outcomes"
-	"go.klarlabs.de/tokenops/internal/capability/reconstruct"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
@@ -54,13 +53,38 @@ func newOutcomeCmd() *cobra.Command {
 
 func newOutcomeDetectCmd() *cobra.Command {
 	var decisionID, sessionID, dbPath string
+	var intentScope intentScopeFlags
 	cmd := &cobra.Command{
 		Use: "detect <execution-id>", Short: "Record the final local verifier result after the last edit", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if reconstruct.IsIntentExecution(args[0]) {
-				return fmt.Errorf("use 'tokenops outcome check-json' for an intent execution; detect checks a whole Claude Code session")
+			executionID := args[0]
+			at := time.Now().UTC()
+			intent, evidence, err := intentScope.reference(cmd, executionID, at)
+			if err != nil {
+				return err
 			}
-			env, ok, err := outcomes.DetectSession(args[0], decisionID, sessionID)
+			var env *eventschema.Envelope
+			var ok bool
+			if intent.WorkID != "" {
+				if intent.Harness != "claude-code" {
+					return fmt.Errorf("transcript verification currently supports Claude Code intent executions; use 'tokenops outcome check-json' for %s", intent.Harness)
+				}
+				if cmd.Flags().Changed("session-id") && sessionID != intent.SessionID {
+					return fmt.Errorf("--session-id does not match the intent execution")
+				}
+				env, ok, err = outcomes.DetectWindow(executionID, decisionID, intentScope.root, intent.Window())
+				if ok {
+					env.Timestamp = at
+					env.Association.Work = intent.WorkID
+					outcome := env.Payload.(*eventschema.OutcomeEvent)
+					outcome.Evidence = append(outcome.Evidence, evidence...)
+				}
+			} else {
+				if sessionID == "" {
+					return fmt.Errorf("--session-id is required for a whole-session detection")
+				}
+				env, ok, err = outcomes.DetectSession(executionID, decisionID, sessionID)
+			}
 			if err != nil {
 				return err
 			}
@@ -88,7 +112,7 @@ func newOutcomeDetectCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sessionID, "session-id", "", "Claude Code session id")
 	cmd.Flags().StringVar(&decisionID, "decision-id", "", "decision id this outcome evaluates")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db")
-	_ = cmd.MarkFlagRequired("session")
+	intentScope.register(cmd)
 	return cmd
 }
 

@@ -133,6 +133,10 @@ func CorrelateDecisionLifecycle(env *eventschema.Envelope, history []*eventschem
 // FromToolEvents uses the last completed verifier after the final edit. Tool
 // output and command bodies are deliberately not copied into the event.
 func FromToolEvents(executionID, decisionID string, events []toolcoach.ToolEvent) (*eventschema.Envelope, bool) {
+	return fromToolEvents(executionID, decisionID, events, false)
+}
+
+func fromToolEvents(executionID, decisionID string, events []toolcoach.ToolEvent, scoped bool) (*eventschema.Envelope, bool) {
 	uses := map[string]toolcoach.ToolEvent{}
 	results := map[string]toolcoach.ToolEvent{}
 	var lastEdit time.Time
@@ -153,6 +157,10 @@ func FromToolEvents(executionID, decisionID string, events []toolcoach.ToolEvent
 	for id, use := range uses {
 		result, ok := results[id]
 		if !ok || !isVerifier(use) || result.Timestamp.Before(lastEdit) {
+			continue
+		}
+		if scoped && (id == "" || !use.Timestamp.After(lastEdit) || result.Timestamp.Before(use.Timestamp) ||
+			strings.ContainsAny(use.RawCommand, "&|;<>$`\\\r\n#(){}")) {
 			continue
 		}
 		candidates = append(candidates, completed{use: use, result: result})
@@ -186,6 +194,25 @@ func DetectSession(executionID, decisionID, sessionID string) (*eventschema.Enve
 		return nil, false, err
 	}
 	env, ok := FromToolEvents(executionID, decisionID, events)
+	return env, ok, nil
+}
+
+// DetectWindow uses only verifier calls and results from one bounded Claude
+// Code task. Association with a task snapshot is set by the caller.
+func DetectWindow(executionID, decisionID, root string, w WorkWindow) (*eventschema.Envelope, bool, error) {
+	events, err := toolcoach.Extract(toolcoach.ExtractOptions{
+		Root: root, SessionID: w.WorkID, Since: w.Start, Until: w.End, RequireComplete: true,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	inWindow := events[:0]
+	for _, event := range events {
+		if !event.Sidechain && event.SessionID == w.WorkID && w.Includes(event.Timestamp) {
+			inWindow = append(inWindow, event)
+		}
+	}
+	env, ok := fromToolEvents(executionID, decisionID, inWindow, true)
 	return env, ok, nil
 }
 
@@ -255,14 +282,14 @@ func isVerifier(ev toolcoach.ToolEvent) bool {
 }
 
 func verifierKind(command string) string {
-	c := strings.ToLower(strings.TrimSpace(command))
+	c := strings.Join(strings.Fields(strings.ToLower(command)), " ")
 	for _, candidate := range []struct{ prefix, kind string }{
 		{"go test", "go_test"}, {"go vet", "go_vet"}, {"golangci-lint", "golangci_lint"},
 		{"pytest", "pytest"}, {"python -m pytest", "pytest"}, {"npm test", "npm_test"},
 		{"npm run test", "npm_test"}, {"pnpm test", "pnpm_test"}, {"cargo test", "cargo_test"},
 		{"make test", "make_test"}, {"make verify", "make_verify"},
 	} {
-		if strings.HasPrefix(c, candidate.prefix) {
+		if c == candidate.prefix || strings.HasPrefix(c, candidate.prefix+" ") {
 			return candidate.kind
 		}
 	}
