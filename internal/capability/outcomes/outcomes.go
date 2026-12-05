@@ -133,10 +133,6 @@ func CorrelateDecisionLifecycle(env *eventschema.Envelope, history []*eventschem
 // FromToolEvents uses the last completed verifier after the final edit. Tool
 // output and command bodies are deliberately not copied into the event.
 func FromToolEvents(executionID, decisionID string, events []toolcoach.ToolEvent) (*eventschema.Envelope, bool) {
-	return fromToolEvents(executionID, decisionID, events, false)
-}
-
-func fromToolEvents(executionID, decisionID string, events []toolcoach.ToolEvent, scoped bool) (*eventschema.Envelope, bool) {
 	uses := map[string]toolcoach.ToolEvent{}
 	results := map[string]toolcoach.ToolEvent{}
 	var lastEdit time.Time
@@ -156,11 +152,7 @@ func fromToolEvents(executionID, decisionID string, events []toolcoach.ToolEvent
 	var candidates []completed
 	for id, use := range uses {
 		result, ok := results[id]
-		if !ok || !isVerifier(use) || result.Timestamp.Before(lastEdit) {
-			continue
-		}
-		if scoped && (id == "" || !use.Timestamp.After(lastEdit) || result.Timestamp.Before(use.Timestamp) ||
-			strings.ContainsAny(use.RawCommand, "&|;<>$`\\\r\n#(){}")) {
+		if !ok || id == "" || !isVerifier(use) || !use.Timestamp.After(lastEdit) || result.Timestamp.Before(use.Timestamp) {
 			continue
 		}
 		candidates = append(candidates, completed{use: use, result: result})
@@ -212,7 +204,7 @@ func DetectWindow(executionID, decisionID, root string, w WorkWindow) (*eventsch
 			inWindow = append(inWindow, event)
 		}
 	}
-	env, ok := fromToolEvents(executionID, decisionID, inWindow, true)
+	env, ok := FromToolEvents(executionID, decisionID, inWindow)
 	return env, ok, nil
 }
 
@@ -278,7 +270,9 @@ func isVerifier(ev toolcoach.ToolEvent) bool {
 	if !strings.EqualFold(ev.Name, "bash") {
 		return false
 	}
-	return verifierKind(ev.RawCommand) != ""
+	// A Bash tool result covers the whole command. A pipeline, command
+	// list, or shell expansion can obscure the recognized verifier's exit.
+	return !strings.ContainsAny(ev.RawCommand, "&|;<>$`\\\r\n#(){}") && verifierKind(ev.RawCommand) != ""
 }
 
 func verifierKind(command string) string {

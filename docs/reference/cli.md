@@ -3844,7 +3844,9 @@ tokenops outcome check-json exec-42 --file response.json --pointer /status --equ
   MCP before this distinction carry no channel and cannot be told apart from
   the operator's own.
 - `detect` reads a Claude Code session and records the result of the last
-  recognised verifier (a test run, say) after the final edit. With no
+  recognised verifier (a test run, say) started after the final edit. Run
+  the verifier as a standalone command so its tool result identifies its
+  exit status. Pipelines and command lists do not qualify. With no
   verifier after the last edit it fails and asks you to run tests or
   record a human outcome. To assess one Claude Code task, pass the
   execution ID from `tokenops story --intent` to `detect` and use the same
