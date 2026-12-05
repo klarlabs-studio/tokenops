@@ -17,7 +17,7 @@ import (
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
-// DetectCodexWindow reads direct Codex shell results from one bounded rollout
+// DetectCodexWindow reads verified Codex shell results from one bounded rollout
 // window. The caller associates the result with the observed task snapshot.
 func DetectCodexWindow(executionID, decisionID, root string, w WorkWindow) (*eventschema.Envelope, bool, error) {
 	if root == "" {
@@ -96,6 +96,11 @@ type codexVerifierLine struct {
 		Namespace string          `json:"namespace"`
 		CallID    string          `json:"call_id"`
 		Arguments string          `json:"arguments"`
+		Input     string          `json:"input"`
+		ThreadID  string          `json:"thread_id"`
+		Started   int64           `json:"started_at_ms"`
+		Completed int64           `json:"completed_at_ms"`
+		Item      json.RawMessage `json:"item"`
 		Output    json.RawMessage `json:"output"`
 	} `json:"payload"`
 }
@@ -103,6 +108,8 @@ type codexVerifierLine struct {
 func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, error) {
 	var events []toolcoach.ToolEvent
 	calls := make(map[string]toolcoach.ToolEvent)
+	batches := make(map[string]*codexVerifierBatch)
+	processes := make(map[string]*codexVerifierBatch)
 	pendingEdits := make(map[string]struct{ name, outputType string })
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)
@@ -115,7 +122,15 @@ func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, erro
 		if row.Type == "session_meta" && p.ID != "" && p.ID != w.WorkID {
 			return nil, fmt.Errorf("task session does not match the Codex rollout")
 		}
-		if row.Type != "response_item" || !w.Includes(row.Timestamp) || p.CallID == "" {
+		if !w.Includes(row.Timestamp) {
+			continue
+		}
+		if row.Type == "event_msg" && p.Type == "item_completed" && (len(batches) > 0 || len(processes) > 0) {
+			if observeCodexBatchCompletion(batches, processes, row, w) {
+				events = append(events, toolcoach.ToolEvent{Timestamp: row.Timestamp, Name: "edit"})
+			}
+		}
+		if row.Type != "response_item" || p.CallID == "" {
 			continue
 		}
 		switch p.Type {
@@ -128,6 +143,16 @@ func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, erro
 				return nil, fmt.Errorf("duplicate call in Codex verifier transcript")
 			}
 			calls[p.CallID] = event
+			if p.Type == "custom_tool_call" && p.Name == "exec" {
+				if batch, ok := codexBatchVerifier(p.Input); ok {
+					batch.id, batch.start = p.CallID, row.Timestamp
+					batches[p.CallID] = &batch
+					continue
+				}
+				if processes[codexBatchPoll(p.Input)] != nil {
+					continue
+				}
+			}
 			events = append(events, event)
 			if event.Name == "edit" {
 				pendingEdits[p.CallID] = struct{ name, outputType string }{p.Name, p.Type + "_output"}
@@ -137,7 +162,19 @@ func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, erro
 			if !found || row.Timestamp.Before(call.Timestamp) {
 				continue
 			}
-			if edit, pending := pendingEdits[p.CallID]; pending && edit.outputType == p.Type {
+			if batch := batches[p.CallID]; batch != nil && p.Type == "custom_tool_call_output" {
+				delete(batches, p.CallID)
+				processID := codexBatchProcess(p.Output)
+				switch {
+				case batch.valid && !batch.result.Timestamp.After(row.Timestamp):
+					events = append(events, batch.use, batch.result)
+				case !batch.seen && processID != "" && processes[processID] == nil:
+					batch.receipt = row.Timestamp
+					processes[processID] = batch
+				default:
+					events = append(events, toolcoach.ToolEvent{Timestamp: row.Timestamp, Name: "edit"})
+				}
+			} else if edit, pending := pendingEdits[p.CallID]; pending && edit.outputType == p.Type {
 				// A possibly mutating call overlaps any verifier that
 				// started before it returned.
 				if edit.name == "exec_command" {
@@ -157,8 +194,14 @@ func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, erro
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("read Codex verifier transcript: %w", err)
 	}
-	if len(pendingEdits) > 0 {
+	if len(pendingEdits) > 0 || len(batches) > 0 {
 		return nil, nil
+	}
+	for _, batch := range processes {
+		if !batch.valid {
+			return nil, nil
+		}
+		events = append(events, batch.use, batch.result)
 	}
 	return events, nil
 }
