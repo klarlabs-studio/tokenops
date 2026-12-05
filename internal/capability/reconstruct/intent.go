@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ type IntentTask struct {
 type IntentBlocker struct {
 	Kind       string    `json:"kind"`
 	Source     string    `json:"source"`
+	Provider   string    `json:"provider,omitempty"`
 	ObservedAt time.Time `json:"observed_at"`
 }
 
@@ -69,28 +71,39 @@ func (t IntentTask) Assess(events []*eventschema.Envelope) eventschema.OutcomeEv
 	return outcomes.Resolve(matched)
 }
 
-// IntentSource limits intent reconstruction to the supported local harnesses.
-func IntentSource(source string) bool {
-	switch source {
-	case "", "auto", string(agentdx.SourceClaudeCode), string(agentdx.SourceCodex):
-		return true
-	default:
-		return false
-	}
+var intentSources = []agentdx.Source{
+	agentdx.SourceClaudeCode,
+	agentdx.SourceCodex,
+	agentdx.SourceCursor,
+	agentdx.SourceOpencode,
+	agentdx.SourceCopilot,
 }
 
-// ReadIntent reads operator instructions for both supported harnesses.
+// IntentSource reports whether the source has a reader for local task intent.
+func IntentSource(source string) bool {
+	return source == "" || source == string(agentdx.SourceAuto) || slices.Contains(intentSources, agentdx.Source(source))
+}
+
+// ReadIntent reads primary operator instructions from local transcripts.
 func ReadIntent(w sessions.Window, now time.Time, limit int) ([]IntentTask, error) {
 	w.Role = agentdx.RolePrimary
 	if w.Root != "" || (w.Source != "" && w.Source != string(agentdx.SourceAuto)) {
 		units, err := sessions.Units(w, now)
 		return IntentTasks(units, limit), err
 	}
-	claude, codex := w, w
-	claude.Source, codex.Source = string(agentdx.SourceClaudeCode), string(agentdx.SourceCodex)
-	claudeUnits, claudeErr := sessions.Units(claude, now)
-	codexUnits, codexErr := sessions.Units(codex, now)
-	return IntentTasks(append(claudeUnits, codexUnits...), limit), errors.Join(claudeErr, codexErr)
+	// IDs come from each client's own namespace. Build units before mixing
+	// clients so an overlapping session ID cannot attach a blocker to another task.
+	var units []agentdx.Unit
+	errs := make([]error, 0, len(intentSources))
+	for _, source := range intentSources {
+		w.Source = string(source)
+		rows, err := sessions.Units(w, now)
+		units = append(units, rows...)
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return IntentTasks(units, limit), errors.Join(errs...)
 }
 
 // IntentTasks reconstructs recent tasks and snapshots their observed work
@@ -124,7 +137,7 @@ func IntentTasks(units []agentdx.Unit, limit int) []IntentTask {
 		workKey := fmt.Sprintf("%s\x00%s\x00%d", harness, t.SessionID, t.Start.UnixNano())
 		var blocker *IntentBlocker
 		if response.Status == agentdx.ResponseRateLimited && response.At.Before(end) {
-			blocker = &IntentBlocker{Kind: "rate_limit", Source: harness, ObservedAt: response.At}
+			blocker = &IntentBlocker{Kind: "rate_limit", Source: harness, Provider: response.Provider, ObservedAt: response.At}
 		}
 		out = append(out, IntentTask{
 			WorkID:      intentID("work", workKey),

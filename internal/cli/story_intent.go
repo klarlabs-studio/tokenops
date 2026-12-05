@@ -36,7 +36,7 @@ func (f intentScopeFlags) reference(cmd *cobra.Command, id string, at time.Time)
 		return reconstruct.IntentTask{}, nil, nil
 	}
 	if !reconstruct.IntentSource(f.source) {
-		return reconstruct.IntentTask{}, nil, fmt.Errorf("--story-source must be auto, claude-code or codex")
+		return reconstruct.IntentTask{}, nil, fmt.Errorf("--story-source must be auto, claude-code, codex, cursor, opencode, or copilot")
 	}
 	win := transcriptWindow(f.root, f.source, f.days, false)
 	tasks, readErr := reconstruct.ReadIntent(win, at, 0)
@@ -58,7 +58,7 @@ func (f intentScopeFlags) reference(cmd *cobra.Command, id string, at time.Time)
 
 func writeIntents(cmd *cobra.Command, win sessions.Window, dbPath string, limit int, jsonOut bool) error {
 	if !reconstruct.IntentSource(win.Source) {
-		return fmt.Errorf("--intent supports --source auto, claude-code and codex")
+		return fmt.Errorf("--intent supports --source auto, claude-code, codex, cursor, opencode, and copilot")
 	}
 	tasks, readErr := reconstruct.ReadIntent(win, time.Now(), limit)
 	if readErr != nil {
@@ -95,7 +95,7 @@ func writeIntents(cmd *cobra.Command, win sessions.Window, dbPath string, limit 
 	}
 	out := cmd.OutOrStdout()
 	if len(rows) == 0 {
-		fmt.Fprintln(out, "No Claude Code or Codex work observed in this window.")
+		fmt.Fprintln(out, "No coding tasks observed in this window.")
 	}
 	for _, row := range rows {
 		fmt.Fprintf(out, "%s · %s · %s\n", row.Harness, row.Start.Local().Format(time.DateTime), row.ExecutionID)
@@ -108,7 +108,11 @@ func writeIntents(cmd *cobra.Command, win sessions.Window, dbPath string, limit 
 			}
 		}
 		if row.Blocker != nil {
-			fmt.Fprintf(out, "  Blocker: Claude Code hit a rate limit (%s)\n", row.Blocker.ObservedAt.Local().Format(time.DateTime))
+			source := intentHarnessName(row.Blocker.Source)
+			if row.Blocker.Provider != "" {
+				source += " via " + row.Blocker.Provider
+			}
+			fmt.Fprintf(out, "  Blocker: %s hit a rate limit (%s)\n", source, row.Blocker.ObservedAt.Local().Format(time.DateTime))
 		}
 		fmt.Fprintf(out, "  Outcome: %s", row.Outcome.Result)
 		if row.Outcome.Assessment != "" {
@@ -117,4 +121,20 @@ func writeIntents(cmd *cobra.Command, win sessions.Window, dbPath string, limit 
 		fmt.Fprintln(out)
 	}
 	return nil
+}
+
+// intentHarnessName renders the clients that supply structured blockers.
+func intentHarnessName(source string) string {
+	switch source {
+	case "claude-code":
+		return "Claude Code"
+	case "codex":
+		return "Codex"
+	case "opencode":
+		return "OpenCode"
+	case "copilot":
+		return "GitHub Copilot CLI"
+	default:
+		return source
+	}
 }

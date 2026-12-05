@@ -307,3 +307,20 @@ func TestSessionDirsHonoursSince(t *testing.T) {
 		t.Errorf("SessionDirs with no bound = %v, %v; want both", all, err)
 	}
 }
+
+func TestLegacyAssistantResponseError(t *testing.T) {
+	path := mixedStore(t)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	const data = `{"role":"assistant","time":{"created":1790845260000,"completed":1790845261000},"error":{"name":"APIError","data":{"statusCode":429}}}`
+	if _, err := db.Exec(`INSERT INTO message VALUES ('limited','s1',?,?)`, ms(time.Minute), data); err != nil {
+		t.Fatal(err)
+	}
+	got := readAll(t, path, Options{Parts: true})["limited"]
+	if !got.Failed || !got.Completed || got.HTTPStatus != 429 {
+		t.Fatalf("legacy response metadata = %+v", got)
+	}
+}

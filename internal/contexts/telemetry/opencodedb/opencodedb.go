@@ -97,6 +97,11 @@ type Message struct {
 	Variant string
 	Cost    float64
 	Tokens  Tokens
+	// Failed and HTTPStatus are structured terminal assistant error metadata.
+	Failed     bool
+	HTTPStatus int
+	// Completed is set once the assistant message has finished.
+	Completed bool
 	// Root and CWD are the session's project directory and working
 	// directory. 2.x records one directory per session, given as both.
 	Root, CWD string

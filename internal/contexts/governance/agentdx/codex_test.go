@@ -174,3 +174,21 @@ func TestCodexWithholdsTextUnlessAsked(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexTerminalResponseStatus(t *testing.T) {
+	for _, tc := range []struct {
+		errorJSON string
+		want      ResponseStatus
+	}{
+		{`{"codex_error_info":"usage_limit_exceeded"}`, ResponseRateLimited},
+		{`{"codex_error_info":"rateLimitExceeded"}`, ResponseRateLimited},
+		{`{"codex_error_info":{"responseTooManyFailedAttempts":{"httpStatusCode":429}}}`, ResponseRateLimited},
+		{`{"codex_error_info":{"response_stream_disconnected":{"http_status_code":503}}}`, ResponseAPIError},
+		{`{"codex_error_info":"context_window_exceeded","message":"429"}`, ResponseAPIError},
+		{`null`, ResponseUnobserved},
+	} {
+		if got := codexTerminalStatus([]byte(tc.errorJSON)); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.errorJSON, got, tc.want)
+		}
+	}
+}

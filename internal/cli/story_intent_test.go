@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -417,5 +418,183 @@ func TestIntentReportsClaudeRateLimitSeparatelyFromOutcome(t *testing.T) {
 	}
 	if bytes.Contains(raw, []byte("private provider message")) || bytes.Contains(prose, []byte("private provider message")) {
 		t.Fatal("report retained the provider's raw error message")
+	}
+}
+
+func TestIntentReportsRateLimitsAcrossClients(t *testing.T) {
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	for _, tc := range []struct {
+		source, label, provider string
+	}{
+		{source: "codex", label: "Codex"},
+		{source: "copilot", label: "GitHub Copilot CLI"},
+		{source: "opencode", label: "OpenCode via openrouter", provider: "openrouter"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			root := t.TempDir()
+			write := seedProviderBlockerTranscript(t, root, tc.source, at)
+			if tc.source == "opencode" {
+				root = filepath.Join(root, "store.db")
+			}
+			db := filepath.Join(t.TempDir(), "events.db")
+			store, err := sqlite.Open(context.Background(), db, sqlite.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = store.Close() })
+			read := func() []struct {
+				reconstruct.IntentTask
+				Outcome eventschema.OutcomeEvent
+			} {
+				t.Helper()
+				var rows []struct {
+					reconstruct.IntentTask
+					Outcome eventschema.OutcomeEvent
+				}
+				output := runIntentTestCommand(t, newStoryCmd(&rootFlags{}), "--intent", "--json", "--root", root, "--source", tc.source, "--db", db)
+				if bytes.Contains(output, []byte("private error details")) {
+					t.Fatal("provider error contents escaped into story output")
+				}
+				if err := json.Unmarshal(output, &rows); err != nil {
+					t.Fatal(err)
+				}
+				if len(rows) != 2 {
+					t.Fatalf("got %d tasks, want 2", len(rows))
+				}
+				return rows
+			}
+
+			write(false)
+			rows := read()
+			blocker := rows[1].Blocker
+			if blocker == nil || blocker.Kind != "rate_limit" || blocker.Source != tc.source ||
+				blocker.Provider != tc.provider || !blocker.ObservedAt.Equal(at.Add(time.Second)) {
+				t.Fatalf("blocker = %+v", blocker)
+			}
+			if rows[1].Outcome.Result != eventschema.OutcomeUnknown || rows[0].Blocker != nil {
+				t.Fatalf("quota evidence changed an outcome or crossed task boundaries: %+v", rows)
+			}
+			prose := runIntentTestCommand(t, newStoryCmd(&rootFlags{}), "--intent", "--root", root, "--source", tc.source, "--db", db)
+			if !bytes.Contains(prose, []byte("Blocker: "+tc.label+" hit a rate limit")) {
+				t.Fatalf("missing client name in text report: %s", prose)
+			}
+
+			write(true)
+			if rows = read(); rows[1].Blocker != nil {
+				t.Fatalf("successful retry left stale blocker: %+v", rows[1].Blocker)
+			}
+		})
+	}
+}
+
+func seedProviderBlockerTranscript(t *testing.T, root, source string, at time.Time) func(bool) {
+	t.Helper()
+	const first = "Repair the checkout timeout"
+	const next = "New task: audit billing"
+	if source == "opencode" {
+		return func(recovered bool) {
+			t.Helper()
+			db, err := sql.Open("sqlite", filepath.Join(root, "store.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			exec := func(statement string, args ...any) {
+				t.Helper()
+				if _, err := db.Exec(statement, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(`CREATE TABLE IF NOT EXISTS session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, time_created INTEGER, data TEXT)`)
+			add := func(offset time.Duration, kind, data string) {
+				t.Helper()
+				stamp := at.Add(offset).UnixMilli()
+				exec(`INSERT OR REPLACE INTO session_message VALUES (?, ?, ?, ?, ?)`, stamp, intentTestSession, kind, stamp, data)
+			}
+			add(0, "user", fmt.Sprintf(`{"text":%q}`, first))
+			add(time.Second, "assistant", `{"model":{"providerID":"openrouter","id":"fixture"},"error":{"type":"api","status":429,"message":"private error details"}}`)
+			// A persisted retry and an incomplete assistant row don't clear the blocker.
+			add(time.Second*2, "assistant", `{"retry":{"attempt":1,"error":{"status":429}}}`)
+			add(2*time.Minute, "user", fmt.Sprintf(`{"text":%q}`, next))
+			if recovered {
+				add(3*time.Second, "assistant", fmt.Sprintf(`{"time":{"completed":%d}}`, at.Add(3*time.Second).UnixMilli()))
+			}
+		}
+	}
+
+	var path string
+	var wrap func(time.Time, string, string) string
+	var promptKind, errorKind, replyKind string
+	var prompt, failure, reply string
+	if source == "codex" {
+		path = filepath.Join(root, "rollout-"+at.Format("2006-01-02T15-04-05")+"-"+intentTestSession+".jsonl")
+		wrap = func(at time.Time, kind, data string) string {
+			channel := "event_msg"
+			if kind == "message" || kind == "function_call" {
+				channel = "response_item"
+			}
+			return fmt.Sprintf(`{"timestamp":%q,"type":%q,"payload":{"type":%q,%s}}`, at.Format(time.RFC3339), channel, kind, data)
+		}
+		promptKind, errorKind, replyKind = "message", "task_complete", "function_call"
+		prompt = `"role":"user","content":[{"type":"input_text","text":%q}]`
+		failure = `"error":{"codex_error_info":{"response_too_many_failed_attempts":{"http_status_code":429}},"message":"private error details"}`
+		reply = `"name":"read","call_id":"read-1"`
+	} else {
+		path = filepath.Join(root, intentTestSession, "events.jsonl")
+		wrap = func(at time.Time, kind, data string) string {
+			return fmt.Sprintf(`{"timestamp":%q,"type":%q,"data":{%s}}`, at.Format(time.RFC3339), kind, data)
+		}
+		promptKind, errorKind, replyKind = "user.message", "session.error", "assistant.message"
+		prompt = `"content":%q`
+		failure = `"errorType":"quota","message":"private error details"`
+		reply = `"content":"done"`
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return func(recovered bool) {
+		t.Helper()
+		lines := []string{
+			wrap(at, promptKind, fmt.Sprintf(prompt, first)),
+			wrap(at.Add(time.Second), errorKind, failure),
+		}
+		if recovered {
+			lines = append(lines, wrap(at.Add(3*time.Second), replyKind, reply))
+		}
+		lines = append(lines, wrap(at.Add(2*time.Minute), promptKind, fmt.Sprintf(prompt, next)))
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestIntentAutoKeepsClientSessionIDsSeparate(t *testing.T) {
+	home := t.TempDir()
+	codexHome, copilotHome := filepath.Join(home, "codex"), filepath.Join(home, "copilot")
+	t.Setenv("CODEX_HOME", codexHome)
+	t.Setenv("COPILOT_HOME", copilotHome)
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	seedProviderBlockerTranscript(t, filepath.Join(codexHome, "sessions"), "codex", at)(false)
+	seedProviderBlockerTranscript(t, filepath.Join(copilotHome, "session-state"), "copilot", at)(true)
+
+	var tasks []reconstruct.IntentTask
+	output := runIntentTestCommand(t, newStoryCmd(&rootFlags{}), "--intent", "--json")
+	if err := json.Unmarshal(output, &tasks); err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 4 {
+		t.Fatalf("got %d tasks, want 4 across both clients", len(tasks))
+	}
+	blocked := 0
+	for _, task := range tasks {
+		if task.Blocker != nil {
+			blocked++
+			if task.Harness != "codex" || task.Blocker.Source != "codex" {
+				t.Fatalf("blocker crossed clients: %+v", task)
+			}
+		}
+	}
+	if blocked != 1 {
+		t.Fatalf("got %d blocked tasks, want 1", blocked)
 	}
 }

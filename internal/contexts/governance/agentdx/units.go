@@ -122,8 +122,9 @@ type Unit struct {
 
 // ModelResponse is a timestamped response status without message contents.
 type ModelResponse struct {
-	At     time.Time
-	Status ResponseStatus
+	Provider string
+	At       time.Time
+	Status   ResponseStatus
 }
 
 // SpanKind names what a recorded interval was spent on.
@@ -250,6 +251,9 @@ func sessionUnits(records []Record) []Unit {
 		if inUnit && r.Kind != KindPrompt && r.At.After(cur.LastActivity) {
 			cur.LastActivity = r.At
 		}
+		if inUnit && r.ResponseStatus != ResponseUnobserved {
+			cur.LastResponse = ModelResponse{At: r.At, Status: r.ResponseStatus, Provider: r.Provider}
+		}
 		switch r.Kind {
 		case KindToolResult:
 			if inUnit {
@@ -291,9 +295,6 @@ func sessionUnits(records []Record) []Unit {
 				continue
 			}
 			cur.End = r.At
-			if r.ResponseStatus != ResponseUnobserved {
-				cur.LastResponse = ModelResponse{At: r.At, Status: r.ResponseStatus}
-			}
 			timing.turn(r)
 			// The entries after a request's first repeat its usage: they
 			// are not further turns.

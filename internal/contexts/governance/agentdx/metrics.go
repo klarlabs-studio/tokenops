@@ -44,7 +44,11 @@ const (
 	// Code's turn_duration entry, Codex's task_complete event. It is the
 	// only explicit completion evidence a transcript carries.
 	KindTurnEnd RecordKind = "turn_end"
+	// KindModelError records a failed request without counting it as an assistant turn.
+	KindModelError RecordKind = "model_error"
 )
+
+const httpStatusTooManyRequests = 429
 
 // ResponseStatus is the structured result of a primary model request.
 type ResponseStatus uint8

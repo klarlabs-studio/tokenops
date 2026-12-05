@@ -22,7 +22,7 @@ type VerifyDeps struct {
 }
 
 type verifyInput struct {
-	Intent       bool   `json:"intent,omitempty" jsonschema:"description=Compare bounded Codex and Claude Code tasks with explicit snapshot assessments."`
+	Intent       bool   `json:"intent,omitempty" jsonschema:"description=Compare bounded coding tasks with explicit snapshot assessments."`
 	Days         int    `json:"days,omitempty" jsonschema:"description=Window in days (default 30)."`
 	All          bool   `json:"all,omitempty" jsonschema:"description=Read every transcript and event on disk. Overrides days."`
 	ExperimentID string `json:"experiment_id,omitempty" jsonschema:"description=Optional execution-linked experiment to compare; defaults to the only comparable trial, or the most recent."`

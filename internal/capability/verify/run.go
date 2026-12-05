@@ -31,7 +31,7 @@ type Window struct {
 	// IdleGap is the pause that starts a new attempt; zero takes the
 	// default.
 	IdleGap time.Duration
-	// Intent compares the bounded Codex and Claude Code tasks from story --intent.
+	// Intent compares the bounded coding tasks from story --intent.
 	Intent bool
 	// EventReadTimeout limits store reads after transcript reconstruction.
 	// Zero uses the caller's context deadline alone.

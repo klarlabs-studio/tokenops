@@ -93,12 +93,13 @@ type codexLine struct {
 	Timestamp string `json:"timestamp"`
 	Type      string `json:"type"`
 	Payload   struct {
-		ID      string `json:"id"`
-		Type    string `json:"type"`
-		Role    string `json:"role"`
-		Name    string `json:"name"`
-		CallID  string `json:"call_id"`
-		Message string `json:"message"`
+		ID      string          `json:"id"`
+		Type    string          `json:"type"`
+		Role    string          `json:"role"`
+		Name    string          `json:"name"`
+		CallID  string          `json:"call_id"`
+		Message string          `json:"message"`
+		Error   json.RawMessage `json:"error"`
 		// Source is set on session_meta: "vscode", "cli", or an object
 		// naming the subagent the session runs as.
 		Source json.RawMessage `json:"source"`
@@ -236,9 +237,11 @@ func (c *codexReader) line(b []byte) {
 			emit(&c.eventPrompts, base)
 		case "turn_aborted":
 			base.Kind = KindInterrupt
+			base.ResponseStatus = codexTerminalStatus(e.Payload.Error)
 			emit(&c.out, base)
-		case "task_complete":
+		case "task_complete", "turn_complete":
 			base.Kind = KindTurnEnd
+			base.ResponseStatus = codexTerminalStatus(e.Payload.Error)
 			base.DurationMs = e.Payload.DurationMs
 			if e.Payload.TTFTMs != nil {
 				base.TTFTMs, base.TTFTRecorded = *e.Payload.TTFTMs, true
@@ -255,6 +258,7 @@ func (c *codexReader) line(b []byte) {
 			// tools (apply_patch among them); reading function_call
 			// alone missed most of a session's calls.
 			base.Kind = KindToolUse
+			base.ResponseStatus = ResponseReceived
 			base.ToolName = e.Payload.Name
 			base.CallID = e.Payload.CallID
 			base.FilePath = codexFilePath(e.Payload.Content)
@@ -269,6 +273,7 @@ func (c *codexReader) line(b []byte) {
 			switch {
 			case strings.EqualFold(e.Payload.Role, "assistant"):
 				base.Kind = KindAssistantTurn
+				base.ResponseStatus = ResponseReceived
 				base.Model, base.Effort = c.model, c.effort
 				base.InputTokens = c.pendingContext
 				c.pendingContext = 0
@@ -293,6 +298,36 @@ func (c *codexReader) line(b []byte) {
 			}
 		}
 	}
+}
+
+// Codex persists terminal turn events even when transient error events are omitted.
+func codexTerminalStatus(raw json.RawMessage) ResponseStatus {
+	var failure *struct {
+		Info json.RawMessage `json:"codex_error_info"`
+	}
+	if json.Unmarshal(raw, &failure) != nil || failure == nil {
+		return ResponseUnobserved
+	}
+	var code string
+	_ = json.Unmarshal(failure.Info, &code)
+	switch code {
+	case "rate_limit_exceeded", "usage_limit_exceeded", "rateLimitExceeded", "usageLimitExceeded":
+		return ResponseRateLimited
+	}
+	var detail map[string]struct {
+		Status       int `json:"http_status_code"`
+		LegacyStatus int `json:"httpStatusCode"`
+	}
+	_ = json.Unmarshal(failure.Info, &detail)
+	for _, key := range []string{
+		"http_connection_failed", "response_stream_connection_failed", "response_stream_disconnected", "response_too_many_failed_attempts",
+		"httpConnectionFailed", "responseStreamConnectionFailed", "responseStreamDisconnected", "responseTooManyFailedAttempts",
+	} {
+		if status := detail[key]; status.Status == httpStatusTooManyRequests || status.LegacyStatus == httpStatusTooManyRequests {
+			return ResponseRateLimited
+		}
+	}
+	return ResponseAPIError
 }
 
 // records returns what the rollout yields so far, in time order, without

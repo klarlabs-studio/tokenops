@@ -148,8 +148,11 @@ func hasTable(db *sql.DB, name string) bool {
 // v2Data is the JSON on a session_message row; which fields are set
 // depends on its type.
 type v2Data struct {
-	Text  string `json:"text"`
-	Model struct {
+	Error  json.RawMessage `json:"error"`
+	Finish string          `json:"finish"`
+	Time   completionTime  `json:"time"`
+	Text   string          `json:"text"`
+	Model  struct {
 		ProviderID string `json:"providerID"`
 		ID         string `json:"id"`
 		Variant    string `json:"variant"`
@@ -220,6 +223,7 @@ func readV2(db *sql.DB, opts opencodedb.Options, seen map[string]bool, visit fun
 				CacheRead: d.Tokens.Cache.Read, CacheWrite: d.Tokens.Cache.Write,
 			},
 		}
+		setAssistantResult(&m, d.Error, d.Finish, d.Time)
 		if opts.Parts {
 			if m.Role == opencodedb.User && strings.TrimSpace(d.Text) != "" {
 				m.Text = []string{d.Text}
@@ -242,6 +246,34 @@ func readV2(db *sql.DB, opts opencodedb.Options, seen map[string]bool, visit fun
 	return rows.Err()
 }
 
+type completionTime struct {
+	Created   int64 `json:"created"`
+	Completed int64 `json:"completed"`
+}
+
+func setAssistantResult(m *opencodedb.Message, raw json.RawMessage, finish string, when completionTime) {
+	if m.Role != opencodedb.Assistant {
+		return
+	}
+	m.Completed = when.Completed > 0
+	m.Failed = finish == "error"
+	var failure *struct {
+		Status int    `json:"status"`
+		Name   string `json:"name"`
+		Data   struct {
+			StatusCode int `json:"statusCode"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &failure) != nil || failure == nil {
+		return
+	}
+	m.Failed = true
+	m.HTTPStatus = failure.Status
+	if m.HTTPStatus == 0 && failure.Name == "APIError" {
+		m.HTTPStatus = failure.Data.StatusCode
+	}
+}
+
 // v1Message is the JSON on a 1.x message row.
 type v1Message struct {
 	Role       string  `json:"role"`
@@ -252,10 +284,10 @@ type v1Message struct {
 	Model      struct {
 		ProviderID string `json:"providerID"`
 	} `json:"model"`
-	Time struct {
-		Created int64 `json:"created"`
-	} `json:"time"`
-	Path struct {
+	Time   completionTime  `json:"time"`
+	Error  json.RawMessage `json:"error"`
+	Finish string          `json:"finish"`
+	Path   struct {
 		CWD  string `json:"cwd"`
 		Root string `json:"root"`
 	} `json:"path"`
@@ -340,6 +372,7 @@ func readV1(db *sql.DB, opts opencodedb.Options, seen map[string]bool, visit fun
 				CacheRead: d.Tokens.Cache.Read, CacheWrite: d.Tokens.Cache.Write,
 			},
 		}
+		setAssistantResult(&m, d.Error, d.Finish, d.Time)
 		p := parts[id]
 		if p != nil {
 			m.Text, m.Tools = p.text, p.tools
