@@ -1,0 +1,208 @@
+package outcomes
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	toolcoach "go.klarlabs.de/tokenops/internal/contexts/coaching/tools"
+	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/codexhome"
+	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/codexrollout"
+	"go.klarlabs.de/tokenops/pkg/eventschema"
+)
+
+// DetectCodexWindow reads direct Codex shell results from one bounded rollout
+// window. The caller associates the result with the observed task snapshot.
+func DetectCodexWindow(executionID, decisionID, root string, w WorkWindow) (*eventschema.Envelope, bool, error) {
+	if root == "" {
+		var err error
+		root, err = codexhome.SessionsDir()
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	path, err := findCodexRollout(root, w.WorkID)
+	if err != nil || path == "" {
+		return nil, false, err
+	}
+	f, err := codexrollout.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = f.Close() }()
+	events, err := codexVerifierEvents(f, w)
+	if err != nil {
+		return nil, false, err
+	}
+	env, ok := fromToolEvents(executionID, decisionID, "codex_rollout", events)
+	return env, ok, nil
+}
+
+func findCodexRollout(root, session string) (string, error) {
+	if session == "" {
+		return "", nil
+	}
+	var plain, compressed string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.Type().IsRegular() || !codexrollout.IsRolloutName(path) {
+			return nil
+		}
+		id, ok := codexrollout.SessionID(path)
+		if !ok || (id != session && !strings.HasSuffix(id, "-"+session)) {
+			return nil
+		}
+		candidate := &plain
+		if codexrollout.IsCompressed(path) {
+			candidate = &compressed
+		}
+		if *candidate != "" {
+			return fmt.Errorf("multiple Codex rollouts match this task's session")
+		}
+		*candidate = path
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if plain != "" && compressed != "" && strings.TrimSuffix(compressed, ".zst") != plain {
+		return "", fmt.Errorf("multiple Codex rollouts match this task's session")
+	}
+	if plain != "" {
+		return plain, nil
+	}
+	return compressed, nil
+}
+
+// Match the runner's terminal envelope from its first line. Output may
+// contain arbitrary text, including lines resembling the runner's header.
+var codexExitHeader = regexp.MustCompile(`\AChunk ID: [0-9a-f]+\r?\nWall time: [0-9]+(?:\.[0-9]+)? seconds?\r?\nProcess exited with code (0|[1-9][0-9]{0,2})\r?\n(?:(?:Original token count: [0-9]+\r?\n)?Output:|Final output:)\r?\n`)
+
+type codexVerifierLine struct {
+	Timestamp time.Time `json:"timestamp"`
+	Type      string    `json:"type"`
+	Payload   struct {
+		Type      string          `json:"type"`
+		ID        string          `json:"id"`
+		Name      string          `json:"name"`
+		Namespace string          `json:"namespace"`
+		CallID    string          `json:"call_id"`
+		Arguments string          `json:"arguments"`
+		Output    json.RawMessage `json:"output"`
+	} `json:"payload"`
+}
+
+func codexVerifierEvents(f io.Reader, w WorkWindow) ([]toolcoach.ToolEvent, error) {
+	var events []toolcoach.ToolEvent
+	calls := make(map[string]toolcoach.ToolEvent)
+	pendingEdits := make(map[string]struct{ name, outputType string })
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 64<<10), 8<<20)
+	for scanner.Scan() {
+		var row codexVerifierLine
+		if err := json.Unmarshal(scanner.Bytes(), &row); err != nil {
+			return nil, fmt.Errorf("invalid JSON in Codex verifier transcript")
+		}
+		p := row.Payload
+		if row.Type == "session_meta" && p.ID != "" && p.ID != w.WorkID {
+			return nil, fmt.Errorf("task session does not match the Codex rollout")
+		}
+		if row.Type != "response_item" || !w.Includes(row.Timestamp) || p.CallID == "" {
+			continue
+		}
+		switch p.Type {
+		case "function_call", "custom_tool_call":
+			event, ok := row.verifierCall()
+			if !ok {
+				continue
+			}
+			if _, exists := calls[p.CallID]; exists {
+				return nil, fmt.Errorf("duplicate call in Codex verifier transcript")
+			}
+			calls[p.CallID] = event
+			events = append(events, event)
+			if event.Name == "edit" {
+				pendingEdits[p.CallID] = struct{ name, outputType string }{p.Name, p.Type + "_output"}
+			}
+		case "function_call_output", "custom_tool_call_output":
+			call, found := calls[p.CallID]
+			if !found || row.Timestamp.Before(call.Timestamp) {
+				continue
+			}
+			if edit, pending := pendingEdits[p.CallID]; pending && edit.outputType == p.Type {
+				// A possibly mutating call overlaps any verifier that
+				// started before it returned.
+				if edit.name == "exec_command" {
+					if _, completed := row.verifierResult(); !completed {
+						continue
+					}
+				}
+				delete(pendingEdits, p.CallID)
+				events = append(events, toolcoach.ToolEvent{Timestamp: row.Timestamp, Name: "edit"})
+			} else if call.Name == "bash" {
+				if result, ok := row.verifierResult(); ok {
+					events = append(events, result)
+				}
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read Codex verifier transcript: %w", err)
+	}
+	if len(pendingEdits) > 0 {
+		return nil, nil
+	}
+	return events, nil
+}
+
+func (row codexVerifierLine) verifierCall() (toolcoach.ToolEvent, bool) {
+	p := row.Payload
+	ev := toolcoach.ToolEvent{Timestamp: row.Timestamp, ToolUseID: p.CallID}
+	switch p.Name {
+	case "exec_command":
+		if p.Type != "function_call" || (p.Namespace != "" && p.Namespace != "functions") {
+			return ev, false
+		}
+		var args struct {
+			Command string `json:"cmd"`
+		}
+		if json.Unmarshal([]byte(p.Arguments), &args) == nil {
+			ev.Name, ev.RawCommand = "bash", args.Command
+		}
+		if !isVerifier(ev) {
+			// An arbitrary shell command may have edited files.
+			ev.Name, ev.RawCommand = "edit", ""
+		}
+	case "apply_patch", "exec":
+		// A patch or an opaque batch may have edited files.
+		ev.Name = "edit"
+	default:
+		return ev, false
+	}
+	return ev, true
+}
+
+func (row codexVerifierLine) verifierResult() (toolcoach.ToolEvent, bool) {
+	p := row.Payload
+	if p.Type != "function_call_output" || (p.Name != "" && p.Name != "exec_command") ||
+		(p.Namespace != "" && p.Namespace != "functions") {
+		return toolcoach.ToolEvent{}, false
+	}
+	var output string
+	if json.Unmarshal(p.Output, &output) != nil {
+		return toolcoach.ToolEvent{}, false
+	}
+	match := codexExitHeader.FindStringSubmatch(output)
+	if match == nil {
+		return toolcoach.ToolEvent{}, false
+	}
+	return toolcoach.ToolEvent{Timestamp: row.Timestamp, ToolUseID: p.CallID, IsResult: true, IsError: match[1] != "0"}, true
+}

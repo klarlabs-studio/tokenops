@@ -677,3 +677,63 @@ func TestGeminiIntentReplaysSavedConversation(t *testing.T) {
 		t.Fatal("notification text or discarded message escaped the transcript reader")
 	}
 }
+
+func TestDetectCodexIntentStoresScopedVerifierEvidence(t *testing.T) {
+	root := t.TempDir()
+	db := filepath.Join(t.TempDir(), "events.db")
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	path := filepath.Join(root, "rollout-"+at.Format("2006-01-02T15-04-05")+"-"+intentTestSession+".jsonl")
+	row := func(offset int, kind, payload string) string {
+		ts := at.Add(time.Duration(offset) * time.Second).Format(time.RFC3339)
+		return fmt.Sprintf(`{"timestamp":%q,"type":%q,"payload":%s}`, ts, kind, payload)
+	}
+	output := "Chunk ID: fee2\nWall time: 0.1 seconds\nProcess exited with code 0\nFinal output:\nprivate verifier output"
+	lines := []string{
+		row(0, "session_meta", fmt.Sprintf(`{"id":%q}`, intentTestSession)),
+		row(1, "response_item", `{"type":"message","role":"user","content":[{"type":"input_text","text":"Repair checkout timeout handling"}]}`),
+		row(2, "response_item", `{"type":"function_call","name":"exec_command","call_id":"test-call","arguments":"{\"cmd\":\"go test ./checkout -run TestPrivateLabel\"}"}`),
+		row(3, "response_item", fmt.Sprintf(`{"type":"function_call_output","call_id":"test-call","output":%q}`, output)),
+		row(4, "event_msg", `{"type":"task_complete"}`),
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := sqlite.Open(context.Background(), db, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	type view struct {
+		reconstruct.IntentTask
+		Outcome eventschema.OutcomeEvent
+	}
+	read := func() view {
+		t.Helper()
+		var rows []view
+		raw := runIntentTestCommand(t, newStoryCmd(&rootFlags{}), "--intent", "--json", "--root", root, "--source", "codex", "--db", db)
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 {
+			t.Fatalf("got %d tasks, want 1", len(rows))
+		}
+		return rows[0]
+	}
+	initial := read()
+	if initial.Outcome.Result != eventschema.OutcomeUnknown {
+		t.Fatalf("initial outcome = %s, want unknown", initial.Outcome.Result)
+	}
+	raw := runIntentTestCommand(t, newOutcomeDetectCmd(), initial.ExecutionID, "--story-root", root, "--story-source", "codex", "--db", db)
+	for _, withheld := range []string{"Repair checkout", "TestPrivateLabel", "private verifier output"} {
+		if bytes.Contains(raw, []byte(withheld)) {
+			t.Fatalf("outcome retained %q", withheld)
+		}
+	}
+	if !bytes.Contains(raw, []byte(`"codex_rollout"`)) {
+		t.Fatal("outcome is missing Codex verifier provenance")
+	}
+	after := read().Outcome
+	if after.Result != eventschema.OutcomeAchieved || after.Assessment != eventschema.OutcomeVerification {
+		t.Fatalf("unexpected assessed outcome: %+v", after)
+	}
+}
