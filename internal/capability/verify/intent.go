@@ -53,7 +53,15 @@ func (j *intentJoin) link(env *eventschema.Envelope) *eventschema.Envelope {
 		return nil
 	}
 	if env.Correlation.Experiment != "" {
-		return env
+		// An experiment ID does not identify the execution that received
+		// treatment. Keep lifecycle records so unlinked assignments still
+		// prevent a randomized comparison.
+		if _, ok := env.Payload.(*eventschema.ExperimentEvent); !ok {
+			return nil
+		}
+		metadata := *env
+		metadata.Association.Actor = ""
+		return &metadata
 	}
 	actor := env.Association.Actor
 	var source string
