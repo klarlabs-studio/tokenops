@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -161,9 +162,15 @@ def record_outcome(tokenops, directory, report):
         if len(tasks) != 1:
             return "missing_or_ambiguous_task"
         execution = tasks[0]["execution_id"]
-        recorded = cli_json(outcome + [execution, "--file", str(verdict), "--pointer", "/status",
+        if not isinstance(execution, str) or not re.fullmatch(r"exec:intent:[0-9a-f]{32}", execution):
+            return "invalid_execution_id"
+        # Rebuild the CLI operand from the numeric digest. Transcript output
+        # never supplies the executable, options, or arbitrary argument text.
+        digest = int(execution.removeprefix("exec:intent:"), 16)
+        execution_operand = f"exec:intent:{digest:032x}"
+        recorded = cli_json(outcome + ["--file", str(verdict), "--pointer", "/status",
                                        "--equals", "pass", "--db", str(db), "--story-root",
-                                       str(root), "--story-source", source])
+                                       str(root), "--story-source", source, "--", execution_operand])
         selected = [task["outcome"] for task in cli_json(story + ["--db", str(db)])
                     if task["execution_id"] == execution]
         if len(selected) != 1 or selected[0]["result"] != recorded["result"]:
