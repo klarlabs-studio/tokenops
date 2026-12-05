@@ -182,8 +182,10 @@ type rawEntry struct {
 	SessionID string `json:"sessionId"`
 	IsCompact bool   `json:"isCompactSummary"`
 	// IsSidechain marks an entry a subagent wrote.
-	IsSidechain bool   `json:"isSidechain"`
-	RequestID   string `json:"requestId"`
+	IsSidechain bool            `json:"isSidechain"`
+	RequestID   string          `json:"requestId"`
+	IsAPIError  bool            `json:"isApiErrorMessage"`
+	APIError    json.RawMessage `json:"error"`
 	// DurationMs is set on a system turn_duration entry: the harness's
 	// own measure of the turn that just ended.
 	DurationMs int64 `json:"durationMs"`
@@ -339,6 +341,16 @@ func appendTranscriptLine(out []Record, line []byte, since time.Time, withText b
 	case "assistant":
 		turn := base
 		turn.Kind = KindAssistantTurn
+		if !e.IsSidechain {
+			switch {
+			case !e.IsAPIError:
+				turn.ResponseStatus = ResponseReceived
+			case string(e.APIError) == `"rate_limit"`:
+				turn.ResponseStatus = ResponseRateLimited
+			default:
+				turn.ResponseStatus = ResponseAPIError
+			}
+		}
 		turn.RequestID = firstNonEmpty(e.RequestID, e.Message.ID)
 		turn.Model = e.Message.Model
 		turn.Effort = normEffort(e.Effort)

@@ -17,14 +17,22 @@ import (
 // IntentTask is the local display of intent and the observed interval
 // that can be assessed. The text is never included in an outcome event.
 type IntentTask struct {
-	WorkID      string       `json:"work_id"`
-	ExecutionID string       `json:"execution_id"`
-	SessionID   string       `json:"session_id"`
-	Harness     string       `json:"harness"`
-	Start       time.Time    `json:"start"`
-	End         time.Time    `json:"end_exclusive"`
-	Boundary    string       `json:"boundary"`
-	Intent      story.Intent `json:"intent"`
+	WorkID      string         `json:"work_id"`
+	ExecutionID string         `json:"execution_id"`
+	SessionID   string         `json:"session_id"`
+	Harness     string         `json:"harness"`
+	Start       time.Time      `json:"start"`
+	End         time.Time      `json:"end_exclusive"`
+	Boundary    string         `json:"boundary"`
+	Intent      story.Intent   `json:"intent"`
+	Blocker     *IntentBlocker `json:"blocker,omitempty"`
+}
+
+// IntentBlocker is a harness observation about execution, separate from its outcome.
+type IntentBlocker struct {
+	Kind       string    `json:"kind"`
+	Source     string    `json:"source"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
 // Window returns the usage scope of this particular observed snapshot.
@@ -99,9 +107,13 @@ func IntentTasks(units []agentdx.Unit, limit int) []IntentTask {
 		}
 		key := [2]string{harness, t.SessionID}
 		end := t.End
+		var response agentdx.ModelResponse
 		for _, u := range t.Units {
 			if u.LastActivity.After(end) {
 				end = u.LastActivity
+			}
+			if !u.LastResponse.At.IsZero() && !u.LastResponse.At.Before(response.At) {
+				response = u.LastResponse
 			}
 		}
 		end = end.Add(time.Nanosecond)
@@ -110,11 +122,15 @@ func IntentTasks(units []agentdx.Unit, limit int) []IntentTask {
 		}
 		seen[key] = t.Start
 		workKey := fmt.Sprintf("%s\x00%s\x00%d", harness, t.SessionID, t.Start.UnixNano())
+		var blocker *IntentBlocker
+		if response.Status == agentdx.ResponseRateLimited && response.At.Before(end) {
+			blocker = &IntentBlocker{Kind: "rate_limit", Source: harness, ObservedAt: response.At}
+		}
 		out = append(out, IntentTask{
 			WorkID:      intentID("work", workKey),
 			ExecutionID: intentID("exec", fmt.Sprintf("%s\x00%d", workKey, end.UnixNano())),
 			SessionID:   t.SessionID, Harness: harness, Start: t.Start, End: end,
-			Boundary: string(t.Boundary), Intent: story.IntentOf(t),
+			Boundary: string(t.Boundary), Intent: story.IntentOf(t), Blocker: blocker,
 		})
 		if limit > 0 && len(out) >= limit {
 			break

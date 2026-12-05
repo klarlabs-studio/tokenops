@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **story:** `tokenops story --intent` shows when a Claude Code task's last recorded model request hit a rate limit, alongside the separately assessed outcome.
+
 ### Fixed
 
 - **status line:** Claude's five-hour share no longer swings between an old and a current figure with several Claude Code sessions open. A session whose last request came before the current five-hour window reports no five-hour window at all, and that cleared the stored one. The next idle session's older, lower share then took its place, and the active session's figure put it back: the share swung between 7% and 15% for hours. A session that reports no window now leaves the stored one in place until it resets.

@@ -78,7 +78,8 @@ paths or session ids. --model and --role choose the instructions, the
 same filters tokenops_sessions takes.
 
 --intent shows the inferred or stated task, subsequent corrections and
-the separately assessed outcome for Claude Code and Codex. Use the
+the separately assessed outcome for Claude Code and Codex. It also shows
+when a Claude Code task's last model request hit a rate limit. Use the
 execution ID with 'tokenops outcome record' to assess the observed window.`,
 		Args: cobra.NoArgs,
 		PreRunE: func(_ *cobra.Command, _ []string) error {

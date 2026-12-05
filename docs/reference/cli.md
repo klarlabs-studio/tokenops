@@ -2845,7 +2845,11 @@ keeps it when a resumed session starts with an acknowledgment such as
 revise it. You can state intent in ordinary language, use `Intent: …` to
 label it explicitly, or use `New task: …` to mark a change of work. Idle
 boundaries and language cues are heuristic, so review the intent and work
-window before assessing it.
+window before assessing it. When a Claude Code task's last recorded model
+request hits a rate limit, the report shows when it happened. The JSON view
+includes a `blocker` with its kind, transcript source and timestamp. The
+blocker describes the observed execution, and the outcome is assessed
+separately.
 
 Use the execution ID shown by `story --intent` to assess the observed
 window. For example, an exploratory task can be achieved once it answers

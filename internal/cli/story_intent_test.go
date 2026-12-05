@@ -351,3 +351,71 @@ func TestDetectIntentUsesOnlyCompletedVerifiersWithinTask(t *testing.T) {
 		t.Fatalf("unexpected assessed outcomes: %+v, %+v", rows[0].Outcome, rows[1].Outcome)
 	}
 }
+
+func TestIntentReportsClaudeRateLimitSeparatelyFromOutcome(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "project")
+	if err := os.Mkdir(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	var lines []string
+	add := func(offset int, fields string) {
+		lines = append(lines, fmt.Sprintf(`{"timestamp":%q,"sessionId":%q,%s}`,
+			at.Add(time.Duration(offset)*time.Second).Format(time.RFC3339), intentTestSession, fields))
+	}
+	const limit = `"type":"assistant","isApiErrorMessage":true,"error":"rate_limit","message":{"content":[{"type":"text","text":"private provider message"}]}`
+	add(0, `"type":"user","message":{"content":"Repair checkout timeout handling"}`)
+	add(1, limit)
+	add(2, `"type":"assistant","isSidechain":true,"message":{"content":"Background response"}`)
+	add(3, `"type":"user","message":{"content":"New task: Repair billing error handling"}`)
+	add(4, limit)
+	add(5, `"type":"user","message":{"content":"Go ahead"}`)
+	add(6, `"type":"assistant","message":{"content":"Earlier you hit a rate limit; billing is fixed."}`)
+	add(7, `"type":"user","message":{"content":"New task: Update order handling"}`)
+	add(8, `"type":"assistant","error":"rate_limit","message":{"content":"Example quoted rate limit."}`)
+	add(9, `"type":"user","message":{"content":"New task: Update order status validation"}`)
+	add(10, limit)
+	add(11, `"type":"assistant","isApiErrorMessage":true,"error":{"code":"server_error"},"message":{"content":"Different API error"}`)
+	if err := os.WriteFile(filepath.Join(project, intentTestSession+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(t.TempDir(), "events.db")
+	store, err := sqlite.Open(context.Background(), db, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	args := []string{"--intent", "--root", root, "--source", "claude-code", "--db", db}
+	type row struct {
+		reconstruct.IntentTask
+		Outcome eventschema.OutcomeEvent
+	}
+	var rows []row
+	raw := runIntentTestCommand(t, newStoryCmd(&rootFlags{}), append([]string{"--json"}, args...)...)
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("got %d tasks, want 4", len(rows))
+	}
+	blocked := rows[3]
+	if b := blocked.Blocker; b == nil || b.Kind != "rate_limit" || b.Source != "claude-code" || !b.ObservedAt.Equal(at.Add(time.Second)) {
+		t.Fatalf("blocker = %+v, want the first task's rate limit", b)
+	}
+	for i, r := range rows {
+		if r.Outcome.Result != eventschema.OutcomeUnknown {
+			t.Errorf("task %d outcome = %s, want unknown", i, r.Outcome.Result)
+		}
+		if i < 3 && r.Blocker != nil {
+			t.Errorf("task %d has an unexpected blocker: %+v", i, r.Blocker)
+		}
+	}
+	prose := runIntentTestCommand(t, newStoryCmd(&rootFlags{}), args...)
+	if bytes.Count(prose, []byte("Blocker: Claude Code hit a rate limit")) != 1 {
+		t.Fatalf("expected one rate-limit blocker in text, got %s", prose)
+	}
+	if bytes.Contains(raw, []byte("private provider message")) || bytes.Contains(prose, []byte("private provider message")) {
+		t.Fatal("report retained the provider's raw error message")
+	}
+}

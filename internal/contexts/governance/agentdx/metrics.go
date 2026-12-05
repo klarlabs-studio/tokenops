@@ -46,6 +46,16 @@ const (
 	KindTurnEnd RecordKind = "turn_end"
 )
 
+// ResponseStatus is the structured result of a primary model request.
+type ResponseStatus uint8
+
+const (
+	ResponseUnobserved ResponseStatus = iota
+	ResponseReceived
+	ResponseRateLimited
+	ResponseAPIError
+)
+
 // Record is one transcript entry, flattened to what the metrics need.
 type Record struct {
 	At        time.Time
@@ -57,6 +67,8 @@ type Record struct {
 	FilePath string
 	// InputTokens is the context size at this turn, for KindAssistantTurn.
 	InputTokens int64
+	// ResponseStatus is set when the transcript identifies the primary request result.
+	ResponseStatus ResponseStatus
 	// Provider is which upstream served the turn, when the client records
 	// it. Only opencode does — it is a multi-provider client, so the
 	// question "which provider is this experience" is one only it can

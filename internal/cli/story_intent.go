@@ -107,6 +107,9 @@ func writeIntents(cmd *cobra.Command, win sessions.Window, dbPath string, limit 
 				fmt.Fprintf(out, "  Revision (%s): %s\n", revision.Source, revision.Text)
 			}
 		}
+		if row.Blocker != nil {
+			fmt.Fprintf(out, "  Blocker: Claude Code hit a rate limit (%s)\n", row.Blocker.ObservedAt.Local().Format(time.DateTime))
+		}
 		fmt.Fprintf(out, "  Outcome: %s", row.Outcome.Result)
 		if row.Outcome.Assessment != "" {
 			fmt.Fprintf(out, " (%s)", row.Outcome.Assessment)
