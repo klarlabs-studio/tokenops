@@ -3851,6 +3851,8 @@ tokenops outcome check-json exec-42 --file response.json --pointer /status --equ
   transcript root, source, and day range. Both the verifier command and
   its result must occur inside the task. This checks the selected
   command's scope and records neither the command line nor its output.
+  Go commands that only compile or list tests, print help, or dry-run do
+  not count as verifiers.
   Use `check-json` or `record` for Codex tasks.
 - `check-json` verifies one scalar in a local JSON response, selected by
   an RFC 6901 JSON Pointer.

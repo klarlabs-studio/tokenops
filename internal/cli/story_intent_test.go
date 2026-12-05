@@ -297,6 +297,8 @@ func TestDetectIntentUsesOnlyCompletedVerifiersWithinTask(t *testing.T) {
 	add(5, "user", `[{"type":"tool_result","tool_use_id":"masked","is_error":true}]`)
 	add(6, "assistant", `[{"type":"tool_use","id":"crossing","name":"Bash","input":{"command":"go test ./checkout"}}]`)
 	add(7, "assistant", `[{"type":"text","text":"Checkout done"}]`)
+	add(8, "assistant", `[{"type":"tool_use","id":"compile","name":"Bash","input":{"command":"go test -c ./checkout"}}]`)
+	add(9, "user", `[{"type":"tool_result","tool_use_id":"compile","is_error":true}]`)
 	add(10, "user", `"New task: Repair billing error handling"`)
 	add(11, "user", `[{"type":"tool_result","tool_use_id":"crossing","is_error":true}]`)
 	add(12, "assistant", `[{"type":"tool_use","id":"racing","name":"Bash","input":{"command":"go test ./billing"}}]`)
