@@ -44,6 +44,20 @@ const (
 	// Code's turn_duration entry, Codex's task_complete event. It is the
 	// only explicit completion evidence a transcript carries.
 	KindTurnEnd RecordKind = "turn_end"
+	// KindModelError records a failed request without counting it as an assistant turn.
+	KindModelError RecordKind = "model_error"
+)
+
+const httpStatusTooManyRequests = 429
+
+// ResponseStatus is the structured result of a primary model request.
+type ResponseStatus uint8
+
+const (
+	ResponseUnobserved ResponseStatus = iota
+	ResponseReceived
+	ResponseRateLimited
+	ResponseAPIError
 )
 
 // Record is one transcript entry, flattened to what the metrics need.
@@ -57,6 +71,8 @@ type Record struct {
 	FilePath string
 	// InputTokens is the context size at this turn, for KindAssistantTurn.
 	InputTokens int64
+	// ResponseStatus is set when the transcript identifies the primary request result.
+	ResponseStatus ResponseStatus
 	// Provider is which upstream served the turn, when the client records
 	// it. Only opencode does — it is a multi-provider client, so the
 	// question "which provider is this experience" is one only it can

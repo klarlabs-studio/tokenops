@@ -83,6 +83,14 @@ func ExtractOpencode(opts ExtractOptions) ([]Record, error) {
 			}
 			out = append(out, rec)
 		case opencodedb.Assistant:
+			switch {
+			case m.HTTPStatus == httpStatusTooManyRequests:
+				rec.ResponseStatus = ResponseRateLimited
+			case m.Failed:
+				rec.ResponseStatus = ResponseAPIError
+			case m.Completed:
+				rec.ResponseStatus = ResponseReceived
+			}
 			rec.Kind = KindAssistantTurn
 			rec.Model, rec.Effort = m.ModelID, normEffort(m.Variant)
 			rec.InputTokens = m.Tokens.Input + m.Tokens.CacheRead + m.Tokens.CacheWrite

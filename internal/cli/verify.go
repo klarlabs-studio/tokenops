@@ -46,7 +46,7 @@ Explicit human and verifier outcomes linked to an execution are included in
 each cohort's assessed success rate. A quality drop can flag harm even when
 the token count fell; missing outcomes remain unknown.
 
-Use --intent to compare the bounded Codex and Claude Code tasks shown by
+Use --intent to compare the bounded coding tasks shown by
 tokenops story --intent and their exact snapshot assessments.
 
 Randomized results are evidence about the selected experiment, not a guarantee
@@ -72,7 +72,7 @@ for other work.`,
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit JSON")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db (defaults to ~/.tokenops/events.db)")
 	cmd.Flags().DurationVar(&idleGap, "idle-gap", 0, "pause that starts a new attempt (default 10m)")
-	cmd.Flags().BoolVar(&intent, "intent", false, "compare bounded Codex and Claude Code tasks with explicit assessments")
+	cmd.Flags().BoolVar(&intent, "intent", false, "compare bounded coding tasks with explicit assessments")
 	cmd.MarkFlagsMutuallyExclusive("intent", "idle-gap")
 	cmd.Flags().BoolVar(&showEach, "each", false, "list every attempt, not only the comparison")
 	cmd.Flags().StringVar(&experimentID, "experiment-id", "", "compare one execution-linked randomized experiment; defaults to the only comparable trial, or the most recent")
@@ -88,7 +88,7 @@ func writeVerifyText(out io.Writer, r verify.Report) {
 		fmt.Fprintf(out, "  %s\n", r.RandomizedSelection)
 	}
 	if r.Intent && r.Observational() {
-		fmt.Fprintln(out, "Task boundaries from Codex and Claude Code transcripts.")
+		fmt.Fprintln(out, "Task boundaries from local coding transcripts.")
 	}
 	fmt.Fprintf(out, "attempts compared: %d baseline, %d intervention\n\n",
 		r.BaselineCount, r.InterventionCount)

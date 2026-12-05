@@ -2838,14 +2838,25 @@ tokenops story --runtime --role primary --source codex
 tokenops story --intent            # task, revisions, and assessed outcome
 ```
 
-With `--intent`, TokenOps reads primary instructions from Claude Code and
-Codex. It proposes an intent from the first substantive instruction and
+With `--intent`, TokenOps reads primary instructions from Claude Code,
+Codex, Cursor, OpenCode, and GitHub Copilot CLI. It proposes an intent from the first substantive instruction and
 keeps it when a resumed session starts with an acknowledgment such as
 “Go ahead.” Clear corrections such as “Actually, use the test database”
 revise it. You can state intent in ordinary language, use `Intent: …` to
 label it explicitly, or use `New task: …` to mark a change of work. Idle
 boundaries and language cues are heuristic, so review the intent and work
-window before assessing it.
+window before assessing it. The report shows a rate-limit blocker when the
+latest known model response for the task records one. Claude Code uses typed
+API errors, Codex uses terminal turn errors when present in the rollout,
+OpenCode uses HTTP 429 on a stored assistant message, and GitHub Copilot CLI
+uses typed quota or rate-limit errors and HTTP 429 on saved session events.
+Cursor currently supplies intent and outcomes. Account-level quota readings
+stay in plan and usage views.
+
+The JSON view includes a `blocker` with its kind, transcript source and
+timestamp. OpenCode also includes the upstream provider when recorded.
+A later successful response within the task clears the blocker. The
+outcome is assessed separately.
 
 Use the execution ID shown by `story --intent` to assess the observed
 window. For example, an exploratory task can be achieved once it answers
@@ -3869,7 +3880,7 @@ success rate, so a quality drop can flag harm even when the token count
 fell; missing outcomes stay unknown. Randomized results are evidence about
 that experiment, not a guarantee for other work.
 
-Use `--intent` to compare the bounded Codex and Claude Code tasks shown by
+Use `--intent` to compare the bounded tasks shown by
 `tokenops story --intent`. A human or verifier assessment counts only for
 the exact task snapshot it judged. If the task continues, assess the new
 snapshot to include its outcome. Native token usage and session-linked

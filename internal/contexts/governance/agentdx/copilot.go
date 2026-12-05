@@ -63,6 +63,9 @@ type copilotData struct {
 	MessageID  string `json:"messageId"`
 	RequestID  string `json:"requestId"`
 	ChunkIndex *int   `json:"chunkIndex"`
+	// session.error
+	ErrorType  string `json:"errorType"`
+	StatusCode int    `json:"statusCode"`
 	// user.message
 	Source                  string `json:"source"`
 	IsAutopilotContinuation bool   `json:"isAutopilotContinuation"`
@@ -137,8 +140,19 @@ func readCopilotLog(r io.Reader, sessionID string, since time.Time, withText boo
 				return nil // a later chunk of a message already counted
 			}
 			rec.Kind = KindAssistantTurn
+			rec.ResponseStatus = ResponseReceived
 			rec.Model, rec.Effort = firstNonEmpty(data.Model, model), effort
 			rec.RequestID = firstNonEmpty(data.RequestID, data.MessageID)
+		case "session.error":
+			switch {
+			case data.StatusCode == httpStatusTooManyRequests || data.ErrorType == "rate_limit" || data.ErrorType == "quota":
+				rec.ResponseStatus = ResponseRateLimited
+			case data.StatusCode >= 400 || data.ErrorType == "authentication":
+				rec.ResponseStatus = ResponseAPIError
+			default:
+				return nil
+			}
+			rec.Kind = KindModelError
 		case "tool.execution_start":
 			if data.ToolName == "" || copilotMetaTools[data.ToolName] {
 				return nil

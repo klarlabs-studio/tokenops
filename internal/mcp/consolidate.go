@@ -371,7 +371,7 @@ type recordsIn struct {
 	BaselineRef  string  `json:"baseline_ref,omitempty" jsonschema:"description=scorecard: the baseline to compare against"`
 	Days         int     `json:"days,omitempty" jsonschema:"description=verify: window in days (default 30)"`
 	All          bool    `json:"all,omitempty" jsonschema:"description=verify: read every transcript and event; overrides days"`
-	Intent       bool    `json:"intent,omitempty" jsonschema:"description=verify: compare bounded Codex and Claude Code tasks with explicit snapshot assessments"`
+	Intent       bool    `json:"intent,omitempty" jsonschema:"description=verify: compare bounded coding tasks with explicit snapshot assessments"`
 	ExperimentID string  `json:"experiment_id,omitempty" jsonschema:"description=verify: the experiment to compare; required when several are present"`
 }
 

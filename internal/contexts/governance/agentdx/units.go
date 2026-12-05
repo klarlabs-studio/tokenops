@@ -92,6 +92,8 @@ type Unit struct {
 	// LastActivity is the unit's last recorded entry of any kind: its
 	// last turn, or a tool result that arrived after it.
 	LastActivity time.Time
+	// LastResponse is the most recent primary model response with a known status.
+	LastResponse ModelResponse
 	// Spans are the timed intervals the transcript records for the unit:
 	// tool calls with their results, operator questions, and model
 	// requests where the client groups entries by request.
@@ -116,6 +118,13 @@ type Unit struct {
 	// recorded it; meaningful only when TTFTRecorded.
 	TTFTMs       int64
 	TTFTRecorded bool
+}
+
+// ModelResponse is a timestamped response status without message contents.
+type ModelResponse struct {
+	Provider string
+	At       time.Time
+	Status   ResponseStatus
 }
 
 // SpanKind names what a recorded interval was spent on.
@@ -241,6 +250,9 @@ func sessionUnits(records []Record) []Unit {
 	for _, r := range sorted {
 		if inUnit && r.Kind != KindPrompt && r.At.After(cur.LastActivity) {
 			cur.LastActivity = r.At
+		}
+		if inUnit && r.ResponseStatus != ResponseUnobserved {
+			cur.LastResponse = ModelResponse{At: r.At, Status: r.ResponseStatus, Provider: r.Provider}
 		}
 		switch r.Kind {
 		case KindToolResult:
