@@ -130,13 +130,26 @@ func CorrelateDecisionLifecycle(env *eventschema.Envelope, history []*eventschem
 	}
 }
 
+// VerificationGap explains why automatic verification produced no outcome.
+// A gap is descriptive and is never persisted as an assessment.
+type VerificationGap string
+
+const (
+	gapNoVerifier     VerificationGap = "No standalone verifier could be identified inside the task window."
+	gapNoCompletion   VerificationGap = "A verifier call was found without a matching terminal result inside the task window."
+	gapSuperseded     VerificationGap = "Possible edits continued after a completed verifier started."
+	gapUnresolvedEdit VerificationGap = "Possible edits were still unresolved at the end of the task window."
+	gapNoRollout      VerificationGap = "The task's Codex rollout could not be found."
+)
+
 // FromToolEvents uses the last completed verifier after the final edit. Tool
 // output and command bodies are deliberately not copied into the event.
 func FromToolEvents(executionID, decisionID string, events []toolcoach.ToolEvent) (*eventschema.Envelope, bool) {
-	return fromToolEvents(executionID, decisionID, "local_transcript", events)
+	env, _ := fromToolEvents(executionID, decisionID, "local_transcript", events)
+	return env, env != nil
 }
 
-func fromToolEvents(executionID, decisionID, source string, events []toolcoach.ToolEvent) (*eventschema.Envelope, bool) {
+func fromToolEvents(executionID, decisionID, source string, events []toolcoach.ToolEvent) (*eventschema.Envelope, VerificationGap) {
 	uses := map[string]toolcoach.ToolEvent{}
 	results := map[string]toolcoach.ToolEvent{}
 	var lastEdit time.Time
@@ -154,15 +167,26 @@ func fromToolEvents(executionID, decisionID, source string, events []toolcoach.T
 		use, result toolcoach.ToolEvent
 	}
 	var candidates []completed
+	gap := gapNoVerifier
 	for id, use := range uses {
+		if id == "" || !isVerifier(use) {
+			continue
+		}
 		result, ok := results[id]
-		if !ok || id == "" || !isVerifier(use) || !use.Timestamp.After(lastEdit) || result.Timestamp.Before(use.Timestamp) {
+		if !ok || result.Timestamp.Before(use.Timestamp) {
+			if gap == gapNoVerifier {
+				gap = gapNoCompletion
+			}
+			continue
+		}
+		if !use.Timestamp.After(lastEdit) {
+			gap = gapSuperseded
 			continue
 		}
 		candidates = append(candidates, completed{use: use, result: result})
 	}
 	if len(candidates) == 0 {
-		return nil, false
+		return nil, gap
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].result.Timestamp.Before(candidates[j].result.Timestamp) })
 	last := candidates[len(candidates)-1]
@@ -179,7 +203,7 @@ func fromToolEvents(executionID, decisionID, source string, events []toolcoach.T
 			Kind: "command_verification", Source: source, ObservedAt: last.result.Timestamp,
 			Confidence: 1, Scope: verifierKind(last.use.RawCommand),
 		}},
-	}), true
+	}), ""
 }
 
 // DetectSession extracts a local Claude Code session and evaluates only its

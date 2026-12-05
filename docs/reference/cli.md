@@ -3856,7 +3856,10 @@ tokenops outcome check-json exec-42 --file response.json --pointer /status --equ
   timing, and exit status match a structured completion in the rollout.
   A command that finishes later must also match its launch process ID.
   Ambiguous batches, overlapping patches, and possible shell edits leave
-  the outcome unknown. Detection records the verifier's scope
+  the outcome unknown. For a Codex task that stays unknown, detection
+  explains whether the rollout was missing, the verifier or its result
+  could not be identified, or edits prevented verification.
+  Successful detection records the verifier's scope
   and result. Command lines and output stay in the local transcript.
   Use `check-json` or `record` when the transcript lacks a usable result.
 - `check-json` verifies one scalar in a local JSON response, selected by

@@ -73,7 +73,12 @@ func newOutcomeDetectCmd() *cobra.Command {
 				case "claude-code":
 					env, ok, err = outcomes.DetectWindow(executionID, decisionID, intentScope.root, intent.Window())
 				case "codex":
-					env, ok, err = outcomes.DetectCodexWindow(executionID, decisionID, intentScope.root, intent.Window())
+					var gap outcomes.VerificationGap
+					env, gap, err = outcomes.DetectCodexWindow(executionID, decisionID, intentScope.root, intent.Window())
+					if gap != "" {
+						return fmt.Errorf("could not verify the Codex task. %s Run a standalone verifier after the work settles or record a human outcome", gap)
+					}
+					ok = env != nil
 				default:
 					return fmt.Errorf("transcript verification supports Claude Code and Codex intent executions; use 'tokenops outcome check-json' for %s", intent.Harness)
 				}
