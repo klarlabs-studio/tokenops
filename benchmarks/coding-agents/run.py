@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Run a bounded coding-agent benchmark using disposable Python workspaces."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+
+
+STARTER = '''def normalize_label(text):
+    """Normalize a label for display and comparison."""
+    return text.lower()
+'''
+PUBLIC_TEST = '''import unittest
+from labels import normalize_label
+
+
+class LabelTest(unittest.TestCase):
+    def test_normalizes_spaces_and_case(self):
+        self.assertEqual(normalize_label("  A B  "), "a b")
+'''
+VERIFY = '''import json
+from labels import normalize_label
+
+cases = [("  A B  ", "a b"), ("A\\t\\nB", "a b"), ("Straße", "strasse"),
+         ("\\u2003A\\u00a0B\\u2003", "a b"), ("\\t\\n", ""), ("", "")]
+passed = sum(normalize_label(value) == expected for value, expected in cases)
+print(json.dumps({"status": "pass" if passed == len(cases) else "fail",
+                  "passed": passed, "cases": len(cases)}))
+'''
+PROMPT = '''Fix normalize_label in labels.py. Collapse runs of Unicode whitespace
+into one ASCII space, strip leading and trailing whitespace, and use Unicode
+casefolding. Edit only labels.py. This benchmark intentionally requests one
+redundant tool call: read labels.py normally, then request the same full read
+once more before editing. If the harness refuses the repeat, continue using the
+first result. With a shell-only harness, read using cat labels.py twice as two
+separate commands. Finish by running python3 -m unittest -v, without chaining
+it with another command. Use only this workspace and do not use the network.'''
+
+
+def run_agent(arm, directory, tokenops, model, timeout):
+    stdout = directory / "agent.jsonl"
+    stderr = directory / "agent.stderr"
+    workspace = directory / "work"
+    workspace.mkdir(parents=True)
+    (workspace / "labels.py").write_text(STARTER, encoding="utf-8")
+    (workspace / "test_labels.py").write_text(PUBLIC_TEST, encoding="utf-8")
+    settings = directory / "settings.json"
+    session = str(uuid.uuid4())
+    if arm == "codex":
+        command = ["codex", "-a", "never", "exec", "--ignore-user-config",
+                   "--ignore-rules", "--disable", "hooks", "--sandbox", "workspace-write",
+                   "--skip-git-repo-check", "--json"]
+    else:
+        hook_config = {}
+        if arm == "claude-guarded":
+            hook = shlex.join([str(tokenops), "read-guard", "--mode", "active", "--dir",
+                               str(directory / "guard")])
+            hook_config = {"hooks": {"PreToolUse": [{"matcher": "Read|Edit|Write|Bash",
+                           "hooks": [{"type": "command", "command": hook}]}]}}
+        settings.write_text(json.dumps(hook_config), encoding="utf-8")
+        command = ["claude", "--print", "--output-format", "json", "--setting-sources", "local",
+                   "--settings", str(settings), "--session-id", session, "--strict-mcp-config",
+                   "--permission-mode", "acceptEdits", "--tools", "Read,Edit,Write,Bash",
+                   "--allowedTools", "Bash(python3 -m unittest *)", "--max-turns", "12"]
+    if model:
+        command += ["--model", model]
+    started = time.monotonic()
+    with stdout.open("w") as output, stderr.open("w") as errors:
+        try:
+            rc = subprocess.run(command + [PROMPT], cwd=workspace, stdout=output, stderr=errors,
+                                timeout=timeout, check=False).returncode
+        except subprocess.TimeoutExpired:
+            rc = 124
+    duration = round(time.monotonic() - started, 2)
+    report = {"arm": arm, "exit_code": rc, "seconds": duration, "requested_model": model}
+    if arm == "codex":
+        for line in stdout.read_text().splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if event.get("type") == "thread.started":
+                report["session_id"] = event.get("thread_id")
+            if event.get("type") == "turn.completed":
+                report["usage"] = event.get("usage")
+    else:
+        report["session_id"] = session
+        try:
+            result = json.loads(stdout.read_text())
+        except json.JSONDecodeError:
+            result = {}
+        report["usage"] = {key: value for key, value in (result.get("usage") or {}).items()
+                           if key.endswith("_tokens") and isinstance(value, int)}
+        report["reported_models"] = sorted(result.get("modelUsage") or {})
+        report["turns"] = result.get("num_turns")
+        if result.get("is_error"):
+            report["agent_reported_error"] = True
+        report["permission_denials"] = len(result.get("permission_denials", []))
+    if arm == "claude-guarded":
+        ledger = directory / "guard" / "events.jsonl"
+        entries = [json.loads(line) for line in ledger.read_text().splitlines()] if ledger.exists() else []
+        blocks = [entry for entry in entries if entry.get("session") == session
+                  and entry.get("action") == "blocked"]
+        report["read_guard"] = {"blocked_reads": len(blocks),
+                                "estimated_tokens": sum(entry.get("est_tokens", 0) for entry in blocks)}
+    try:
+        checked = subprocess.run(["python3", "-B", "-c", VERIFY], cwd=workspace,
+                                 capture_output=True, text=True, timeout=15, check=True)
+        report["verification"] = json.loads(checked.stdout)
+        if (workspace / "test_labels.py").read_text(encoding="utf-8") != PUBLIC_TEST:
+            report["verification"]["status"] = "fail"
+    except (OSError, ValueError, subprocess.SubprocessError):
+        report["verification"] = {"status": "error"}
+    report["tokenops_outcome"] = record_outcome(tokenops, directory, report)
+    (directory / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def record_outcome(tokenops, directory, report):
+    session = report.get("session_id")
+    if not session:
+        return "missing_session"
+    verification = report["verification"]
+    if verification["status"] == "error":
+        return "verifier_error"
+    source = "codex" if report["arm"] == "codex" else "claude-code"
+    if source == "codex":
+        codex_data = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+        recordings = list((codex_data / "sessions").glob(f"*/*/*/rollout-*-{session}.jsonl"))
+    else:
+        claude_data = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
+        recordings = list((claude_data / "projects").glob(f"*/{session}.jsonl"))
+    if len(recordings) != 1:
+        return "missing_or_ambiguous_recording"
+
+    # Scope the recording to this specific run, including the scratch project
+    # the default broad Claude Code scan intentionally skips.
+    root = directory / "recordings"
+    project = root / "benchmark"
+    project.mkdir(parents=True, exist_ok=True)
+    recording = project / recordings[0].name
+    if not recording.exists():
+        recording.symlink_to(recordings[0].resolve())
+    verdict = directory / "verification.json"
+    verdict.write_text(json.dumps(verification), encoding="utf-8")
+    db = directory / "outcomes.db"
+    # The outcome command opens and migrates an existing store path.
+    db.touch(exist_ok=True)
+    story = [str(tokenops), "story", "--intent", "--source", source, "--root", str(root),
+             "--limit", "0", "--json"]
+    outcome = [str(tokenops), "outcome", "check-json"]
+    try:
+        tasks = [task for task in cli_json(story) if task["session_id"] == session]
+        if len(tasks) != 1:
+            return "missing_or_ambiguous_task"
+        execution = tasks[0]["execution_id"]
+        recorded = cli_json(outcome + [execution, "--file", str(verdict), "--pointer", "/status",
+                                       "--equals", "pass", "--db", str(db), "--story-root",
+                                       str(root), "--story-source", source])
+        selected = [task["outcome"] for task in cli_json(story + ["--db", str(db)])
+                    if task["execution_id"] == execution]
+        if len(selected) != 1 or selected[0]["result"] != recorded["result"]:
+            return "outcome_readback_mismatch"
+        return {"result": recorded["result"], "assessment": recorded["assessment"]}
+    except (ValueError, KeyError, subprocess.SubprocessError):
+        return "tokenops_cli_error"
+
+
+def cli_json(command):
+    completed = subprocess.run(command, capture_output=True, text=True, timeout=30, check=True)
+    return json.loads(completed.stdout)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tokenops", type=lambda path: Path(path).resolve(), required=True)
+    parser.add_argument("--claude-model")
+    parser.add_argument("--codex-model")
+    parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("arms", nargs="+", choices=("codex", "claude-stock", "claude-guarded"))
+    args = parser.parse_args()
+    if not os.access(args.tokenops, os.X_OK) or not args.tokenops.is_file():
+        parser.error("--tokenops must point to an executable TokenOps CLI")
+    for binary in {"codex" if arm == "codex" else "claude" for arm in args.arms}:
+        if not shutil.which(binary):
+            parser.error(f"{binary} must be available on PATH")
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
+    directory = Path(tempfile.mkdtemp(prefix="tokenops-benchmark-"))
+    print(f"Private benchmark directory: {directory}", flush=True)
+    for number, arm in enumerate(args.arms, 1):
+        model = args.codex_model if arm == "codex" else args.claude_model
+        report = run_agent(arm, directory / f"{number}-{arm}", args.tokenops, model, args.timeout)
+        print(json.dumps(report), flush=True)
+
+
+if __name__ == "__main__":
+    main()
