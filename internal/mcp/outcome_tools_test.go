@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"go.klarlabs.de/tokenops/internal/capability/outcomes"
 	"go.klarlabs.de/tokenops/internal/capability/reconstruct"
 	"go.klarlabs.de/tokenops/internal/capability/sessions"
@@ -205,14 +207,14 @@ func TestConsolidatedOutcomePreviewVerifiesBoundedTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
-	const sessionID = "7f09c2f0-b9e3-43ed-9761-155648a6f148"
-	path := filepath.Join(root, "rollout-"+at.Format("2006-01-02T15-04-05")+"-"+sessionID+".jsonl")
+	transcriptID := uuid.NewString()
+	path := filepath.Join(root, "rollout-"+at.Format("2006-01-02T15-04-05")+"-"+transcriptID+".jsonl")
 	row := func(offset time.Duration, kind, payload string) string {
 		return fmt.Sprintf(`{"timestamp":%q,"type":%q,"payload":%s}`, at.Add(offset).Format(time.RFC3339), kind, payload)
 	}
 	const output = "Chunk ID: abc1\nWall time: 0.1 seconds\nProcess exited with code 0\nFinal output:\nprivate verifier output"
 	lines := []string{
-		row(0, "session_meta", fmt.Sprintf(`{"id":%q}`, sessionID)),
+		row(0, "session_meta", fmt.Sprintf(`{"id":%q}`, transcriptID)),
 		row(time.Second, "response_item", `{"type":"message","role":"user","content":[{"type":"input_text","text":"Repair private checkout issue"}]}`),
 		row(2*time.Second, "response_item", `{"type":"function_call","name":"exec_command","call_id":"verifier","arguments":"{\"cmd\":\"go test ./checkout\"}"}`),
 		row(3*time.Second, "response_item", fmt.Sprintf(`{"type":"function_call_output","call_id":"verifier","output":%q}`, output)),
