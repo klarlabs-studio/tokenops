@@ -1,9 +1,12 @@
 package checkup
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -115,6 +118,7 @@ func (h *DriftHours) Drifts(ctx context.Context, log EventLog, o Options, settin
 	since := now.AddDate(0, 0, -DriftDays)
 	hours := hourRange(since, now)
 	idx, indexed := h.readIndex(settings)
+	changed := map[time.Time]bool{}
 	switch {
 	case full || !indexed:
 		h.days, h.loaded = map[time.Time]*dayInputs{}, false
@@ -122,7 +126,7 @@ func (h *DriftHours) Drifts(ctx context.Context, log EventLog, o Options, settin
 		// After a start, or when the held hours are not what the disk
 		// holds: the day files are the window as the last pass left it.
 		h.days = map[time.Time]*dayInputs{}
-		h.loadDays(hours)
+		h.loadDays(hours, changed)
 		h.settings, h.pos, h.loaded = settings, idx.Position, true
 	}
 	dirty, err := h.dirtyHours(ctx, log, idx, hours, pos, full)
@@ -130,7 +134,6 @@ func (h *DriftHours) Drifts(ctx context.Context, log EventLog, o Options, settin
 		return nil, err
 	}
 	h.read = dirty
-	changed := map[time.Time]bool{}
 	for hr := range dirty {
 		d := dayOf(hr)
 		if h.days[d] == nil {
@@ -150,7 +153,8 @@ func (h *DriftHours) Drifts(ctx context.Context, log EventLog, o Options, settin
 		}
 	}
 	for d := range changed {
-		if err := WriteFileAtomic(h.dayPath(d), h.days[d]); err != nil {
+		if err := writeCompressedDay(h.dayPath(d), h.days[d]); err != nil {
+			h.loaded = false
 			return nil, err
 		}
 	}
@@ -185,17 +189,52 @@ func (h *DriftHours) readIndex(settings string) (hoursIndex, bool) {
 
 // loadDays reads the day files of hours from disk; a day with no readable
 // file stays absent, and its hours are read again.
-func (h *DriftHours) loadDays(hours []time.Time) {
+func (h *DriftHours) loadDays(hours []time.Time, changed map[time.Time]bool) {
 	for _, d := range dayRange(hours[0], hours[len(hours)-1]) {
 		b, err := os.ReadFile(h.dayPath(d)) //nolint:gosec // TokenOps' own cache directory
 		if err != nil {
 			continue
 		}
+		compressed := bytes.HasPrefix(b, []byte{0x1f, 0x8b})
+		if compressed {
+			b, err = decompressDay(b)
+			if err != nil {
+				continue
+			}
+		}
 		var f dayInputs
 		if json.Unmarshal(b, &f) == nil {
 			h.days[d] = &f
+			if !compressed {
+				changed[d] = true
+			}
 		}
 	}
+}
+
+func decompressDay(data []byte) ([]byte, error) {
+	reader, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	return io.ReadAll(reader)
+}
+
+func writeCompressedDay(path string, day *dayInputs) error {
+	var data bytes.Buffer
+	writer, err := gzip.NewWriterLevel(&data, gzip.BestSpeed)
+	if err != nil {
+		return err
+	}
+	if err := json.NewEncoder(writer).Encode(day); err != nil {
+		_ = writer.Close()
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	return writeBytesAtomic(path, data.Bytes())
 }
 
 // dirtyHours is the hours whose inputs must be read again: every one when
@@ -299,6 +338,8 @@ func (h *DriftHours) pruneDays(days []time.Time) error {
 }
 
 func (h *DriftHours) dayPath(d time.Time) string {
+	// Keep one path per day so older builds can rebuild and replace the cache
+	// in place, and newer builds can read either representation.
 	return filepath.Join(h.Dir, d.Format(hoursDirLayout)+".json")
 }
 
@@ -335,12 +376,16 @@ func allHours(hours []time.Time) map[time.Time]bool {
 // WriteFileAtomic stores v as JSON at path in one rename, so a reader never
 // sees half of it.
 func WriteFileAtomic(path string, v any) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	b, err := json.Marshal(v)
 	if err != nil {
+		return err
+	}
+	return writeBytesAtomic(path, b)
+}
+
+func writeBytesAtomic(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	tmp, err := tempfile.Create(dir, filepath.Base(path)+".*")
@@ -356,5 +401,9 @@ func WriteFileAtomic(path string, v any) error {
 		_ = os.Remove(tmp.Name())
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	return nil
 }
