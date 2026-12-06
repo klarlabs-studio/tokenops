@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -257,8 +259,24 @@ func TestKeepObservedMatchesTheFullComputation(t *testing.T) {
 	if next, _ := keepObserved(ctx, job, readObservedMark(job.dir), at.Add(time.Hour), quietLogger()); !next.At.Equal(mark.At) {
 		t.Fatal("a restart with nothing moved computed again")
 	}
-	// A restart with an empty cache reads the hours back from disk: a
-	// change after it is computed from them, and agrees with the full read.
+	// A restart loads both formats and rebuilds only the unreadable day and
+	// the changed hour. An intact legacy day is compressed in place.
+	legacyDay := now.UTC().AddDate(0, 0, -2)
+	legacyPath := filepath.Join(job.hours.Dir, legacyDay.Format(time.DateOnly)+".json")
+	legacyJSON := readCompressedObservedDay(t, legacyPath)
+	if err := os.WriteFile(legacyPath, legacyJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	corruptDay := now.UTC().AddDate(0, 0, -3)
+	corruptPath := filepath.Join(job.hours.Dir, corruptDay.Format(time.DateOnly)+".json")
+	data, err := os.ReadFile(corruptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Truncate the gzip trailer, leaving the full JSON readable but invalid.
+	if err := os.WriteFile(corruptPath, data[:len(data)-1], 0o600); err != nil {
+		t.Fatal(err)
+	}
 	restarted := job
 	restarted.hours = newHours(home)
 	appendEvents(observedTurn("t-restart", now.Add(-30*time.Minute), 9000))
@@ -267,6 +285,19 @@ func TestKeepObservedMatchesTheFullComputation(t *testing.T) {
 	if next == mark || !reflect.DeepEqual(drifts, checkup.ProviderDrifts(ctx, options(at))) {
 		t.Fatal("a restart's pass after a change does not match the full computation")
 	}
+	read := restarted.hours.Read()
+	if len(read) != 25 || !read[now.Add(-30*time.Minute).UTC().Truncate(time.Hour)] {
+		t.Fatalf("restart read %d hours, want the changed hour and 24 hours of the unreadable day", len(read))
+	}
+	for hour := range read {
+		if hour.Format(time.DateOnly) == legacyDay.Format(time.DateOnly) {
+			t.Fatalf("restart reread %s from the legacy day", hour)
+		}
+	}
+	if got := readCompressedObservedDay(t, legacyPath); !bytes.Equal(got, legacyJSON) {
+		t.Fatal("migrating a legacy day changed its JSON")
+	}
+	readCompressedObservedDay(t, corruptPath)
 	mark = next
 	// A day on, with nothing moved, the window is kept again: it slides.
 	if next, _ := keepObserved(ctx, job, mark, mark.At.Add(observedEvery), quietLogger()); next.At.Equal(mark.At) {
@@ -277,6 +308,24 @@ func TestKeepObservedMatchesTheFullComputation(t *testing.T) {
 	if next, _ := keepObserved(ctx, job, mark, at.Add(time.Hour), quietLogger()); next.At.Equal(mark.At) {
 		t.Fatal("a result under other settings was kept")
 	}
+}
+
+func readCompressedObservedDay(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	defer reader.Close()
+	decoded, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return decoded
 }
 
 // BenchmarkObservedPass is the cost of keeping the overlay when an hour of
