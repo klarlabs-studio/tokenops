@@ -616,6 +616,17 @@ func TestIntentAutoKeepsClientSessionIDsSeparate(t *testing.T) {
 	}
 	blocked := 0
 	for _, task := range tasks {
+		if task.Harness == "copilot" {
+			raw := runIntentTestCommand(t, newOutcomeDetectCmd(), task.ExecutionID, "--dry-run", "--story-source", "copilot")
+			var preview outcomeDetectionPreview
+			if err := json.Unmarshal(raw, &preview); err != nil {
+				t.Fatal(err)
+			}
+			if preview.Result != eventschema.OutcomeUnknown || preview.Assessment != "" || preview.Harness != "copilot" ||
+				!strings.Contains(preview.Caveat, "unavailable for this harness") {
+				t.Fatalf("unsupported harness preview = %+v", preview)
+			}
+		}
 		if task.Blocker != nil {
 			blocked++
 			if task.Harness != "codex" || task.Blocker.Source != "codex" {
@@ -730,6 +741,41 @@ func TestDetectCodexIntentStoresScopedVerifierEvidence(t *testing.T) {
 	if initial.Outcome.Result != eventschema.OutcomeUnknown {
 		t.Fatalf("initial outcome = %s, want unknown", initial.Outcome.Result)
 	}
+	previewDB := filepath.Join(t.TempDir(), "preview.db")
+	for _, tc := range []struct {
+		task   view
+		result eventschema.OutcomeResult
+		caveat string
+	}{
+		{initial, eventschema.OutcomeAchieved, "verifier after the last edit passed"},
+		{rows[0], eventschema.OutcomeUnknown, "Possible edits continued after a completed verifier started"},
+	} {
+		raw := runIntentTestCommand(t, newOutcomeDetectCmd(), tc.task.ExecutionID, "--dry-run",
+			"--story-root", root, "--story-source", "codex", "--db", previewDB)
+		var preview outcomeDetectionPreview
+		if err := json.Unmarshal(raw, &preview); err != nil {
+			t.Fatal(err)
+		}
+		if preview.ExecutionID != tc.task.ExecutionID || preview.WorkID != tc.task.WorkID || preview.Harness != "codex" ||
+			preview.Result != tc.result || !strings.Contains(preview.Caveat, tc.caveat) {
+			t.Fatalf("unexpected preview: %+v", preview)
+		}
+		if preview.Result == eventschema.OutcomeAchieved && (preview.Assessment != eventschema.OutcomeVerification || len(preview.Evidence) != 2) {
+			t.Fatalf("verified preview lacks scoped evidence: %+v", preview)
+		}
+		if preview.Result == eventschema.OutcomeUnknown && (preview.Assessment != "" || len(preview.Evidence) != 0) {
+			t.Fatalf("unknown preview contains an assessment: %+v", preview)
+		}
+		for _, withheld := range []string{"Repair checkout", "TestPrivateLabel", "private verifier output"} {
+			if bytes.Contains(raw, []byte(withheld)) {
+				t.Fatalf("outcome preview retained %q", withheld)
+			}
+		}
+	}
+	if _, err := os.Stat(previewDB); !os.IsNotExist(err) {
+		t.Fatalf("preview database should be absent, stat error = %v", err)
+	}
+
 	raw := runIntentTestCommand(t, newOutcomeDetectCmd(), initial.ExecutionID, "--story-root", root, "--story-source", "codex", "--db", db)
 	for _, withheld := range []string{"Repair checkout", "TestPrivateLabel", "private verifier output"} {
 		if bytes.Contains(raw, []byte(withheld)) {

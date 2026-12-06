@@ -3860,7 +3860,10 @@ tokenops outcome check-json exec-42 --file response.json --pointer /status --equ
   explains whether the rollout was missing, the verifier or its result
   could not be identified, or edits prevented verification.
   Successful detection records the verifier's scope
-  and result. Command lines and output stay in the local transcript.
+  and result. Add `--dry-run` to print the result and supporting evidence
+  as JSON without opening the outcome database. A task with insufficient
+  evidence or an unsupported harness returns `result: unknown` with a
+  reason in `caveat`. Command lines and output stay in the local transcript.
   Use `check-json` or `record` when the transcript lacks a usable result.
 - `check-json` verifies one scalar in a local JSON response, selected by
   an RFC 6901 JSON Pointer.

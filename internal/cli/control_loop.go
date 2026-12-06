@@ -51,9 +51,17 @@ func newOutcomeCmd() *cobra.Command {
 	return cmd
 }
 
+type outcomeDetectionPreview struct {
+	ExecutionID string `json:"execution_id"`
+	WorkID      string `json:"work_id,omitempty"`
+	Harness     string `json:"harness"`
+	eventschema.OutcomeEvent
+}
+
 func newOutcomeDetectCmd() *cobra.Command {
 	var decisionID, sessionID, dbPath string
 	var intentScope intentScopeFlags
+	var dryRun bool
 	cmd := &cobra.Command{
 		Use: "detect <execution-id>", Short: "Record the final local verifier result after the last edit", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -64,25 +72,24 @@ func newOutcomeDetectCmd() *cobra.Command {
 				return err
 			}
 			var env *eventschema.Envelope
-			var ok bool
+			var gap outcomes.VerificationGap
+			harness := intent.Harness
 			if intent.WorkID != "" {
 				if cmd.Flags().Changed("session-id") && sessionID != intent.SessionID {
 					return fmt.Errorf("--session-id does not match the intent execution")
 				}
 				switch intent.Harness {
 				case "claude-code":
-					env, ok, err = outcomes.DetectWindow(executionID, decisionID, intentScope.root, intent.Window())
+					env, gap, err = outcomes.DetectWindow(executionID, decisionID, intentScope.root, intent.Window())
 				case "codex":
-					var gap outcomes.VerificationGap
 					env, gap, err = outcomes.DetectCodexWindow(executionID, decisionID, intentScope.root, intent.Window())
-					if gap != "" {
-						return fmt.Errorf("could not verify the Codex task. %s Run a standalone verifier after the work settles or record a human outcome", gap)
-					}
-					ok = env != nil
 				default:
-					return fmt.Errorf("transcript verification supports Claude Code and Codex intent executions; use 'tokenops outcome check-json' for %s", intent.Harness)
+					if !dryRun {
+						return fmt.Errorf("transcript verification supports Claude Code and Codex intent executions; use 'tokenops outcome check-json' for %s", harness)
+					}
+					gap = "Automatic transcript verification is unavailable for this harness."
 				}
-				if ok {
+				if env != nil {
 					env.Timestamp = at
 					env.Association.Work = intent.WorkID
 					outcome := env.Payload.(*eventschema.OutcomeEvent)
@@ -92,12 +99,28 @@ func newOutcomeDetectCmd() *cobra.Command {
 				if sessionID == "" {
 					return fmt.Errorf("--session-id is required for a whole-session detection")
 				}
-				env, ok, err = outcomes.DetectSession(executionID, decisionID, sessionID)
+				harness = "claude-code"
+				env, _, err = outcomes.DetectSession(executionID, decisionID, sessionID)
 			}
 			if err != nil {
 				return err
 			}
-			if !ok {
+			if dryRun {
+				preview := outcomeDetectionPreview{
+					ExecutionID: executionID, WorkID: intent.WorkID, Harness: harness,
+					OutcomeEvent: eventschema.OutcomeEvent{Result: eventschema.OutcomeUnknown, Caveat: string(gap)},
+				}
+				if env != nil {
+					preview.OutcomeEvent = *env.Payload.(*eventschema.OutcomeEvent)
+				} else if preview.Caveat == "" {
+					preview.Caveat = "No recognized verifier result was found after the final edit."
+				}
+				return writeControlJSON(cmd, preview)
+			}
+			if env == nil {
+				if harness == "codex" && gap != "" {
+					return fmt.Errorf("could not verify the Codex task. %s Run a standalone verifier after the work settles or record a human outcome", gap)
+				}
 				return fmt.Errorf("no recognized verifier found after the final edit; run tests or record a human outcome")
 			}
 			store, closeStore, err := openControlStore(cmd, dbPath)
@@ -121,6 +144,7 @@ func newOutcomeDetectCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sessionID, "session-id", "", "Claude Code session id")
 	cmd.Flags().StringVar(&decisionID, "decision-id", "", "decision id this outcome evaluates")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the detected result or reason it is unknown without recording an outcome")
 	intentScope.register(cmd)
 	return cmd
 }
