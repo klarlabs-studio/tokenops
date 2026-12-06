@@ -40,7 +40,7 @@ var subToMCP = map[string][]string{
 	"plan history":          {"tokenops_configure"},
 	"plan observed":         {"tokenops_glance"},
 	"outcome record":        {"tokenops_outcome"},
-	"outcome detect":        {"tokenops_outcome"},
+	"outcome detect":        {"tokenops_outcome", "tokenops_sessions"},
 	"preferred-model list":  {"tokenops_configure"},
 	"preferred-model set":   {"tokenops_configure"},
 	"preferred-model unset": {"tokenops_configure"},

@@ -618,7 +618,7 @@ func TestIntentAutoKeepsClientSessionIDsSeparate(t *testing.T) {
 	for _, task := range tasks {
 		if task.Harness == "copilot" {
 			raw := runIntentTestCommand(t, newOutcomeDetectCmd(), task.ExecutionID, "--dry-run", "--story-source", "copilot")
-			var preview outcomeDetectionPreview
+			var preview reconstruct.OutcomePreview
 			if err := json.Unmarshal(raw, &preview); err != nil {
 				t.Fatal(err)
 			}
@@ -752,7 +752,7 @@ func TestDetectCodexIntentStoresScopedVerifierEvidence(t *testing.T) {
 	} {
 		raw := runIntentTestCommand(t, newOutcomeDetectCmd(), tc.task.ExecutionID, "--dry-run",
 			"--story-root", root, "--story-source", "codex", "--db", previewDB)
-		var preview outcomeDetectionPreview
+		var preview reconstruct.OutcomePreview
 		if err := json.Unmarshal(raw, &preview); err != nil {
 			t.Fatal(err)
 		}

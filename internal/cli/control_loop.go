@@ -18,6 +18,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/explain"
 	"go.klarlabs.de/tokenops/internal/capability/learn"
 	"go.klarlabs.de/tokenops/internal/capability/outcomes"
+	"go.klarlabs.de/tokenops/internal/capability/reconstruct"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
@@ -51,13 +52,6 @@ func newOutcomeCmd() *cobra.Command {
 	return cmd
 }
 
-type outcomeDetectionPreview struct {
-	ExecutionID string `json:"execution_id"`
-	WorkID      string `json:"work_id,omitempty"`
-	Harness     string `json:"harness"`
-	eventschema.OutcomeEvent
-}
-
 func newOutcomeDetectCmd() *cobra.Command {
 	var decisionID, sessionID, dbPath string
 	var intentScope intentScopeFlags
@@ -67,58 +61,35 @@ func newOutcomeDetectCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			executionID := args[0]
 			at := time.Now().UTC()
-			intent, evidence, err := intentScope.reference(cmd, executionID, at)
+			intent, err := intentScope.find(cmd, executionID, at)
 			if err != nil {
 				return err
 			}
 			var env *eventschema.Envelope
 			var gap outcomes.VerificationGap
-			harness := intent.Harness
 			if intent.WorkID != "" {
 				if cmd.Flags().Changed("session-id") && sessionID != intent.SessionID {
 					return fmt.Errorf("--session-id does not match the intent execution")
 				}
-				switch intent.Harness {
-				case "claude-code":
-					env, gap, err = outcomes.DetectWindow(executionID, decisionID, intentScope.root, intent.Window())
-				case "codex":
-					env, gap, err = outcomes.DetectCodexWindow(executionID, decisionID, intentScope.root, intent.Window())
-				default:
-					if !dryRun {
-						return fmt.Errorf("transcript verification supports Claude Code and Codex intent executions; use 'tokenops outcome check-json' for %s", harness)
-					}
-					gap = "Automatic transcript verification is unavailable for this harness."
+				if !dryRun && intent.Harness != "claude-code" && intent.Harness != "codex" {
+					return fmt.Errorf("transcript verification supports Claude Code and Codex intent executions; use 'tokenops outcome check-json' for %s", intent.Harness)
 				}
-				if env != nil {
-					env.Timestamp = at
-					env.Association.Work = intent.WorkID
-					outcome := env.Payload.(*eventschema.OutcomeEvent)
-					outcome.Evidence = append(outcome.Evidence, evidence...)
-				}
+				env, gap, err = reconstruct.DetectIntentOutcome(intent, decisionID, intentScope.root, at)
 			} else {
 				if sessionID == "" {
 					return fmt.Errorf("--session-id is required for a whole-session detection")
 				}
-				harness = "claude-code"
+				intent.ExecutionID, intent.Harness = executionID, "claude-code"
 				env, _, err = outcomes.DetectSession(executionID, decisionID, sessionID)
 			}
 			if err != nil {
 				return err
 			}
 			if dryRun {
-				preview := outcomeDetectionPreview{
-					ExecutionID: executionID, WorkID: intent.WorkID, Harness: harness,
-					OutcomeEvent: eventschema.OutcomeEvent{Result: eventschema.OutcomeUnknown, Caveat: string(gap)},
-				}
-				if env != nil {
-					preview.OutcomeEvent = *env.Payload.(*eventschema.OutcomeEvent)
-				} else if preview.Caveat == "" {
-					preview.Caveat = "No recognized verifier result was found after the final edit."
-				}
-				return writeControlJSON(cmd, preview)
+				return writeControlJSON(cmd, reconstruct.PreviewOutcome(intent, env, gap))
 			}
 			if env == nil {
-				if harness == "codex" && gap != "" {
+				if intent.Harness == "codex" && gap != "" {
 					return fmt.Errorf("could not verify the Codex task. %s Run a standalone verifier after the work settles or record a human outcome", gap)
 				}
 				return fmt.Errorf("no recognized verifier found after the final edit; run tests or record a human outcome")
