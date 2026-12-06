@@ -3863,7 +3863,11 @@ tokenops outcome check-json exec-42 --file response.json --pointer /status --equ
   and result. Add `--dry-run` to print the result and supporting evidence
   as JSON without opening the outcome database. A task with insufficient
   evidence or an unsupported harness returns `result: unknown` with a
-  reason in `caveat`. Command lines and output stay in the local transcript.
+  reason in `caveat`. The same preview is available through the read-only
+  MCP tool `tokenops_sessions` with `view: "outcome_preview"` and the
+  `execution_id` from `tokenops story --intent`. Use the same `source`
+  and `days` if you filtered the story, or `all: true` for all history.
+  Command lines and output stay in the local transcript.
   Use `check-json` or `record` when the transcript lacks a usable result.
 - `check-json` verifies one scalar in a local JSON response, selected by
   an RFC 6901 JSON Pointer.

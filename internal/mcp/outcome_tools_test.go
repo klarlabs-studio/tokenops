@@ -3,12 +3,18 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"go.klarlabs.de/tokenops/internal/capability/outcomes"
+	"go.klarlabs.de/tokenops/internal/capability/reconstruct"
+	"go.klarlabs.de/tokenops/internal/capability/sessions"
 	"go.klarlabs.de/tokenops/internal/contexts/learning"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
@@ -190,5 +196,93 @@ func TestOutcomeRecordInheritsInterventionAndExperimentIdentity(t *testing.T) {
 	events, err := store.Query(ctx, sqlite.Filter{Type: eventschema.EventTypeOutcome, Intervention: "intervention:1", Experiment: "experiment:1"})
 	if err != nil || len(events) != 1 {
 		t.Fatalf("correlated outcomes = %d, err = %v", len(events), err)
+	}
+}
+
+func TestConsolidatedOutcomePreviewVerifiesBoundedTask(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	root := filepath.Join(home, "sessions")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	transcriptID := uuid.NewString()
+	path := filepath.Join(root, "rollout-"+at.Format("2006-01-02T15-04-05")+"-"+transcriptID+".jsonl")
+	row := func(offset time.Duration, kind, payload string) string {
+		return fmt.Sprintf(`{"timestamp":%q,"type":%q,"payload":%s}`, at.Add(offset).Format(time.RFC3339), kind, payload)
+	}
+	const output = "Chunk ID: abc1\nWall time: 0.1 seconds\nProcess exited with code 0\nFinal output:\nprivate verifier output"
+	lines := []string{
+		row(0, "session_meta", fmt.Sprintf(`{"id":%q}`, transcriptID)),
+		row(time.Second, "response_item", `{"type":"message","role":"user","content":[{"type":"input_text","text":"Repair private checkout issue"}]}`),
+		row(2*time.Second, "response_item", `{"type":"function_call","name":"exec_command","call_id":"verifier","arguments":"{\"cmd\":\"go test ./checkout\"}"}`),
+		row(3*time.Second, "response_item", fmt.Sprintf(`{"type":"function_call_output","call_id":"verifier","output":%q}`, output)),
+		row(4*time.Second, "event_msg", `{"type":"task_complete"}`),
+	}
+	edit := []string{
+		row(5*time.Second, "response_item", `{"type":"function_call","name":"exec_command","call_id":"fmt","arguments":"{\"cmd\":\"gofmt -w checkout.go\"}"}`),
+		row(6*time.Second, "response_item", fmt.Sprintf(`{"type":"function_call_output","call_id":"fmt","output":%q}`, output)),
+		row(7*time.Second, "event_msg", `{"type":"task_complete"}`),
+	}
+
+	srv := NewServer("test", "test", nil)
+	if err := RegisterOutcomeTools(srv, OutcomeDeps{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Consolidate(srv); err != nil {
+		t.Fatal(err)
+	}
+	tool, ok := srv.GetTool("tokenops_sessions")
+	if !ok {
+		t.Fatal("no public tokenops_sessions tool")
+	}
+	for _, tc := range []struct {
+		name, caveat string
+		extra        []string
+		result       eventschema.OutcomeResult
+	}{
+		{"verified", "verifier after the last edit passed", nil, eventschema.OutcomeAchieved},
+		{"superseded", "Possible edits continued", edit, eventschema.OutcomeUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(strings.Join(append(lines, tc.extra...), "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			tasks, err := reconstruct.ReadIntent(sessions.Window{Source: "codex", Days: 7}, time.Now(), 0)
+			if err != nil || len(tasks) != 1 {
+				t.Fatalf("read fixture: got %d tasks, err %v", len(tasks), err)
+			}
+			task := tasks[0]
+			input := fmt.Sprintf(`{"view":"outcome_preview","source":"codex","execution_id":%q}`, task.ExecutionID)
+			res, err := tool.Execute(context.Background(), []byte(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := payloadOf(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var response sessionsOut
+			if err := json.Unmarshal(raw, &response); err != nil {
+				t.Fatal(err)
+			}
+			got := response.OutcomePreview
+			if response.View != "outcome_preview" || got == nil || got.ExecutionID != task.ExecutionID ||
+				got.WorkID != task.WorkID || got.Harness != "codex" || got.Result != tc.result || !strings.Contains(got.Caveat, tc.caveat) {
+				t.Fatalf("unexpected preview: %+v", got)
+			}
+			if got.Result == eventschema.OutcomeAchieved && (got.Assessment != eventschema.OutcomeVerification || len(got.Evidence) != 2) {
+				t.Fatalf("verified preview lacks scoped evidence: %+v", got)
+			}
+			if got.Result == eventschema.OutcomeUnknown && (got.Assessment != "" || len(got.Evidence) != 0) {
+				t.Fatalf("unknown preview contains an assessment: %+v", got)
+			}
+			for _, withheld := range []string{"Repair private checkout issue", "go test ./checkout", "private verifier output", "event_id"} {
+				if strings.Contains(string(raw), withheld) {
+					t.Fatalf("preview retained %q", withheld)
+				}
+			}
+		})
 	}
 }

@@ -26,34 +26,31 @@ func (f *intentScopeFlags) register(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&f.days, "story-days", 7, "transcript window used to find an intent execution (0 for all)")
 }
 
-func (f intentScopeFlags) reference(cmd *cobra.Command, id string, at time.Time) (reconstruct.IntentTask, []eventschema.EvidenceRef, error) {
+func (f intentScopeFlags) find(cmd *cobra.Command, id string, at time.Time) (reconstruct.IntentTask, error) {
 	if !reconstruct.IsIntentExecution(id) {
 		for _, flag := range []string{"story-root", "story-source", "story-days"} {
 			if cmd.Flags().Changed(flag) {
-				return reconstruct.IntentTask{}, nil, fmt.Errorf("--%s requires an execution ID from 'tokenops story --intent'", flag)
+				return reconstruct.IntentTask{}, fmt.Errorf("--%s requires an execution ID from 'tokenops story --intent'", flag)
 			}
 		}
-		return reconstruct.IntentTask{}, nil, nil
+		return reconstruct.IntentTask{}, nil
 	}
 	if !reconstruct.IntentSource(f.source) {
-		return reconstruct.IntentTask{}, nil, fmt.Errorf("--story-source must be auto, claude-code, codex, cursor, opencode, copilot, gemini-cli, or pi")
+		return reconstruct.IntentTask{}, fmt.Errorf("--story-source must be auto, claude-code, codex, cursor, opencode, copilot, gemini-cli, or pi")
 	}
-	win := transcriptWindow(f.root, f.source, f.days, false)
-	tasks, readErr := reconstruct.ReadIntent(win, at, 0)
-	for _, task := range tasks {
-		if task.ExecutionID != id {
-			continue
-		}
-		ref, err := outcomes.SessionWindowReference(task.Window(), at)
-		if err != nil {
-			return reconstruct.IntentTask{}, nil, err
-		}
-		return task, []eventschema.EvidenceRef{ref}, nil
+	return reconstruct.FindIntent(id, transcriptWindow(f.root, f.source, f.days, false), at)
+}
+
+func (f intentScopeFlags) reference(cmd *cobra.Command, id string, at time.Time) (reconstruct.IntentTask, []eventschema.EvidenceRef, error) {
+	task, err := f.find(cmd, id, at)
+	if err != nil || task.WorkID == "" {
+		return task, nil, err
 	}
-	if readErr != nil {
-		return reconstruct.IntentTask{}, nil, readErr
+	ref, err := outcomes.SessionWindowReference(task.Window(), at)
+	if err != nil {
+		return reconstruct.IntentTask{}, nil, err
 	}
-	return reconstruct.IntentTask{}, nil, fmt.Errorf("intent execution %q was not found; refresh 'tokenops story --intent' and use the same transcript options", id)
+	return task, []eventschema.EvidenceRef{ref}, nil
 }
 
 func writeIntents(cmd *cobra.Command, win sessions.Window, dbPath string, limit int, jsonOut bool) error {

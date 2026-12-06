@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	mcpserver "go.klarlabs.de/mcp/server"
 
 	"go.klarlabs.de/tokenops/internal/capability/actions"
-
 	"go.klarlabs.de/tokenops/internal/capability/outcomes"
+	"go.klarlabs.de/tokenops/internal/capability/reconstruct"
+	"go.klarlabs.de/tokenops/internal/capability/sessions"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
@@ -36,6 +38,36 @@ type outcomeDetectInput struct {
 	ExecutionID string `json:"execution_id"`
 	DecisionID  string `json:"decision_id,omitempty"`
 	SessionID   string `json:"session_id" jsonschema:"description=Claude Code session whose local transcript should be checked."`
+}
+
+type outcomePreviewInput struct {
+	ExecutionID string `json:"execution_id" jsonschema:"description=Execution ID from tokenops story --intent."`
+	Source      string `json:"source,omitempty" jsonschema:"description=Transcript client or auto (default)."`
+	Days        int    `json:"days,omitempty" jsonschema:"description=Window in days (default 7)."`
+	All         bool   `json:"all,omitempty" jsonschema:"description=Read all history."`
+}
+
+func previewIntentOutcome(_ context.Context, in outcomePreviewInput) (*reconstruct.OutcomePreview, error) {
+	if !reconstruct.IsIntentExecution(in.ExecutionID) {
+		return nil, inputError(errors.New("execution_id must come from 'tokenops story --intent'"))
+	}
+	if !reconstruct.IntentSource(in.Source) {
+		return nil, inputError(errors.New("source must be auto, claude-code, codex, cursor, opencode, copilot, gemini-cli, or pi"))
+	}
+	if in.Days < 0 {
+		return nil, inputError(errors.New("days must be non-negative"))
+	}
+	at := time.Now().UTC()
+	task, err := reconstruct.FindIntent(in.ExecutionID, sessions.Window{Source: in.Source, Days: in.Days, All: in.All}, at)
+	if err != nil {
+		return nil, err
+	}
+	env, gap, err := reconstruct.DetectIntentOutcome(task, "", "", at)
+	if err != nil {
+		return nil, err
+	}
+	result := reconstruct.PreviewOutcome(task, env, gap)
+	return &result, nil
 }
 
 // An agent that reports how its own work went is grading itself, and
@@ -178,6 +210,10 @@ func RegisterOutcomeTools(s *Server, d OutcomeDeps) error {
 			}
 			return &res, nil
 		})
+	s.Tool("tokenops_outcome_preview").
+		Description("Preview a bounded task's verifier result or evidence gap without recording it.").
+		OutputSchema(reconstruct.OutcomePreview{}).
+		Handler(previewIntentOutcome)
 	s.Tool("tokenops_outcome_detect").
 		Description("Inspect a local Claude Code transcript for the final recognized verifier after the last edit and record that limited result as verification evidence. Returns unknown instead of treating completion as success when no verifier is present.").
 		OutputSchema(outcomeResult{}).

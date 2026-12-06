@@ -77,17 +77,18 @@ var apiPending = map[string]int{}
 
 // apiExempt are tools no non-agent surface needs, with the reason.
 var apiExempt = map[string]string{
-	"tokenops_version":        "served at /version, outside /api so probes need no credential",
-	"tokenops_explain":        "static glossary the client ships with",
-	"tokenops_prepare_work":   "agent handshake around a task",
-	"tokenops_review_work":    "agent handshake around a task",
-	"tokenops_routing_advise": "asked by the agent before a turn",
-	"tokenops_outcome_detect": "reads the calling agent's transcript",
-	"tokenops_verify":         "experiment analysis run on demand by the operator's agent",
-	"tokenops_experiment":     "experiment enrolment through the agent",
-	"tokenops_fmt_analyze":    "operates on the agent's command output",
-	"tokenops_fmt_experiment": "operates on the agent's command output",
-	"tokenops_fmt_learn":      "operates on the agent's command output",
+	"tokenops_version":         "served at /version, outside /api so probes need no credential",
+	"tokenops_explain":         "static glossary the client ships with",
+	"tokenops_prepare_work":    "agent handshake around a task",
+	"tokenops_review_work":     "agent handshake around a task",
+	"tokenops_routing_advise":  "asked by the agent before a turn",
+	"tokenops_outcome_detect":  "reads the calling agent's transcript",
+	"tokenops_outcome_preview": "previews a bounded task from local coding transcripts for the agent",
+	"tokenops_verify":          "experiment analysis run on demand by the operator's agent",
+	"tokenops_experiment":      "experiment enrolment through the agent",
+	"tokenops_fmt_analyze":     "operates on the agent's command output",
+	"tokenops_fmt_experiment":  "operates on the agent's command output",
+	"tokenops_fmt_learn":       "operates on the agent's command output",
 	"tokenops_vendor_usage_setup": "connects a vendor login through the operator's browser and OS consent, " +
 		"which belongs in the terminal or an agent conversation, not a background daemon",
 }

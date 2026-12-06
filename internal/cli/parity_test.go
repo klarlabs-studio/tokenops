@@ -69,7 +69,7 @@ var cliToMCP = map[string][]string{
 	"glance":          {"tokenops_glance"},
 	"story":           {"tokenops_sessions"},
 	"verify":          {"tokenops_records"},
-	"outcome":         {"tokenops_outcome"},
+	"outcome":         {"tokenops_outcome", "tokenops_sessions"},
 	"experiment":      {"tokenops_experiment"},
 	"task":            {"tokenops_records"},
 	"version":         {"tokenops_status"},
