@@ -28,14 +28,13 @@ func staleWarnings(d ControlDeps) []string {
 
 // sourceWarnings words the sources that need attention, from the daemon's
 // own assessment when a live daemon gives one, else from the event counts.
-func sourceWarnings(d ControlDeps, r DaemonReport) (stale, failing []string) {
+func sourceWarnings(d ControlDeps, r DaemonReport) state.Warnings {
 	if d.SourceHealth != nil && r.Alive && r.URL != "" {
 		if reports, err := d.SourceHealth(r.URL); err == nil && len(reports) > 0 {
-			w := state.SourceWarnings(reports)
-			return w.Stale, w.Failing
+			return state.SourceWarnings(reports)
 		}
 	}
-	return staleWarnings(d), nil
+	return state.Warnings{Stale: staleWarnings(d)}
 }
 
 // ControlDeps wires the in-process state the control tools surface. The
@@ -143,6 +142,10 @@ type statusResult struct {
 	Blockers      []string                   `json:"blockers"`
 	NextActions   []string                   `json:"next_actions"`
 	Warnings      []string                   `json:"warnings,omitempty"`
+	// Notes are worth knowing and reduce nothing the operator relies on,
+	// such as a backup plan source gone quiet while another still reads
+	// the plan. They never degrade state.
+	Notes []string `json:"notes,omitempty" jsonschema:"description=conditions worth knowing that do not degrade state, e.g. a redundant plan source gone quiet while another still reads the plan"`
 	// DaemonVersion and ServerOutOfDate mirror tokenops_status (view=version), so the one
 	// call an agent makes first says whether it is talking to old code.
 	DaemonVersion   string `json:"daemon_version,omitempty" jsonschema:"description=version of the ingestion daemon when one is reachable"`
@@ -253,7 +256,7 @@ func statusInfo(d ControlDeps) statusResult {
 		report = d.DaemonProbe()
 	}
 	in.Dropped = report.Dropped
-	in.Stale, in.Failing = sourceWarnings(d, report)
+	in.ApplySourceWarnings(sourceWarnings(d, report))
 	// serve is the MCP server and does not ingest; a refused daemon means
 	// nothing is writing to the store. Any other failure to reach it is
 	// reported as this server's view, with its class.
@@ -275,6 +278,7 @@ func statusInfo(d ControlDeps) statusResult {
 		Blockers:      st.Blockers,
 		NextActions:   st.NextActions,
 		Warnings:      st.Warnings,
+		Notes:         st.Notes,
 
 		DaemonVersion:      daemonVersion(d, report),
 		ServerOutOfDate:    drift.OutOfDate,

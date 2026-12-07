@@ -1,6 +1,7 @@
 package waste
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -130,5 +131,23 @@ func TestStoppedTurnsAttributeBeforeTheInferredClass(t *testing.T) {
 	}
 	if order[ClassIdleRebuild] <= order[ClassCacheRebuild] {
 		t.Errorf("idle_cache_rebuild must follow cache_rebuild in attribution order")
+	}
+}
+
+// A fix never advises spending usage to save usage: keeping a session warm
+// sends turns that are themselves billed against the plan, to avoid a
+// rebuild that may never be needed.
+func TestFixesDoNotAdviseKeepingSessionsWarm(t *testing.T) {
+	for _, c := range Classes() {
+		fix := strings.ToLower(FixOf(c))
+		if fix == "" {
+			t.Errorf("%s has no fix", c)
+		}
+		if strings.Contains(fix, "keep a long session warm") || strings.Contains(fix, "keep it warm") {
+			t.Errorf("%s fix %q advises keeping a session warm", c, fix)
+		}
+	}
+	if !strings.Contains(FixOf(ClassIdleRebuild), "do not send turns just to keep the cache warm") {
+		t.Errorf("idle rebuild fix %q does not warn against keep-alive turns", FixOf(ClassIdleRebuild))
 	}
 }

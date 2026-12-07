@@ -146,3 +146,32 @@ func TestExtraFindings(t *testing.T) {
 		})
 	}
 }
+
+// A shadow pause says what promoting it would change, where the ledger
+// has evidence: how many tool calls ran past the point it would have
+// asked, the cost (one question per session), the possible benefit, and
+// that no saving is measured.
+func TestShadowPauseExplainsImpactBenefitAndUncertainty(t *testing.T) {
+	p := &boundaries.PauseSummary{Configured: true, Rule: "headroom-pause", Stage: "shadow", Sessions: 2, Matches: 14,
+		PausePoint: true, When: "the tightest plan window has 10% or less left", Require: "ask"}
+	got := pauseFindings(Compute(Inputs{Glance: glance(), Pause: p}))
+	if len(got) != 1 {
+		t.Fatalf("findings = %+v, want one", got)
+	}
+	for _, want := range []string{
+		"14 tool calls ran while the tightest plan window has 10% or less left",
+		"asked once in each of the 2 sessions",
+		"switch model before the window runs out",
+		"not measured",
+	} {
+		if !strings.Contains(got[0].Evidence, want) {
+			t.Errorf("evidence = %q, want %q in it", got[0].Evidence, want)
+		}
+	}
+	// Without match evidence it claims no figure.
+	p.Matches = 0
+	got = pauseFindings(Compute(Inputs{Glance: glance(), Pause: p}))
+	if strings.Contains(got[0].Evidence, "tool calls ran") {
+		t.Errorf("evidence = %q claims calls it has no evidence of", got[0].Evidence)
+	}
+}

@@ -5,6 +5,7 @@
 ### Added
 
 - **story:** `tokenops story --intent` shows when a Claude Code task's last recorded model request hit a rate limit, alongside the separately assessed outcome.
+- **plans:** headroom answers (MCP and `/api`) now say which figures are unknown. Claude and Codex publish shares, not absolute caps, so `quota_tokens`, `consumed_pct`, `headroom_days`, `window_cap` and `headroom_until_cap` came back as bare zeros. A new `unknown` list names the fields that are not measurements, and `consumed_pct_source` / `window_pct_source` say whether a share is the vendor's own meter or an estimate. The zeros stay for compatibility.
 
 ### Changed
 
@@ -12,6 +13,9 @@
 
 ### Fixed
 
+- **status:** a plan source that goes quiet while another source of the same provider still reads the same windows is now a note, not degraded health. The note names the source's own reconnect command. A quiet source with its own connect command now names that command instead of suggesting a daemon restart.
+- **findings:** the weekly waste finding leads with the class it lists first. It ranked classes by plan-window share but picked the fix to lead with by API-equivalent dollars, so a week listing over-tiering at 3.9% led with the idle-rebuild fix at 0.8%. The action names the class and its figure and says the figures are estimates. The idle-rebuild advice no longer suggests keeping a session warm, which spends usage to save usage.
+- **findings:** the shadow headroom pause finding says what enforcing it would change: how many tool calls ran past the threshold, one question per session if enforced, and that no saving is measured, since a pause only asks.
 - **status line:** Claude's five-hour share no longer swings between an old and a current figure with several Claude Code sessions open. A session whose last request came before the current five-hour window reports no five-hour window at all, and that cleared the stored one. The next idle session's older, lower share then took its place, and the active session's figure put it back: the share swung between 7% and 15% for hours. A session that reports no window now leaves the stored one in place until it resets.
 
 ## 0.128.2 - 2026-12-01

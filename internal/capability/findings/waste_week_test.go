@@ -274,3 +274,35 @@ func TestWasteWeekTitleNamesPreventedBesideFound(t *testing.T) {
 		t.Errorf("title = %q, want %q", got.Title, want)
 	}
 }
+
+// The action leads with the class the list ranks first. Over-tiering took
+// 3.9% of the window and idle rebuilds 0.8%, but the rebuilds' cache
+// writes cost more at API prices; ranking the action by those dollars led
+// a finding listing over-tiering first with the advice for idle rebuilds.
+func TestWasteWeekActionFollowsTheListedRanking(t *testing.T) {
+	r := weekReport(false)
+	r.Next = nil
+	r.Avoidable.WindowShare = []avoidable.WindowShare{{Provider: "anthropic", Window: "weekly", Pct: 4.7}}
+	share := func(pct float64) []avoidable.WindowShare {
+		return []avoidable.WindowShare{{Provider: "anthropic", Window: "weekly", Pct: pct}}
+	}
+	r.Classes = []avoidable.ClassCost{
+		{Class: wastetax.ClassIdleRebuild, Name: wastetax.ClassName(wastetax.ClassIdleRebuild), Fix: wastetax.FixOf(wastetax.ClassIdleRebuild),
+			Amount: avoidable.Amount{Tokens: 800, APIEquivalentUSD: 9, WindowShare: share(0.8)}},
+		{Class: wastetax.ClassOverTiered, Name: wastetax.ClassName(wastetax.ClassOverTiered), Fix: wastetax.FixOf(wastetax.ClassOverTiered),
+			Amount: avoidable.Amount{Tokens: 3_900, APIEquivalentUSD: 3, WindowShare: share(3.9)}},
+	}
+	f := weekFinding(t, r)
+	if !strings.HasPrefix(f.Evidence, "over-tiered model 3.9% · idle cache rebuilds 0.8%") {
+		t.Errorf("evidence = %q", f.Evidence)
+	}
+	if !strings.Contains(f.Action, "over-tiered model (3.9%)") || !strings.Contains(f.Action, wastetax.FixOf(wastetax.ClassOverTiered)) {
+		t.Errorf("action %q does not lead with the class the list ranks first", f.Action)
+	}
+	if strings.Contains(f.Action, "cache") {
+		t.Errorf("action %q leads with the smaller class", f.Action)
+	}
+	if !strings.Contains(f.Action, "estimates") {
+		t.Errorf("action %q does not say its figures are estimates", f.Action)
+	}
+}

@@ -36,6 +36,18 @@ type SessionBudget struct {
 	Note          string        `json:"note,omitempty"`
 	// Windows is every window the vendor reported, busiest first.
 	Windows []VendorWindow `json:"windows,omitempty"`
+	// Unknown names the always-present numeric fields (by JSON name)
+	// whose value is not a measurement. A vendor that reports its window
+	// as a share publishes no absolute cap, so window_cap,
+	// window_consumed and headroom_until_cap are 0 because they are
+	// unknown, not because the window is empty or used up; window_pct is
+	// then the vendor's own share. Fields keep their zero for
+	// compatibility; a field not named here is a measurement.
+	Unknown []string `json:"unknown,omitempty"`
+	// WindowPctSource says what window_pct is: "vendor" for the vendor's
+	// reported share, "estimate" for a message count against the
+	// catalog's cap; empty when window_pct is unknown.
+	WindowPctSource string `json:"window_pct_source,omitempty"`
 
 	windowResetsInDur   time.Duration
 	willHitCapWithinDur time.Duration
@@ -111,10 +123,14 @@ func ComputeSessionBudget(planName string, in SessionBudgetInputs) (SessionBudge
 	// also serves plans that publish a window but no message cap (e.g.
 	// Claude Code Max/Pro), which the message-count path cannot score.
 	if len(in.VendorWindows) > 0 {
-		return computeFromVendorWindows(planName, p, in), nil
+		out := computeFromVendorWindows(planName, p, in)
+		out.markVendorShare(out.Confidence == ConfidenceHigh)
+		return out, nil
 	}
 	if in.Authoritative != nil {
-		return computeFromAuthoritative(planName, p, in), nil
+		out := computeFromAuthoritative(planName, p, in)
+		out.markVendorShare(true)
+		return out, nil
 	}
 
 	out := SessionBudget{
@@ -131,8 +147,10 @@ func ComputeSessionBudget(planName string, in SessionBudgetInputs) (SessionBudge
 	out.setEstimatedReset(in.WindowStartedAt, p.RateLimitWindow, in.Now)
 	if p.RateLimitWindow <= 0 || p.MessagesPerWindow <= 0 {
 		out.Note = "plan publishes no concrete rate-limit cap; budget signal unavailable"
+		out.Unknown = []string{"window_cap", "window_pct", "headroom_until_cap", "recent_rate_per_hour"}
 		return out, nil
 	}
+	out.WindowPctSource = PctSourceEstimate
 	out.WindowPct = math.Round(float64(in.WindowMessages)/float64(p.MessagesPerWindow)*10000) / 100
 	out.HeadroomUntilCap = p.MessagesPerWindow - in.WindowMessages
 	if out.HeadroomUntilCap < 0 {
@@ -168,6 +186,19 @@ func ComputeSessionBudget(planName string, in SessionBudgetInputs) (SessionBudge
 		}
 	}
 	return out, nil
+}
+
+// markVendorShare marks a budget read from the vendor's own meter: the
+// vendor gives a share of the window, so the absolute figures and the
+// burn rate are unknown. current is false when no window has a current
+// reading, which leaves the share unknown too.
+func (b *SessionBudget) markVendorShare(current bool) {
+	b.Unknown = []string{"window_cap", "window_consumed", "headroom_until_cap", "recent_rate_per_hour"}
+	if current {
+		b.WindowPctSource = PctSourceVendor
+		return
+	}
+	b.Unknown = append(b.Unknown, "window_pct")
 }
 
 // computeFromAuthoritative builds a SessionBudget straight from the
