@@ -34,7 +34,7 @@ func TestStatusStaleWarningsPreferDaemonHealth(t *testing.T) {
 			{Tag: "gemini-cli", State: freshness.StateIdle, Severity: freshness.SeverityOK},
 		}}, nil
 	}
-	if got := statusStaleWarnings(context.Background(), nil, cfg, "http://127.0.0.1:1", idle); len(got) != 0 {
+	if got, _ := statusStaleWarnings(context.Background(), nil, cfg, "http://127.0.0.1:1", idle); len(got) != 0 {
 		t.Errorf("warnings with an idle reader = %q, want none", got)
 	}
 
@@ -43,7 +43,7 @@ func TestStatusStaleWarningsPreferDaemonHealth(t *testing.T) {
 			{Tag: "gemini-cli", State: freshness.StateFailing, Severity: freshness.SeverityWarning, LastError: "401"},
 		}}, nil
 	}
-	got := statusStaleWarnings(context.Background(), nil, cfg, "http://127.0.0.1:1", refused)
+	got, _ := statusStaleWarnings(context.Background(), nil, cfg, "http://127.0.0.1:1", refused)
 	if len(got) != 1 || !strings.Contains(got[0], "gemini-cli is being refused (401)") {
 		t.Errorf("warnings with a refused reader = %q", got)
 	}
@@ -58,7 +58,7 @@ func TestStatusStaleWarningsPreferDaemonHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 	down := func(string) (mcp.DaemonSources, error) { return mcp.DaemonSources{}, errors.New("401") }
-	got = statusStaleWarnings(context.Background(), nil, cfg, "http://127.0.0.1:1", down)
+	got, _ = statusStaleWarnings(context.Background(), nil, cfg, "http://127.0.0.1:1", down)
 	if len(got) != 1 || !strings.Contains(got[0], "ingestion stale [warning]: gemini-cli") {
 		t.Errorf("warnings without the daemon's answer = %q, want the count check", got)
 	}

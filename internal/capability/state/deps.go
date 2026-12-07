@@ -42,8 +42,7 @@ func StatusOf(ctx context.Context, d Deps, now time.Time) Status {
 	// refused, which a count of zero cannot tell apart.
 	switch {
 	case d.Health != nil:
-		w := SourceWarnings(d.Health())
-		in.Stale, in.Failing = w.Stale, w.Failing
+		in.ApplySourceWarnings(SourceWarnings(d.Health()))
 	case d.Stale != nil:
 		in.Stale = StaleWarnings(d.Stale(ctx, now))
 	}
