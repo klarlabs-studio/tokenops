@@ -2,9 +2,16 @@
 
 ## Unreleased
 
+## 0.129.0 - 2026-12-07
+
 ### Added
 
-- **story:** `tokenops story --intent` shows when a Claude Code task's last recorded model request hit a rate limit, alongside the separately assessed outcome.
+- **story:** `tokenops story --intent` shows the task inferred from local coding-session activity, its revisions and any assessed outcome; a vague start can stay unknown. It covers Codex, Claude Code, OpenCode, GitHub Copilot CLI, Cursor, Gemini CLI and Pi. `tokenops outcome record` and `tokenops outcome check-json` accept the execution ID it shows.
+- **verify:** `tokenops verify --intent` (and MCP `tokenops_records` with `{"view":"verify","intent":true}`) compares assessed session tasks: native usage and session-linked interventions are joined to the observed task window, and an outcome counts only when its work, execution and transcript scope match. Missing, stale or ambiguous assessments stay unknown. Prepared workflows and model changes link to explicit outcomes, with randomized holdout counts and sequential bounds.
+- **outcomes:** `tokenops outcome detect <execution-id>` records a verifier result for a bounded Claude Code or Codex task. The verifier must run inside the task, after its last edit, and its result must pair with the call; Codex batched and asynchronous shell results count when the runner's structured record agrees. When the evidence is not enough it says why (no rollout, unrecognized verifier, unmatched result, a later possible edit). `--dry-run` prints a JSON preview without opening the outcome database, and MCP `tokenops_sessions` offers the same preview as the `outcome_preview` view. Command text and output are never stored.
+- **spend:** PR batch usage: verify named pull request merges, bound attribution to a work window and report shared batch usage through the CLI, MCP and the daemon API. Checkouts resolve for Pi, Oh My Pi and Gemini CLI as well. An opt-in team projection carries explicitly linked PR outcomes; repository inference stays local.
+- **benchmark:** a repeatable local coding-agent benchmark runs stock Codex, stock Claude Code and guarded Claude Code against the same fixture and checks each task independently of the agent.
+- **story:** `tokenops story --intent` shows when a task's last recorded model request hit a rate limit (Claude Code, Codex, OpenCode, GitHub Copilot CLI and Pi), alongside the separately assessed outcome.
 - **plans:** headroom answers (MCP and `/api`) now say which figures are unknown. Claude and Codex publish shares, not absolute caps, so `quota_tokens`, `consumed_pct`, `headroom_days`, `window_cap` and `headroom_until_cap` came back as bare zeros. A new `unknown` list names the fields that are not measurements, and `consumed_pct_source` / `window_pct_source` say whether a share is the vendor's own meter or an estimate. The zeros stay for compatibility.
 
 ### Changed
@@ -16,6 +23,8 @@
 - **status:** a plan source that goes quiet while another source of the same provider still reads the same windows is now a note, not degraded health. The note names the source's own reconnect command. A quiet source with its own connect command now names that command instead of suggesting a daemon restart.
 - **findings:** the weekly waste finding leads with the class it lists first. It ranked classes by plan-window share but picked the fix to lead with by API-equivalent dollars, so a week listing over-tiering at 3.9% led with the idle-rebuild fix at 0.8%. The action names the class and its figure and says the figures are estimates. The idle-rebuild advice no longer suggests keeping a session warm, which spends usage to save usage.
 - **findings:** the shadow headroom pause finding says what enforcing it would change: how many tool calls ran past the threshold, one question per session if enforced, and that no saving is measured, since a pause only asks.
+- **outcomes:** compile-only, test-listing, help and dry-run Go commands (`go test -c`, `-list`, `-n`) no longer count as verification, and whole-session detection applies the bounded task rules, so a pipeline such as `go test ./... | tail` cannot mask a failure.
+- **verify:** read-guard interventions are attributed to the session actor (older events recovered from their session metadata), experiment-tagged evidence needs an explicit execution link, and read-guard blocks without a savings estimate are kept as applied interventions instead of being dropped.
 - **status line:** Claude's five-hour share no longer swings between an old and a current figure with several Claude Code sessions open. A session whose last request came before the current five-hour window reports no five-hour window at all, and that cleared the stored one. The next idle session's older, lower share then took its place, and the active session's figure put it back: the share swung between 7% and 15% for hours. A session that reports no window now leaves the stored one in place until it resets.
 
 ## 0.128.2 - 2026-12-01
