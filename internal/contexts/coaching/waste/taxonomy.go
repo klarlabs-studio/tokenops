@@ -73,7 +73,7 @@ var classNames = map[Class]string{
 var fixes = map[Class]string{
 	ClassReread:       "let the read guard refuse unchanged re-reads (tokenops coach set read-guard)",
 	ClassCacheRebuild: "keep the prompt prefix stable: no timestamps or reordered tools near the top of the prompt",
-	ClassIdleRebuild:  "keep a long session warm before the cache lapses, or use the one-hour cache lifetime when the client offers it",
+	ClassIdleRebuild:  "before a break longer than the cache lifetime, /compact or finish the session so less context is rebuilt on return, and use the one-hour cache lifetime when the client offers it; do not send turns just to keep the cache warm, which spends usage to save usage",
 	ClassOverTiered:   "run the work the coach named on the cheaper model it advised",
 	ClassRetryLoop:    "stop a repeated prompt or agent loop after a few tries, and break the loop rather than retry it",
 	ClassOversized:    "compact the context before it passes the line (auto-compact at the derived line, or /compact by hand)",

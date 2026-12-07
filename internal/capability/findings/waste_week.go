@@ -40,26 +40,32 @@ func wasteWeek(s *avoidable.Snapshot, now time.Time) []Finding {
 	share := largestShare(r.Avoidable.WindowShare)
 	billed := r.Avoidable.BilledUSD >= minBilledUSD
 	var title string
-	var parts []string
+	// measure is the one ranking the finding uses: the classes it lists
+	// and the class whose fix it leads with are ranked by the same figure.
+	// The action used to be picked by API-equivalent dollars while the
+	// list was ranked by window share, so a finding listing over-tiering
+	// at 3.9% led with the fix for idle rebuilds at 0.8%.
+	var measure func(avoidable.ClassCost) (float64, string)
 	switch {
 	case share.Pct > 0:
 		title = fmt.Sprintf("Last %d days: ~%.1f%% of a %s window avoidable", days, share.Pct, share.Window)
 		if billed {
 			title += fmt.Sprintf(", plus %s billed per use", money(r.Avoidable.BilledUSD))
 		}
-		parts = classParts(r.Classes, func(c avoidable.ClassCost) (float64, string) {
+		measure = func(c avoidable.ClassCost) (float64, string) {
 			pct := shareOf(c.WindowShare, share)
 			return pct, fmt.Sprintf("%.1f%%", pct)
-		})
+		}
 	case billed:
 		title = fmt.Sprintf("Last %d days: ~%s avoidable", days, money(r.Avoidable.BilledUSD))
-		parts = classParts(r.Classes, func(c avoidable.ClassCost) (float64, string) { return c.BilledUSD, money(c.BilledUSD) })
+		measure = func(c avoidable.ClassCost) (float64, string) { return c.BilledUSD, money(c.BilledUSD) }
 	default:
 		title = fmt.Sprintf("Last %d days: ~%s avoidable at API prices", days, money(r.Avoidable.APIEquivalentUSD))
-		parts = classParts(r.Classes, func(c avoidable.ClassCost) (float64, string) {
+		measure = func(c avoidable.ClassCost) (float64, string) {
 			return c.APIEquivalentUSD, money(c.APIEquivalentUSD)
-		})
+		}
 	}
+	parts := classParts(r.Classes, measure)
 	if r.Prevented.Active() {
 		title = fmt.Sprintf("Last %d days: prevented %s, found %s", days, r.Prevented.Words(), strings.TrimPrefix(title, fmt.Sprintf("Last %d days: ", days)))
 	}
@@ -72,8 +78,8 @@ func wasteWeek(s *avoidable.Snapshot, now time.Time) []Finding {
 	}
 
 	action := "`tokenops spend waste` shows each class and how it is found."
-	if fix := largestFix(r.Classes); fix != "" {
-		action = "Biggest acting class: " + fix + ". `tokenops spend waste` shows each class and how it is found."
+	if c, figure, ok := largestFix(r.Classes, measure); ok {
+		action = fmt.Sprintf("Largest class with a fix: %s (%s) — %s. The figures are estimates from your records; `tokenops spend waste` shows each class and how it is found.", c.Name, figure, c.Fix)
 	}
 	if n := r.Next; n != nil {
 		switch {
@@ -88,16 +94,34 @@ func wasteWeek(s *avoidable.Snapshot, now time.Time) []Finding {
 	return []Finding{{Key: key(KindWaste, "week"), Kind: KindWaste, Level: LevelInfo, Title: title, Evidence: evidence, Action: action}}
 }
 
-// largestFix is the fix of the class with the most API-equivalent dollars
-// among those that act (not inferred), or "" when it names none.
-func largestFix(classes []avoidable.ClassCost) string {
+// largestFix is the class, with its figure, that ranks first by measure
+// among those with a fix that were observed rather than inferred, so the
+// action leads with the class the list ranks highest that can be acted
+// on. When no class carries a figure by measure (a window share with no
+// per-class split), it ranks by API-equivalent dollars, said so. False
+// when none has a positive figure either way.
+func largestFix(classes []avoidable.ClassCost, measure func(avoidable.ClassCost) (float64, string)) (avoidable.ClassCost, string, bool) {
+	if c, words, ok := rankFix(classes, measure); ok {
+		return c, words, true
+	}
+	return rankFix(classes, func(c avoidable.ClassCost) (float64, string) {
+		return c.APIEquivalentUSD, money(c.APIEquivalentUSD) + " at API prices"
+	})
+}
+
+func rankFix(classes []avoidable.ClassCost, measure func(avoidable.ClassCost) (float64, string)) (avoidable.ClassCost, string, bool) {
 	var best avoidable.ClassCost
+	var bestV float64
+	var bestWords string
 	for _, c := range classes {
-		if !c.Inferred && c.Fix != "" && c.APIEquivalentUSD > best.APIEquivalentUSD {
-			best = c
+		if c.Inferred || c.Fix == "" {
+			continue
+		}
+		if v, words := measure(c); v > bestV {
+			best, bestV, bestWords = c, v, words
 		}
 	}
-	return best.Fix
+	return best, bestWords, bestV > 0
 }
 
 // rebuildCause says what most cache rebuilds came after, across the
