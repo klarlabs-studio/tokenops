@@ -46,9 +46,38 @@ func headroomPause(p *boundaries.PauseSummary, g *headroom.Glance) []Finding {
 	}
 	return []Finding{{Key: key(KindBoundary, p.Rule), Kind: KindBoundary, Level: LevelInfo,
 		Title:    fmt.Sprintf("The headroom pause would have paused %s this week", sessionsWord(p.Sessions)),
-		Evidence: fmt.Sprintf("`%s` is in shadow: it records and binds nothing", p.Rule),
+		Evidence: shadowPauseEvidence(*p),
 		Action:   fmt.Sprintf("`tokenops boundaries promote %s` makes it pause; nothing changes until you do.", p.Rule),
 		Actions:  []FindingAction{promoteAction(*p)}, rule: p.Rule}}
+}
+
+// shadowPauseEvidence says what promoting a shadow headroom pause would
+// change: how much work ran past the point it would have asked, what it
+// costs (one question per session), what it may buy, and what is not
+// known. A count of sessions alone left the operator to guess whether the
+// pause matters, and a pause that only asks has no measured saving to
+// claim: the operator may well have answered yes.
+func shadowPauseEvidence(p boundaries.PauseSummary) string {
+	when := p.When
+	if when == "" {
+		when = "a plan window was nearly used up"
+	}
+	parts := []string{fmt.Sprintf("`%s` is in shadow: it records and binds nothing", p.Rule)}
+	if p.Matches > 0 {
+		parts = append(parts, fmt.Sprintf("in those sessions %s ran while %s", callsWord(p.Matches), when))
+	}
+	parts = append(parts,
+		fmt.Sprintf("enforced, it would have asked once in each of the %s before the next tool call", sessionsWord(p.Sessions)),
+		"the benefit is a chance to stop, wait for the reset or switch model before the window runs out; "+
+			"the usage that saves is not measured, since a pause only asks and you may have carried on")
+	return strings.Join(parts, "; ")
+}
+
+func callsWord(n int) string {
+	if n == 1 {
+		return "1 tool call"
+	}
+	return fmt.Sprintf("%d tool calls", n)
 }
 
 func sessionsWord(n int) string {
