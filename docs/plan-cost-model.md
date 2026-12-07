@@ -120,6 +120,20 @@ Returns a `HeadroomReport` per configured plan with:
   takes the worse of the monthly and window signals.
 - `note` — populated when math falls through (e.g. plan publishes no
   cap at all, or there isn't yet ≥7d of plan-included traffic).
+- `unknown` — the always-present numeric fields whose value is not a
+  measurement, by JSON name. Claude and Codex report each window as a
+  share and publish no absolute token or message cap, so for those plans
+  `quota_tokens`, `consumed_pct` and `headroom_days` (and, in the session
+  budget, `window_cap`, `window_consumed`, `headroom_until_cap` and
+  `recent_rate_per_hour`) are listed here. Their value stays `0` for
+  compatibility; read it as "not known", never as "nothing used" or
+  "nothing left". A numeric field not listed is a measurement, and its
+  `0` is a real zero. A spend-denominated plan lists the token figures
+  too: its limit is read in the `spend_*` fields.
+- `consumed_pct_source`, `window_pct_source` — what the share is:
+  `vendor` for the vendor's own reported meter, `estimate` for TokenOps'
+  count against a published cap; absent when the share is unknown. With a
+  source set, an absent `window_pct` is 0%.
 
 Example output for Claude Max:
 
