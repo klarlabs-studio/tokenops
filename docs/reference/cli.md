@@ -681,7 +681,7 @@ tokenops provider list
 
 ## Running the daemon
 
-### `tokenops daemon {install|uninstall|status|restart}`
+### `tokenops daemon {install|uninstall|status|restart|reconcile}`
 
 Supervises `tokenops start`, the daemon's foreground process (left out of
 `--help`, since the unit runs it), so ingestion survives reboot.
@@ -696,6 +696,7 @@ tokenops daemon install --no-load  # write only
 tokenops --config FILE daemon install   # the daemon reads FILE
 tokenops daemon status             # the unit, the config its daemon reads, the log
 tokenops daemon restart            # re-read config after a config change
+tokenops daemon reconcile          # bring an older daemon onto this version
 tokenops daemon uninstall
 ```
 
@@ -752,6 +753,41 @@ daemon does not read: it says so, names both files, and leaves the daemon
 running. `tokenops daemon install --config <file>` has the daemon read
 that file.
 
+#### `tokenops daemon reconcile`
+
+Brings a local daemon that runs an older release than this `tokenops`
+onto the installed version, and checks that it did.
+
+```bash
+tokenops daemon reconcile
+tokenops daemon reconcile --json
+```
+
+It asks the daemon which version it runs. When the daemon is older and a
+launchd or systemd unit supervises it, it restarts that unit, waits until
+the daemon answers `/healthz`, and reads `/version` again. It makes at
+most two restarts, five seconds apart. It never:
+
+- restarts a daemon newer than this `tokenops` (it says to upgrade the CLI);
+- restarts a daemon on another machine;
+- installs, rewrites or re-points the unit, so the package manager that
+  installed `tokenops` still owns the binary the unit runs;
+- touches the daemon's config or data.
+
+A daemon that comes back ready on another version than this `tokenops`
+is not restarted again: its unit starts another binary. `tokenops daemon
+status` shows which, and `tokenops daemon install` points the unit at
+this one if that is what you want. The exit status is non-zero whenever
+the daemon was not brought onto this version; `--json` has `outcome`
+(`unchanged`, `reconciled`, `refused`, `failed`), the versions before and
+after, the restarts made, `reason` and `next_action`.
+
+After a Homebrew upgrade a supervised daemon switches by itself within
+about a minute (it checks its binary every 30 seconds and acts once two
+checks agree); `reconcile` does it at once. `daemon.auto_reconcile` in
+the [configuration](./configuration.md#daemon-version-reconciliation-daemon)
+has `tokenops status` run it for you.
+
 ### `tokenops status`
 
 Daemon health + `blockers[]` / `next_actions[]`. Falls back to a
@@ -776,6 +812,27 @@ not connected (in use here, plan not read):
       docs https://github.com/klarlabs-studio/tokenops/blob/main/docs/reference/cli.md#connect-a-tool-tokenops-found
       not wanted: tokenops vendor-usage dismiss cursor
 ```
+
+`status` compares this `tokenops` with the version the daemon reports,
+however each was installed, and warns when they differ: a daemon on an
+older release names `tokenops daemon reconcile`, and says when it is
+already switching by itself after an upgrade; a daemon on a newer
+release is left alone and the warning says to upgrade the CLI. `--json`
+has the comparison as `version_skew` (`client`, `daemon`, `relation`:
+`match`, `daemon_older`, `daemon_newer` or `unknown` for a development
+build, and `updating`, `installed`, `warning`, `next_action`). With
+`daemon.auto_reconcile` on, `status` runs the reconciliation for an older
+local supervised daemon and reports it as `reconcile`.
+
+The MCP server's `tokenops_status` (and its `version` view) carries the
+same comparison for the three processes an agent depends on, as
+`version_skew`: this MCP server (`server`, `server_stale` when an install
+replaced its binary), the installed `tokenops` (`installed`) and the
+daemon (`daemon`, `daemon_relation`, `daemon_updating`), and whether the
+server and the daemon run one release (`compatible`). A stale server's
+next action is to restart or reconnect it in the client (`/mcp` in Claude
+Code); a stale daemon's is `tokenops daemon reconcile`, for the operator to
+run. The MCP server never restarts the daemon, its client or itself.
 
 `status` also warns when a Homebrew `sandbox_operation.rb extract` process has
 run for more than two minutes. It only reads the process table and never

@@ -1031,6 +1031,32 @@ Firefox, which keeps its cookies outside the Keychain, and Claude Code's
 `~/.claude/.credentials.json` still work. The [CLI guide](./cli.md) lists
 when each item is read.
 
+## Daemon version reconciliation (`daemon`)
+
+The daemon, the CLI and the MCP server your client runs upgrade
+separately: a package manager replaces the binary on disk, and each
+running process keeps the old one until it restarts. A supervised daemon
+notices within about a minute and restarts itself onto the installed
+version. Until then `tokenops status` names both versions and the
+command that does it now, `tokenops daemon reconcile`.
+
+To have `tokenops status` run that reconciliation itself when the daemon
+is older than the CLI:
+
+```yaml
+daemon:
+  auto_reconcile: true
+```
+
+It restarts only a daemon on this machine that a launchd or systemd unit
+supervises, waits until it answers ready and checks the version it
+reports. It never restarts a daemon newer than the CLI or a remote one,
+never reinstalls or re-points the unit, and leaves config and data as
+they are. It makes at most two restarts, and tries once per pair of
+versions a day (recorded in `~/.tokenops/reconcile.json`), so a daemon
+that cannot come up on the new version is reported rather than restarted
+in a loop. Off by default.
+
 ## Plan limits (`plan_limits`)
 
 Figures only you can supply, for plans whose limit this tool cannot know.

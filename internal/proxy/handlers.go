@@ -121,7 +121,7 @@ func versionHandler(w http.ResponseWriter, _ *http.Request) {
 		"commit":  version.Commit,
 		"date":    version.Date,
 	}
-	if i := installed.Load(); i != nil && i.Updating {
+	if i := currentInstalled(); i.Updating {
 		body["updating"], body["installed"], body["restarts_itself"] = true, i.Version, i.RestartsItself
 	}
 	writeJSON(w, http.StatusOK, body)
@@ -147,6 +147,34 @@ var installed atomic.Pointer[Installed]
 // a surface says "updating to X" rather than show the running version as
 // current.
 func MarkInstalled(i Installed) { installed.Store(&i) }
+
+// installedSource, when set, answers each /version request from a fresh
+// check of the binary. The watch's tick runs every 30 seconds, and a
+// status read in the first seconds after an upgrade otherwise showed the
+// old version as current with nothing pending (#1082).
+var installedSource atomic.Pointer[func() Installed]
+
+// SetInstalledSource has /version check the install on every request; nil
+// goes back to the watch's last view.
+func SetInstalledSource(fn func() Installed) {
+	if fn == nil {
+		installedSource.Store(nil)
+		return
+	}
+	installedSource.Store(&fn)
+}
+
+// currentInstalled is the live check when one is set, else the watch's
+// last view.
+func currentInstalled() Installed {
+	if src := installedSource.Load(); src != nil {
+		return (*src)()
+	}
+	if i := installed.Load(); i != nil {
+		return *i
+	}
+	return Installed{}
+}
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")

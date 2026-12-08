@@ -32,10 +32,12 @@ installable form of deploy/launchd and deploy/systemd.
   tokenops --config FILE daemon install   # the daemon reads FILE
   tokenops daemon status
   tokenops daemon restart           # re-read config after a config change
+  tokenops daemon reconcile         # bring an older daemon onto this version
   tokenops daemon uninstall`,
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(newDaemonInstallCmd(rf), newDaemonUninstallCmd(), newDaemonStatusCmd(), newDaemonRestartCmd(rf))
+	cmd.AddCommand(newDaemonInstallCmd(rf), newDaemonUninstallCmd(), newDaemonStatusCmd(), newDaemonRestartCmd(rf),
+		newDaemonReconcileCmd(rf))
 	return cmd
 }
 

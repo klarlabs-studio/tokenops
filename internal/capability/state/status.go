@@ -54,6 +54,9 @@ type StatusInputs struct {
 	DaemonMissing *Problem
 	// Drift, when set, says this process runs a binary since replaced.
 	Drift *Problem
+	// DaemonSkew, when set, says the daemon runs another release than the
+	// installed one.
+	DaemonSkew *Problem
 }
 
 // ApplySourceWarnings puts each kind of source warning where its remedy
@@ -146,6 +149,13 @@ func ComputeStatus(in StatusInputs) Status {
 	}
 	out.NextActions = append(out.NextActions, in.SourceActions...)
 	out.Notes = in.Covered
+	// A daemon on another release than the installed one keeps ingesting,
+	// but on old code: it degrades the status and names the reconcile.
+	if p := in.DaemonSkew; p != nil {
+		warnings = append(warnings, p.Warning)
+		out.NextActions = append(out.NextActions, p.NextAction)
+		degrade()
+	}
 	// An outdated binary qualifies every other answer, so it leads.
 	if p := in.Drift; p != nil {
 		warnings = append([]string{p.Warning}, warnings...)

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **daemon:** `tokenops daemon reconcile` brings a local supervised daemon that runs an older release than the CLI onto the installed version: it restarts the unit, waits until the daemon is ready and checks the version it reports. It makes at most two restarts, never restarts a newer or a remote daemon, never reinstalls or re-points the unit, and leaves config and data as they are. `daemon.auto_reconcile: true` has `tokenops status` do it, at most once per version pair a day (#1082).
+- **status:** `tokenops status` compares the CLI with the daemon's version, however each was installed, and says which side is behind and what to do (`version_skew` in `--json`). MCP `tokenops_status` compares this MCP server, the installed tokenops and the daemon (`version_skew`), logs the comparison to stderr at startup, and names the reconnect for a stale server and the reconcile for a stale daemon (#1082).
+
+### Fixed
+
+- **daemon:** right after a Homebrew upgrade, `tokenops status` showed the supervised daemon's old version as current and nothing pending: the daemon only looked at its binary every 30 seconds, and switches about a minute after the upgrade. Its `/version` now checks on every request, so status says at once that the new version waits and that the daemon restarts itself onto it. The cask caveat says how long that takes and how to do it at once (#1082).
+
 ## 0.129.0 - 2026-12-07
 
 ### Added

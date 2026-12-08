@@ -19,6 +19,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/daemon"
 	"go.klarlabs.de/tokenops/internal/events"
 	"go.klarlabs.de/tokenops/internal/infra/daemonreach"
+	"go.klarlabs.de/tokenops/internal/infra/versionskew"
 	"go.klarlabs.de/tokenops/internal/mcp"
 	"go.klarlabs.de/tokenops/internal/presentation"
 	"go.klarlabs.de/tokenops/internal/version"
@@ -91,11 +92,26 @@ func newStatusCmd(rf *rootFlags) *cobra.Command {
 				res.Warnings = append(res.Warnings, w)
 			}
 			res.Warnings = append(res.Warnings, brewStuckWarnings(cmd.Context(), listProcesses)...)
+			// Only the configured daemon is ever reconciled: --addr can
+			// name a daemon this machine does not supervise.
+			if addr == "" && cfgErr == nil && cfg.Daemon.AutoReconcile {
+				res = autoReconcile(cmd.Context(), rf, base, res)
+			}
+			res.VersionSkew = versionSkewOf(res.Version, daemonSupervised())
+			if res.VersionSkew != nil && res.VersionSkew.Warning != "" {
+				res.Warnings = append(res.Warnings, res.VersionSkew.line())
+			}
 			res.Insight = presentation.ForStatus(statusState(res))
 			if jsonOut {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(res)
 			}
-			return writeStatusText(cmd.OutOrStdout(), base, res)
+			if err := writeStatusText(cmd.OutOrStdout(), base, res); err != nil {
+				return err
+			}
+			if res.Reconcile != nil {
+				writeReconcileText(cmd.OutOrStdout(), *res.Reconcile)
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", "", "daemon host:port (defaults to config.listen)")
@@ -124,6 +140,11 @@ type daemonProbe struct {
 	// does not read, each with the one thing to do (the daemon's
 	// connections in state not_connected).
 	NotConnected []connections.Connection `json:"not_connected,omitempty"`
+	// VersionSkew compares this tokenops with the daemon's version, when
+	// the daemon said which it runs.
+	VersionSkew *statusVersionSkew `json:"version_skew,omitempty"`
+	// Reconcile is what the opt-in automatic reconciliation did, when it ran.
+	Reconcile *versionskew.Result `json:"reconcile,omitempty"`
 }
 
 // statusSourcesFetch and statusConnectionsFetch ask the daemon for its
