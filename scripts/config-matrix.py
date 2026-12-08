@@ -45,18 +45,39 @@ CODEX_TURN = ('{"timestamp":"%s","type":"event_msg","payload":{"type":"token_cou
               '"total_tokens":%d},"model_context_window":258400}}}\n')
 
 
+# Days before now that the stale Claude Code session is dated: past the
+# retention profile's one-day prompt window, so its first pass has rows to
+# prune.
+STALE_DAYS = 3
+
+
 def write_fixtures(root):
-    """Synthetic transcripts in the shapes the readers parse, dated now."""
+    """Synthetic transcripts in the shapes the readers parse.
+
+    Most turns are dated now. The retention profile also reads a session
+    dated STALE_DAYS ago: with every row fresh, a one-day window deletes
+    nothing, and the pruner logs a pass only when it deletes rows.
+    """
     now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+    stale = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - STALE_DAYS * 86400))
     claude = os.path.join(root, "claude", "matrix-project")
     os.makedirs(claude)
     with open(os.path.join(claude, "matrix-s1.jsonl"), "w") as f:
         f.write("\n".join(CLAUDE_TURN % (now, i) for i in range(3)) + "\n")
+    stale_dir = os.path.join(root, "claude-stale", "matrix-project")
+    os.makedirs(stale_dir)
+    with open(os.path.join(stale_dir, "matrix-s1.jsonl"), "w") as f:
+        f.write("\n".join(CLAUDE_TURN % (now, i) for i in range(3)) + "\n")
+    with open(os.path.join(stale_dir, "matrix-stale.jsonl"), "w") as f:
+        f.write("\n".join(CLAUDE_TURN.replace("matrix-s1", "matrix-stale") % (stale, 100 + i)
+                           for i in range(3)) + "\n")
     codex = os.path.join(root, "codex", *time.strftime("%Y/%m/%d", time.gmtime()).split("/"))
     os.makedirs(codex)
     with open(os.path.join(codex, "rollout-matrix.jsonl"), "w") as f:
         f.write(CODEX_HEAD % (now, now) + "".join(CODEX_TURN % (now, 100 + i, 110 + i) for i in range(3)))
-OTLP_HITS = []
+# Bodies the fake collector received, by OTLP signal path. Metrics are pushed
+# whenever otel.enabled is on; events reach /v1/logs only with otel.events.
+OTLP_HITS = {"/v1/logs": [], "/v1/metrics": []}
 
 
 class Upstream(BaseHTTPRequestHandler):
@@ -74,8 +95,8 @@ class Upstream(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("content-length") or 0)
         raw = self.rfile.read(n)
-        if self.path == "/v1/logs":
-            OTLP_HITS.append(raw)
+        if self.path in OTLP_HITS:
+            OTLP_HITS[self.path].append(raw)
             return self._json(200, {})
         if self.path == "/v1/messages/count_tokens":
             return self._json(200, {"input_tokens": 7})
@@ -127,6 +148,11 @@ NO_POLLERS = {
     "cursor": {"enabled": False}, "claude_usage_meter": {"enabled": False},
 }
 UP = None
+# A configured admin token for the json-debug-admin-token profile, at the
+# daemon's 32-character minimum.
+ADMIN_TOKEN = "matrix-admin-token-0123456789abc"
+# Metric push interval for the OTel profiles, well inside their run.
+OTEL_INTERVAL = "2s"
 
 
 def base(port, run):
@@ -176,9 +202,18 @@ def profiles():
     P["local-pollers"] = (pollers, {"sources": ["claude-code-jsonl", "codex-jsonl"]})
     P["tls"] = (lambda r: {"tls": {"enabled": True, "cert_dir": os.path.join(r, "certs"), "hostnames": ["localhost"]}},
                 {"tls": True})
-    P["otel-redact"] = (lambda r: {"otel": {"enabled": True, "endpoint": UP, "service_name": "matrix", "redact": True}},
-                        {"otlp": True})
-    P["otel-no-redact"] = (lambda r: {"otel": {"enabled": True, "endpoint": UP, "redact": False}}, {"otlp": True})
+    # Event forwarding is opt-in (otel.events); without it only the derived
+    # metrics are pushed, and the redaction path is never exercised. A push
+    # with no figures sends nothing, and a fresh store has none at the first
+    # push, so the interval is short enough for one after the proxied traffic.
+    P["otel-redact"] = (lambda r: {"otel": {"enabled": True, "endpoint": UP, "service_name": "matrix",
+                                            "events": True, "redact": True, "interval": OTEL_INTERVAL}},
+                        {"otlp": ["/v1/logs", "/v1/metrics"]})
+    P["otel-no-redact"] = (lambda r: {"otel": {"enabled": True, "endpoint": UP, "events": True, "redact": False,
+                                               "interval": OTEL_INTERVAL}},
+                           {"otlp": ["/v1/logs", "/v1/metrics"]})
+    P["otel-metrics-only"] = (lambda r: {"otel": {"enabled": True, "endpoint": UP, "interval": OTEL_INTERVAL}},
+                              {"otlp": ["/v1/metrics"], "otlp_absent": ["/v1/logs"]})
     P["resilience"] = (lambda r: {"resilience": {"enabled": True, "first_byte_timeout": "5s", "idle_timeout": "5s",
                                                  "total_timeout": "30s", "failure_threshold": 3}}, {})
     P["optimizer-automatic"] = (lambda r: {"optimizer": {
@@ -203,15 +238,18 @@ def profiles():
         P["retention"] = (lambda r: {
             "retention": {"interval": "6h", "keep": {"prompt": "1d", "workflow": "1d"},
                           "keep_by_source": {"codex-jsonl": "forever"}, "reclaim": True},
-            "vendor_usage": {"claude_code_jsonl": {"enabled": True, "root": os.path.join(FIX, "claude")}},
-        }, {"long": 330, "log_has": "retention prune"})
+            "vendor_usage": {"claude_code_jsonl": {"enabled": True, "root": os.path.join(FIX, "claude-stale")}},
+        }, {"long": 330, "log_has": "retention prune", "pruned_source": "claude-code-jsonl"})
     P["pricing-refresh-on"] = (lambda r: {"pricing": {"refresh": {"disabled": False, "interval": "24h"}}}, {})
     P["storage-disabled"] = (lambda r: {"storage": {"enabled": False}, "rules": {"enabled": True, "root": REPO}},
                              {"no_store": True, "api_unauth_probe": "/api/rules/analyze", "mcp": True})
     P["rules-enabled"] = (lambda r: {"rules": {"enabled": True, "root": REPO, "repo_id": "matrix"}}, {"mcp": True})
+    # The daemon refuses an admin token shorter than 32 characters
+    # (config.MinAdminTokenLength); this one is long enough to start.
     P["json-debug-admin-token"] = (lambda r: {"log": {"level": "debug", "format": "json"},
-                                              "dashboard": {"admin_token": "matrix-token-123"}},
-                                   {"token": "matrix-token-123"})
+                                              "dashboard": {"admin_token": ADMIN_TOKEN}},
+                                   {"token": ADMIN_TOKEN})
+    P["invalid-short-admin-token"] = (lambda r: {"dashboard": {"admin_token": "matrix-token-123"}}, {"invalid": True})
     P["coach-autonomous-quiet"] = (lambda r: {"coach": {"autonomy": "autonomous", "verbosity": "quiet"}}, {"mcp": True})
     P["coach-powers-verbose"] = (lambda r: {"coach": {"autonomy": "advise", "verbosity": "verbose",
                                                       "powers": {"waste": "autonomous", "models": "ask"}}}, {})
@@ -517,20 +555,35 @@ def run_profile(name, spec, port):
         for s in exp.get("sources", []):
             if not by.get(s):
                 res["problems"].append(f"no events from {s}")
+        if exp.get("pruned_source"):
+            src = exp["pruned_source"]
+            db = sqlite3.connect(dbp)
+            cutoff = time.time_ns() - 86400 * 10**9
+            stale, fresh = db.execute(
+                "select sum(timestamp_ns < ?), sum(timestamp_ns >= ?) from events where source = ?",
+                (cutoff, cutoff, src)).fetchone()
+            db.close()
+            if stale:
+                res["problems"].append(f"{stale} {src} rows older than the window survived the prune")
+            if not fresh:
+                res["problems"].append(f"the prune removed {src} rows inside the window")
         mode = oct(os.stat(dbp).st_mode & 0o777)
         if mode != "0o600":
             res["problems"].append(f"store mode {mode}")
     else:
         res["problems"].append("store file missing")
     if exp.get("otlp"):
-        if not OTLP_HITS:
-            res["problems"].append("OTLP collector received nothing")
-        else:
-            blob = b"".join(OTLP_HITS)
-            res["notes"].append(f"OTLP posts={len(OTLP_HITS)}")
-            if b"matrix-dummy" in blob:
-                res["problems"].append("credential leaked into OTLP export")
-        OTLP_HITS.clear()
+        for path in exp["otlp"]:
+            if not OTLP_HITS[path]:
+                res["problems"].append(f"OTLP collector received nothing on {path}")
+        for path in exp.get("otlp_absent", []):
+            if OTLP_HITS[path]:
+                res["problems"].append(f"OTLP collector received {len(OTLP_HITS[path])} posts on {path}, want none")
+        res["notes"].append("OTLP posts " + ", ".join(f"{p}={len(h)}" for p, h in OTLP_HITS.items()))
+        if any(b"matrix-dummy" in body for hits in OTLP_HITS.values() for body in hits):
+            res["problems"].append("credential leaked into OTLP export")
+    for hits in OTLP_HITS.values():
+        hits.clear()
     return res
 
 
