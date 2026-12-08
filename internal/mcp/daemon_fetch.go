@@ -52,6 +52,24 @@ func FetchDaemonVersion(baseURL string) string {
 	return body.Version
 }
 
+// DaemonVersionInfo is what a daemon's /version says: the release it runs
+// and, while an install has replaced its binary, the version waiting.
+type DaemonVersionInfo struct {
+	Version        string `json:"version"`
+	Updating       bool   `json:"updating,omitempty"`
+	Installed      string `json:"installed,omitempty"`
+	RestartsItself bool   `json:"restarts_itself,omitempty"`
+}
+
+// FetchDaemonVersionInfo reads the daemon's whole /version answer.
+func FetchDaemonVersionInfo(baseURL string) (DaemonVersionInfo, error) {
+	var out DaemonVersionInfo
+	if err := getDaemonJSON(baseURL, "/version", &out); err != nil {
+		return DaemonVersionInfo{}, err
+	}
+	return out, nil
+}
+
 // FetchDaemonDomainEvents reads the per-kind domain-event counters from the
 // ingestion daemon at baseURL. The counters live in the daemon's process —
 // the MCP server publishes no domain events of its own — so this is the only
