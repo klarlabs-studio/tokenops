@@ -17,6 +17,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/planswitch"
 	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/infra/planhistory"
+	"go.klarlabs.de/tokenops/internal/mcp"
 	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
@@ -261,13 +262,30 @@ func newPlanListCmd(rf *rootFlags) *cobra.Command {
 	return cmd
 }
 
+// headroomDaemonWait bounds asking the daemon for headroom. The daemon
+// answers from the events it already holds, in milliseconds once warm;
+// one that takes longer is busy, and headroom is computed here instead.
+const headroomDaemonWait = 10 * time.Second
+
+// headroomLocalBudget bounds computing headroom here: opening the store
+// and reading the plans' windows (the month, or two weeks back) from it.
+// It is the glance's local budget, which answers headroom and more. A
+// variable so a test can run out of it.
+var headroomLocalBudget = 30 * time.Second
+
 func newPlanHeadroomCmd(rf *rootFlags) *cobra.Command {
 	var dbPath string
-	var jsonOut bool
+	var jsonOut, local bool
 	cmd := &cobra.Command{
 		Use:   "headroom",
 		Short: "Compute month-to-date headroom for every configured plan",
-		Args:  cobra.NoArgs,
+		Long: `headroom reports each plan's windows, consumption and risk.
+
+The running daemon answers it from the events it already holds, as it
+answers the glance and the MCP tool; plan headroom asks it. With --local,
+--db or no daemon answering, it reads the event store here, which on a
+busy store means decoding a month of events.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := loadConfig(rf)
 			if err != nil {
@@ -276,15 +294,23 @@ func newPlanHeadroomCmd(rf *rootFlags) *cobra.Command {
 			// No early "no plans configured": with no plan bound, the
 			// capability answers from what the vendors report, as the MCP
 			// tool does. It says when there is truly nothing to report.
+			daemonNote := "--db and --local read the store here"
+			if dbPath == "" && !local {
+				res, err := headroomFromDaemon(cmd.Context(), cfg)
+				if err == nil {
+					return writeHeadroom(cmd, res, jsonOut)
+				}
+				daemonNote = "the daemon did not answer (" + err.Error() + ")"
+			}
 			resolvedPath, err := resolvePlanDBIn(dbPath, cfg.Storage.Path)
 			if err != nil {
 				return err
 			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(cmd.Context(), headroomLocalBudget)
 			defer cancel()
 			store, err := openStoreForRead(ctx, resolvedPath)
 			if err != nil {
-				return fmt.Errorf("open store: %w", err)
+				return headroomReadError(fmt.Errorf("open store: %w", err), resolvedPath, daemonNote)
 			}
 			defer func() { _ = store.Close() }()
 
@@ -294,71 +320,108 @@ func newPlanHeadroomCmd(rf *rootFlags) *cobra.Command {
 			// tool answering the same question.
 			res, err := headroom.Compute(ctx, localHeadroomDeps(&cfg, store), time.Now().UTC())
 			if err != nil {
-				return err
+				return headroomReadError(err, resolvedPath, daemonNote)
 			}
-			if !res.Answered() && res.Unconfigured != "" {
-				return errors.New(res.Unconfigured)
-			}
-			if jsonOut {
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(res.Reports)
-			}
-			for _, note := range res.Notes {
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", note)
-			}
-			for _, r := range res.Reports {
-				fmt.Fprintf(cmd.OutOrStdout(),
-					"%s: %s (%s) — risk %s\n",
-					r.Provider, r.Display, r.PlanName, r.OverageRisk,
-				)
-				if r.QuotaTokens > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(),
-						"  monthly: %d / %d tokens (%.1f%%)",
-						r.ConsumedTokens, r.QuotaTokens, r.ConsumedPct,
-					)
-					if !math.IsNaN(r.HeadroomDays) && r.HeadroomDays > 0 {
-						fmt.Fprintf(cmd.OutOrStdout(), " — %.1f days headroom", r.HeadroomDays)
-					}
-					fmt.Fprintln(cmd.OutOrStdout())
-				} else if r.SpendLimitUSD == 0 && r.SpendUSD == 0 {
-					fmt.Fprintf(cmd.OutOrStdout(),
-						"  tokens this month: %d (no monthly cap)\n", r.ConsumedTokens,
-					)
-				}
-				for _, line := range planWindowLines(r) {
-					fmt.Fprintln(cmd.OutOrStdout(), line)
-				}
-				// A spend-denominated plan reports money against the org's
-				// own limit; it has no window and renders none.
-				switch {
-				case r.SpendLimitUSD > 0:
-					fmt.Fprintf(cmd.OutOrStdout(),
-						"  spend:   %.2f / %.2f USD (%.1f%%) — %s%s\n",
-						r.SpendUSD, r.SpendLimitUSD, r.SpendPct, spendSourceLabel(r.SpendSource), spendWhose(r.SpendScopeLabel),
-					)
-				case r.SpendUSD > 0 && r.SpendLimitUnknown:
-					fmt.Fprintf(cmd.OutOrStdout(), "  spend:   %.2f USD (limit not read)%s\n", r.SpendUSD, spendWhose(r.SpendScopeLabel))
-				case r.SpendUSD > 0:
-					fmt.Fprintf(cmd.OutOrStdout(), "  spend:   %.2f USD (no limit configured)%s\n", r.SpendUSD, spendWhose(r.SpendScopeLabel))
-				}
-				if r.BalanceUSD != nil {
-					fmt.Fprintf(cmd.OutOrStdout(), "  balance: %.2f USD prepaid credit left — vendor\n", *r.BalanceUSD)
-				}
-				if r.Note != "" {
-					fmt.Fprintf(cmd.OutOrStdout(), "  note: %s\n", r.Note)
-				}
-				if r.VendorPlan != "" {
-					fmt.Fprintf(cmd.OutOrStdout(),
-						"  vendor reports %q, which is %s — run: tokenops plan set %s %s\n",
-						r.VendorPlanType, r.VendorPlan, r.Provider, r.VendorPlan,
-					)
-				}
-			}
-			return nil
+			return writeHeadroom(cmd, res, jsonOut)
 		},
 	}
-	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db (defaults to ~/.tokenops/events.db)")
+	cmd.Flags().StringVar(&dbPath, "db", "", "path to events.db (defaults to ~/.tokenops/events.db); read here, not asked of the daemon")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit JSON array instead of text")
+	cmd.Flags().BoolVar(&local, "local", false, "compute headroom here instead of asking the running daemon")
 	return cmd
+}
+
+// headroomFromDaemon is the headroom the running daemon answers with, or
+// why it gave none.
+func headroomFromDaemon(ctx context.Context, cfg config.Config) (headroom.Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, headroomDaemonWait)
+	defer cancel()
+	var p headroom.HeadroomPayload
+	if err := mcp.DaemonReader(mcp.ConfiguredDaemonURL(cfg), headroomDaemonWait)(ctx, "/api/plans/headroom", &p); err != nil {
+		return headroom.Result{}, err
+	}
+	return p.Result(), nil
+}
+
+// headroomReadError says what a local headroom read that ran out of time
+// was doing and what to do about it; any other error is returned as is.
+//
+// "sqlite: scan: context deadline exceeded" named neither the store, the
+// budget, nor that the daemon holds the answer, and the operator could
+// only run the same command again (#1084).
+func headroomReadError(err error, path, daemonNote string) error {
+	if !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return fmt.Errorf("plan headroom: reading the plans' windows from %s took longer than %s, so nothing is reported; "+
+		"%s. The running daemon answers from the events it already holds: `tokenops daemon status` says whether it is up, "+
+		"and `tokenops plan headroom` without --db or --local asks it: %w",
+		path, headroomLocalBudget, daemonNote, err)
+}
+
+// writeHeadroom renders res, computed here or answered by the daemon.
+func writeHeadroom(cmd *cobra.Command, res headroom.Result, jsonOut bool) error {
+	if !res.Answered() && res.StorageDisabled != "" {
+		return errors.New(res.StorageDisabled)
+	}
+	if !res.Answered() && res.Unconfigured != "" {
+		return errors.New(res.Unconfigured)
+	}
+	if jsonOut {
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(res.Reports)
+	}
+	for _, note := range res.Notes {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", note)
+	}
+	for _, r := range res.Reports {
+		fmt.Fprintf(cmd.OutOrStdout(),
+			"%s: %s (%s) — risk %s\n",
+			r.Provider, r.Display, r.PlanName, r.OverageRisk,
+		)
+		if r.QuotaTokens > 0 {
+			fmt.Fprintf(cmd.OutOrStdout(),
+				"  monthly: %d / %d tokens (%.1f%%)",
+				r.ConsumedTokens, r.QuotaTokens, r.ConsumedPct,
+			)
+			if !math.IsNaN(r.HeadroomDays) && r.HeadroomDays > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), " — %.1f days headroom", r.HeadroomDays)
+			}
+			fmt.Fprintln(cmd.OutOrStdout())
+		} else if r.SpendLimitUSD == 0 && r.SpendUSD == 0 {
+			fmt.Fprintf(cmd.OutOrStdout(),
+				"  tokens this month: %d (no monthly cap)\n", r.ConsumedTokens,
+			)
+		}
+		for _, line := range planWindowLines(r) {
+			fmt.Fprintln(cmd.OutOrStdout(), line)
+		}
+		// A spend-denominated plan reports money against the org's
+		// own limit; it has no window and renders none.
+		switch {
+		case r.SpendLimitUSD > 0:
+			fmt.Fprintf(cmd.OutOrStdout(),
+				"  spend:   %.2f / %.2f USD (%.1f%%) — %s%s\n",
+				r.SpendUSD, r.SpendLimitUSD, r.SpendPct, spendSourceLabel(r.SpendSource), spendWhose(r.SpendScopeLabel),
+			)
+		case r.SpendUSD > 0 && r.SpendLimitUnknown:
+			fmt.Fprintf(cmd.OutOrStdout(), "  spend:   %.2f USD (limit not read)%s\n", r.SpendUSD, spendWhose(r.SpendScopeLabel))
+		case r.SpendUSD > 0:
+			fmt.Fprintf(cmd.OutOrStdout(), "  spend:   %.2f USD (no limit configured)%s\n", r.SpendUSD, spendWhose(r.SpendScopeLabel))
+		}
+		if r.BalanceUSD != nil {
+			fmt.Fprintf(cmd.OutOrStdout(), "  balance: %.2f USD prepaid credit left — vendor\n", *r.BalanceUSD)
+		}
+		if r.Note != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), "  note: %s\n", r.Note)
+		}
+		if r.VendorPlan != "" {
+			fmt.Fprintf(cmd.OutOrStdout(),
+				"  vendor reports %q, which is %s — run: tokenops plan set %s %s\n",
+				r.VendorPlanType, r.VendorPlan, r.Provider, r.VendorPlan,
+			)
+		}
+	}
+	return nil
 }
 
 func newPlanCatalogCmd() *cobra.Command {

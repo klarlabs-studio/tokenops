@@ -65,6 +65,9 @@ func newParityFixture(t *testing.T, plans map[string]string) *parityFixture {
 	cfg := config.Default()
 	cfg.Plans = plans
 	cfg.Storage.Path = f.db
+	// No daemon: the commands that ask one first (plan headroom) would
+	// otherwise reach whatever runs on this machine's default port.
+	cfg.Listen = "127.0.0.1:1"
 	f.cfgPath = filepath.Join(t.TempDir(), "config.yaml")
 	if err := config.WriteMutable(f.cfgPath, cfg); err != nil {
 		t.Fatal(err)

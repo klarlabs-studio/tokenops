@@ -477,6 +477,11 @@ tokenops plan advise            # which tier would have fit the last 30 days
 tokenops plan observed          # limits your own windows show, beside the catalog's
 ```
 
+`plan headroom` asks the running daemon, which answers from the events it
+already holds. With `--local`, `--db` or no daemon answering, it reads the
+event store itself, within 30 seconds; a read that runs out of time names
+the store and why the daemon did not answer.
+
 #### Which tier fits: `plan advise`
 
 `plan advise` replays the last 30 days (`--days 60`, up to 90) of your
