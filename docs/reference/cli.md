@@ -477,10 +477,14 @@ tokenops plan advise            # which tier would have fit the last 30 days
 tokenops plan observed          # limits your own windows show, beside the catalog's
 ```
 
-`plan headroom` asks the running daemon, which answers from the events it
-already holds. With `--local`, `--db` or no daemon answering, it reads the
-event store itself, within 30 seconds; a read that runs out of time names
-the store and why the daemon did not answer.
+`plan headroom` asks the running daemon, which answers from the glance it
+computed within the last two minutes (the menu bar keeps it current), or
+otherwise computes headroom from the events it already holds; the JSON
+API's `computed_at` says when. With `--local`, `--db` or no daemon
+answering, it reads the event store itself, within 30 seconds. When it
+falls back without `--local` or `--db`, a note on stderr says so and why
+the daemon did not answer; a read that runs out of time names the store
+and the same reason.
 
 #### Which tier fits: `plan advise`
 
