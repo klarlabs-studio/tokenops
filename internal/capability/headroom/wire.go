@@ -128,13 +128,14 @@ func (p *GlancePayload) Glance() Glance {
 	g := Glance{Insight: p.Insight, Budgets: p.SessionBudget.result(), Accounts: p.Accounts, PlanUse: p.PlanUse,
 		PlanAdvice: p.PlanAdvice, EarlyResets: p.EarlyResets, Routing: p.Routing, PromptCache: p.PromptCache}
 	if p.PlanHeadroom != nil {
-		g.Headroom = p.PlanHeadroom.result()
+		g.Headroom = p.PlanHeadroom.Result()
 	}
 	return g
 }
 
-// result is the Result p carries.
-func (p HeadroomPayload) result() Result {
+// Result is the Result p carries: what a client that asked the daemon
+// renders, as it renders one it computed.
+func (p HeadroomPayload) Result() Result {
 	switch p.Error {
 	case ErrPlansUnconfigured:
 		return Result{Unconfigured: p.Hint}
