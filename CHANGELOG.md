@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- **plans:** `tokenops plan headroom` took 12–14 seconds on a ready daemon. The daemon recomputed headroom from a month of events on every request, beside the glance that already holds the same answer. `/api/plans/headroom` (and so the CLI, MCP `tokenops_plan_headroom` and task quotes) now answers from a glance computed within the last two minutes, in under a millisecond against about 200 ms on a synthetic store of a million events, and says when in `computed_at`. With no recent glance it computes headroom alone, as before, and starts no glance. When the CLI computes headroom itself because the daemon did not answer, a note on stderr says so and why (#1086).
 - **daemon:** right after a Homebrew upgrade, `tokenops status` showed the supervised daemon's old version as current and nothing pending: the daemon only looked at its binary every 30 seconds, and switches about a minute after the upgrade. Its `/version` now checks on every request, so status says at once that the new version waits and that the daemon restarts itself onto it. The cask caveat says how long that takes and how to do it at once (#1082).
 
 ## 0.129.0 - 2026-12-07

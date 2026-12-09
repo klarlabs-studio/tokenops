@@ -306,6 +306,12 @@ busy store means decoding a month of events.`,
 			if err != nil {
 				return err
 			}
+			if dbPath == "" && !local {
+				// Say the answer is computed here, and why: a fallback that
+				// looked like the daemon's answer hid a daemon that took
+				// longer than it was given (#1086).
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s; computing headroom here from %s\n", daemonNote, resolvedPath)
+			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), headroomLocalBudget)
 			defer cancel()
 			store, err := openStoreForRead(ctx, resolvedPath)

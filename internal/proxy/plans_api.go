@@ -49,12 +49,25 @@ func (s *Server) registerPlanRoutes(mux RouteMux) {
 	// The findings rank what the coach and the session analysis observed
 	// around the same glance; the coach's report comes from the state
 	// routes' deps when they are mounted.
+	// Headroom is part of the glance: answered from a glance the daemon
+	// computed recently, it costs nothing. Computing it per request
+	// replayed the month of events on every ask, at background priority
+	// and beside the glance's own computation (#1086). With no recent
+	// glance it is computed alone, which costs less than waiting on a
+	// whole glance; it starts none.
 	mux.HandleFunc("GET /api/plans/headroom", serve(func(ctx context.Context, d headroom.Deps, now time.Time) (any, error) {
+		if v, _, ok := s.recentView(now, headroomMaxAge); ok && v.Glance != nil && v.Glance.PlanHeadroom != nil {
+			p := *v.Glance.PlanHeadroom
+			p.ComputedAt = v.Glance.ComputedAt
+			return &p, nil
+		}
 		res, err := headroom.Compute(ctx, d, now)
 		if err != nil {
 			return nil, err
 		}
-		return res.Payload(), nil
+		p := res.Payload()
+		p.ComputedAt = now
+		return p, nil
 	}))
 	// Plan right-sizing: advice only, it binds nothing.
 	mux.HandleFunc("GET /api/plans/advice", func(w http.ResponseWriter, r *http.Request) {

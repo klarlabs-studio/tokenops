@@ -4923,6 +4923,10 @@
                     "plan_headroom": {
                       "additionalProperties": false,
                       "properties": {
+                        "computed_at": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
                         "error": {
                           "type": "string"
                         },
@@ -6246,6 +6250,10 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "computed_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
                     "error": {
                       "type": "string"
                     },

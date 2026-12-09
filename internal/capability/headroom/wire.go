@@ -32,6 +32,10 @@ type HeadroomPayload struct {
 	Notes []string `json:"notes,omitempty"`
 	Error string   `json:"error,omitempty"`
 	Hint  string   `json:"hint,omitempty"`
+	// ComputedAt is when the daemon computed the reports it answers from
+	// its last glance. The caller sets it; Payload leaves it empty, and a
+	// glance's own plan headroom carries none (the glance's says it).
+	ComputedAt time.Time `json:"computed_at,omitzero"`
 }
 
 // BudgetPayload is the session budget on the wire.

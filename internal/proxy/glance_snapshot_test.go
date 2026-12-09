@@ -220,3 +220,34 @@ func TestActedFindingLeavesTheSnapshot(t *testing.T) {
 		t.Fatalf("an action older than the computation is still remembered: %v", s.acted)
 	}
 }
+
+// peek answers a result no older than maxAge, including the one saved
+// before a start, and otherwise nothing; it never computes or waits.
+func TestSnapshotsPeek(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "glance.json")
+	c := &counter{}
+	s := newCounterSnapshots(c, path)
+	if _, _, ok := s.peek(snapNow, time.Minute); ok {
+		t.Fatal("peeked a result before any was computed")
+	}
+	if _, _, err := s.get(context.Background(), snapNow); err != nil {
+		t.Fatal(err)
+	}
+	if v, at, ok := s.peek(snapNow.Add(90*time.Second), 2*time.Minute); !ok || v != 1 || !at.Equal(snapNow) {
+		t.Fatalf("young: got %d at %s, %v", v, at, ok)
+	}
+	if _, _, ok := s.peek(snapNow.Add(time.Hour), 2*time.Minute); ok {
+		t.Fatal("peeked a result older than maxAge")
+	}
+	// After a start, the saved result is what there is to peek at.
+	restarted := newCounterSnapshots(&counter{}, path)
+	if v, _, ok := restarted.peek(snapNow.Add(time.Minute), 2*time.Minute); !ok || v != 1 {
+		t.Fatalf("saved: got %d, %v", v, ok)
+	}
+	if n := c.calls.Load(); n != 1 {
+		t.Fatalf("computed %d times; peek computed", n)
+	}
+	if s.running != nil || restarted.running != nil {
+		t.Fatal("peek started a computation")
+	}
+}

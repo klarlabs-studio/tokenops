@@ -113,6 +113,24 @@ func (c *snapshots[T]) get(ctx context.Context, now time.Time) (T, time.Time, er
 	return c.v, c.at, nil
 }
 
+// peek is the result computed no more than maxAge before now, if there is
+// one; it starts no computation and waits for none. A caller with a
+// cheaper way to its part of the result takes that instead of waiting on
+// the whole one. The saved result is looked at, as get does.
+func (c *snapshots[T]) peek(now time.Time, maxAge time.Duration) (T, time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.ok && !c.loaded {
+		c.loaded = true
+		c.load(now)
+	}
+	if !c.ok || now.Sub(c.at) > maxAge || c.at.After(now) {
+		var zero T
+		return zero, time.Time{}, false
+	}
+	return c.v, c.at, true
+}
+
 // stale makes the next request start a newer computation, as after an
 // action that changes what it shows; the current result is still answered
 // until that one lands.
@@ -219,11 +237,29 @@ const glanceCostsBudget = 30 * time.Second
 // view is the glance and findings for a request at now, from the plan
 // routes' deps, and when they were computed.
 func (s *Server) view(ctx context.Context, now time.Time) (glanceView, time.Time, error) {
+	s.initGlances()
+	return s.glances.get(ctx, now)
+}
+
+// headroomMaxAge is the oldest glance whose plan headroom the headroom
+// route answers. The menu bar reads every minute, which keeps the glance
+// younger than this; with an older one (or only the one saved before a
+// restart) the route computes headroom itself.
+const headroomMaxAge = 2 * time.Minute
+
+// recentView is the glance and findings computed no more than maxAge
+// before now, if the daemon holds them; it computes nothing.
+func (s *Server) recentView(now time.Time, maxAge time.Duration) (glanceView, time.Time, bool) {
+	s.initGlances()
+	return s.glances.peek(now, maxAge)
+}
+
+// initGlances makes the glance snapshots once.
+func (s *Server) initGlances() {
 	s.glancesOnce.Do(func() {
 		s.glances = &snapshots[glanceView]{compute: s.computeView, fresh: glanceFresh,
 			path: s.glancePath, key: s.glanceKey, maxDiskAge: glanceDiskMaxAge}
 	})
-	return s.glances.get(ctx, now)
 }
 
 // computeView computes the glance and the findings ranked around it. The

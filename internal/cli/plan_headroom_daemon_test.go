@@ -180,3 +180,47 @@ func TestPlanHeadroomDeadlineIsActionable(t *testing.T) {
 		})
 	}
 }
+
+// Headroom computed here says so on stderr, and why the daemon did not
+// answer; the daemon's own answer carries no note. A fallback looked like
+// the daemon's answer and hid that it had waited on one (#1086). --local
+// and --db asked for here, and get no note.
+func TestPlanHeadroomSaysWhenItIsComputedHere(t *testing.T) {
+	db := syntheticStore(t, 20)
+	cfg := headroomConfig(t, db)
+	listen, _ := headroomDaemon(t, headroom.HeadroomPayload{Reports: []plans.HeadroomReport{
+		{Provider: "anthropic", Display: "Claude Max", PlanName: "claude-max", OverageRisk: "low"},
+	}})
+	cases := []struct {
+		name string
+		args []string
+		note bool
+	}{
+		{"daemon answers", []string{"--config", cfg, "--listen", listen, "plan", "headroom"}, false},
+		{"no daemon", []string{"--config", cfg, "--listen", "127.0.0.1:1", "plan", "headroom"}, true},
+		{"--local", []string{"--config", cfg, "--listen", listen, "plan", "headroom", "--local"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := NewRoot()
+			var out, errOut strings.Builder
+			cmd.SetOut(&out)
+			cmd.SetErr(&errOut)
+			cmd.SetArgs(tc.args)
+			cmd.SetContext(context.Background())
+			if err := cmd.Execute(); err != nil {
+				t.Fatalf("%v\n%s", err, errOut.String())
+			}
+			got := strings.Contains(errOut.String(), "computing headroom here from "+db)
+			if got != tc.note {
+				t.Errorf("note = %v, want %v; stderr:\n%s", got, tc.note, errOut.String())
+			}
+			if tc.note && !strings.Contains(errOut.String(), "the daemon did not answer") {
+				t.Errorf("the note does not say why: %s", errOut.String())
+			}
+			if strings.Contains(out.String(), "computing headroom here") {
+				t.Errorf("the note went to stdout:\n%s", out.String())
+			}
+		})
+	}
+}
