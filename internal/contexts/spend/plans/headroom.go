@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/contexts/spend/providers"
+	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
 // HeadroomReport summarises a single plan's monthly consumption. It is
@@ -153,6 +156,9 @@ const (
 // headroom calculator. KEEPS the math pure: tests pass arbitrary
 // scenarios without needing a sqlite store.
 type HeadroomInputs struct {
+	// Provider is the provider the plan is bound to: a plan that belongs to
+	// no provider (pay-as-you-go) says what reads it by this.
+	Provider string
 	// VendorWindows is every window in the vendor's latest reading.
 	VendorWindows []VendorWindow
 	// Allowances is what the vendor's newest reading says is banked.
@@ -615,14 +621,49 @@ func spendFigures(p Plan, in HeadroomInputs) HeadroomReport {
 		}
 	}
 	if in.SpendLimitUSD <= 0 {
-		report.Note = "no spend limit known, so there is no denominator — set up Claude subscription telemetry " +
-			"(`tokenops vendor-usage setup claude-subscription`) to read it from Anthropic, or set " +
-			"plan_limits.<provider>.spend_limit_usd to the figure your admins configured"
+		provider := p.Provider
+		if provider == "" {
+			provider = in.Provider
+		}
+		report.Note = noLimitNote(provider)
 		return report
 	}
 	report.SpendPct = math.Round(spend/in.SpendLimitUSD*10000) / 100
 	report.OverageRisk = classifyWindowRisk(report.SpendPct)
 	return report
+}
+
+// noLimitNote says why a spend plan with no vendor figures has no limit to
+// measure against, and what reads one: Anthropic's usage meter for
+// Anthropic, otherwise the provider's own spend reader, or the limit set by
+// hand.
+func noLimitNote(provider string) string {
+	if provider == "" {
+		return "no spend limit known, so there is no denominator — set plan_limits.<provider>.spend_limit_usd to the account's limit"
+	}
+	if provider == string(eventschema.ProviderAnthropic) {
+		return "no spend limit known, so there is no denominator — set up Claude subscription telemetry " +
+			"(`tokenops vendor-usage setup claude-subscription`) to read it from Anthropic, or set " +
+			"plan_limits.anthropic.spend_limit_usd to the figure your admins configured"
+	}
+	byHand := "set plan_limits." + provider + ".spend_limit_usd to the account's limit"
+	d, ok := providers.Lookup(provider)
+	if !ok {
+		return "no spend or limit has been read for " + provider + ", so there is nothing to measure against: " + byHand
+	}
+	for _, src := range d.Sources {
+		if src.Kind != providers.Spend {
+			continue
+		}
+		if a, ok := d.ConnectFor(src.Tag); ok && a.Command != "" {
+			reads := "`" + a.Command + "` reads them"
+			if a.Needs != "" {
+				reads += " (it needs " + a.Needs + ")"
+			}
+			return "no spend or limit has been read from " + d.DisplayName + " yet, so there is nothing to measure against: " + reads + ", or " + byHand
+		}
+	}
+	return "no spend or limit has been read from " + d.DisplayName + ", so there is nothing to measure against: " + byHand
 }
 
 // staleSpendNote says that a vendor figure is from a reader that has

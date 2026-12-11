@@ -100,6 +100,7 @@ func AssembleHeadroomInputs(ctx context.Context, reader EventReader, counts Sour
 		return HeadroomInputs{}, fmt.Errorf("consumption[%s]: %w", provider, err)
 	}
 	in := HeadroomInputs{
+		Provider:             provider,
 		ConsumedTokens:       cons.ConsumedTokens,
 		Last7DayTokens:       cons.Last7DayTokens,
 		Now:                  now,
