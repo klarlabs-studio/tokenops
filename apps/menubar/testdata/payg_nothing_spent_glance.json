@@ -1,0 +1,25 @@
+{
+ "plan_headroom": {
+  "reports": [
+   {
+    "plan_name": "pay-as-you-go",
+    "display": "Pay as you go (spend limit)",
+    "provider": "fireworks",
+    "quota_tokens": 0,
+    "consumed_tokens": 0,
+    "consumed_pct": 0,
+    "headroom_days": 0,
+    "overage_risk": "unknown",
+    "signal_quality": {
+     "level": "high",
+     "source": "fireworks_api"
+    },
+    "spend_is_plan": true,
+    "spend_source": "vendor",
+    "spend_scope": "user",
+    "spend_limit_unknown": true,
+    "note": "the account's spend limit could not be read, so there is no percentage"
+   }
+  ]
+ }
+}

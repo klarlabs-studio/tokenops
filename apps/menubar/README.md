@@ -35,7 +35,7 @@ on that provider's bill (`tokenops budget set --provider`) with whether it
 notifies or is enforced, four figures (today, the last
 30 days' cost and tokens, today's tokens) at API prices where a plan
 covers it, the last 30 days as a chart, the top model, and the coach's
-findings. Usage on models with no list
+findings. A plan billed by usage with no limit read shows what it spent this month and whether its limit was not read or is not set; with nothing read yet, it says so and names the command that reads it. A failing plan source says why and how to reconnect it. No tab is left blank. Usage on models with no list
 price yet is left out of the money and the panel says how much, rather
 than show a figure that looks complete. It follows the system's light or
 dark appearance in the Klarlabs palette (electric lime on ink).

@@ -1,0 +1,19 @@
+{
+ "plan_headroom": {
+  "reports": [
+   {
+    "plan_name": "subscription",
+    "display": "Subscription (windows the vendor reports)",
+    "provider": "fireworks",
+    "quota_tokens": 0,
+    "consumed_tokens": 0,
+    "consumed_pct": 0,
+    "headroom_days": 0,
+    "overage_risk": "unknown",
+    "signal_quality": {
+     "level": "low"
+    }
+   }
+  ]
+ }
+}

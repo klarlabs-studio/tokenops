@@ -337,13 +337,85 @@
   function spendSection(r) {
     var whole = r.spend_scope === "account";
     var whose = whole && r.spend_scope_label ? " — " + r.spend_scope_label : "";
-    if (!whole && (r.spend_is_plan || r.plan_name === "pay-as-you-go")) {
+    var s;
+    if (!whole && spendPlan(r)) {
       var reset = r.spend_resets_at ? day(r.spend_resets_at) : "";
-      return windowSection("Monthly spend limit", r.spend_pct,
-        money(r.spend_usd) + " of " + money(r.spend_limit_usd) + " used" + (reset ? " · resets " + reset : ""), r.spend_pace);
+      s = windowSection("Monthly spend limit", r.spend_pct,
+        money(r.spend_usd || 0) + " of " + money(r.spend_limit_usd) + " used" + (reset ? " · resets " + reset : ""), r.spend_pace, staleSeconds(r));
+    } else {
+      s = windowSection(whole ? "Account spend" : "Extra usage", r.spend_pct,
+        money(r.spend_usd || 0) + " of " + money(r.spend_limit_usd) + " this month" + whose, null, staleSeconds(r));
     }
-    return windowSection(whole ? "Account spend" : "Extra usage", r.spend_pct,
-      money(r.spend_usd) + " of " + money(r.spend_limit_usd) + " this month" + whose);
+    var blocked = blockedLine(r);
+    if (blocked) s.appendChild(pair("metric-line warn", blocked, ""));
+    return s;
+  }
+
+  // A plan whose allowance is money (usage-based Enterprise, pay as you
+  // go): its spend is the plan, so the pane is about the spend.
+  function spendPlan(r) { return !!r.spend_is_plan || r.plan_name === "pay-as-you-go"; }
+
+  // A spend limit the vendor enforces by blocking requests, and until
+  // when, when it says.
+  function blockedLine(r) {
+    if (r.blocked_until) return "Blocked until " + day(r.blocked_until);
+    if (r.limit_reached) return "Blocked at the limit";
+    return "";
+  }
+
+  // How long ago a spend figure was read by a reader that has stopped
+  // (spend_stale): it is what was spent then, not now. 0 when current.
+  function staleSeconds(r) {
+    if (!r.spend_stale || !r.spend_read_at) return 0;
+    return Math.max(60, (Date.now() - Date.parse(r.spend_read_at)) / 1000);
+  }
+
+  // A spend plan with no limit to measure against: what the vendor read
+  // as spent this month, or, with nothing read, that nothing was. Either
+  // way the report's note says why and what to do.
+  function spendWithoutLimit(r) {
+    var known = r.spend_source === "vendor" || r.spend_usd > 0;
+    var s = el("section", "metric spend-unlimited");
+    s.appendChild(el("h3", null, known ? "This month" : "No spend read yet"));
+    if (known) {
+      var whose = r.spend_scope === "account" && r.spend_scope_label ? " — " + r.spend_scope_label : "";
+      s.appendChild(pair("metric-line strong", money(r.spend_usd || 0) + " spent this month" + whose,
+        r.spend_limit_unknown ? "Limit not read" : r.spend_source === "vendor" ? "No limit set" : "No limit known"));
+      var ago = staleSeconds(r);
+      if (ago) s.appendChild(pair("metric-line warn", "Read " + human(ago) + " ago", ""));
+    }
+    return s;
+  }
+
+  // A daemon note as a sentence: capitalised, with its full stop.
+  function sentence(text) {
+    var t = String(text || "").trim();
+    if (!t) return "";
+    t = t.charAt(0).toUpperCase() + t.slice(1);
+    return /[.!?]$/.test(t) ? t : t + ".";
+  }
+
+  // The glance's word on this provider's plan source when it is failing:
+  // a refused key, a reader gone quiet. null when it is not.
+  function failingSource(v, provider) {
+    var all = (v.glance && v.glance.connections) || [];
+    return all.filter(function (c) { return c.provider === provider && c.state === "failing"; })[0] || null;
+  }
+
+  function failingSection(c) {
+    var box = el("section", "metric source-failing");
+    box.appendChild(pair("metric-line warn", name(c.provider) + " can't be read: " + (c.problem || "its reader is failing"), ""));
+    if (c.action && c.action.command) box.appendChild(withCode(el("div", "finding-action"), "Reconnect: `" + c.action.command + "`"));
+    return box;
+  }
+
+  // With nothing else to show, the pane says so and why, never blank.
+  function emptySection(r) {
+    var s = el("section", "metric empty");
+    s.appendChild(el("h3", null, "Nothing read yet"));
+    s.appendChild(withCode(el("div", "note"), sentence(r.note) ||
+      "TokenOps has read no plan, spend or usage from " + name(r.provider) + " yet. `tokenops vendor-usage status` shows what reads it."));
+    return s;
   }
 
   // Over the last week: how full the plan's longest window got on average
@@ -405,14 +477,22 @@
     // operator's own: it is titled and labelled as the account's.
     var whole = r.spend_scope === "account";
     var whose = whole && r.spend_scope_label ? " — " + r.spend_scope_label : "";
-    var cap = null;
+    var cap = null, spent = null;
+    var failing = failingSource(v, r.provider);
+    if (failing) main.appendChild(failingSection(failing));
     if (r.spend_limit_usd > 0) {
-      var s = spendSection(r);
-      main.appendChild(s);
-      if (!whole && r.spend_source === "vendor") cap = s;
+      spent = spendSection(r);
+      main.appendChild(spent);
+      if (!whole && r.spend_source === "vendor") cap = spent;
+    } else if (spendPlan(r)) {
+      spent = spendWithoutLimit(r);
+      main.appendChild(spent);
     } else if (r.spend_usd > 0) {
       main.appendChild(el("p", "plain", (whole ? "Account this month: " : "This month: ") + money(r.spend_usd) + ", no limit known" + whose));
     }
+    // On a spend plan the note is about the spend: why there is no share
+    // of a limit, what reads it, how old it is.
+    if (spent && spendPlan(r) && r.note) spent.appendChild(withCode(el("div", "note"), sentence(r.note)));
     if (r.balance_usd !== undefined && r.balance_usd !== null) {
       main.appendChild(el("p", "plain", money(r.balance_usd) + " credit left"));
     }
@@ -420,6 +500,7 @@
     planUse(main, r, v);
     var c = v.costs && v.costs[r.provider];
     if (c) usage(main, r, c, v);
+    if (main.children.length === 1) main.appendChild(emptySection(r));
   }
 
   // The coach's findings, ranked by the daemon: a mark by level, the
