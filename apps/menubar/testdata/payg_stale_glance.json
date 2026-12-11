@@ -1,0 +1,27 @@
+{
+ "plan_headroom": {
+  "reports": [
+   {
+    "plan_name": "pay-as-you-go",
+    "display": "Pay as you go (spend limit)",
+    "provider": "fireworks",
+    "quota_tokens": 0,
+    "consumed_tokens": 0,
+    "consumed_pct": 0,
+    "headroom_days": 0,
+    "overage_risk": "unknown",
+    "signal_quality": {
+     "level": "high",
+     "source": "fireworks_api"
+    },
+    "spend_is_plan": true,
+    "spend_source": "vendor",
+    "spend_scope": "user",
+    "spend_usd": 12.5,
+    "spend_stale": true,
+    "spend_read_at": "2026-12-08T09:00:00Z",
+    "note": "the vendor's spend figure is 3d old: its reader has stopped, so what is spent now is unknown"
+   }
+  ]
+ }
+}

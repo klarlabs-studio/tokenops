@@ -227,8 +227,11 @@ func classifyOne(d providers.Descriptor, in Inputs, sources map[string]Source) (
 	}
 	id := string(d.ID)
 	c := Connection{Provider: id, Display: d.DisplayName, Evidence: evidenceOf(id, in)}
+	// A plan report alone does not make the plan read: a plan bound by hand
+	// is reported whether or not its reader reads, so a failing reader is
+	// said first.
 	switch {
-	case ps.isReading || in.Reported[id]:
+	case ps.isReading || (in.Reported[id] && !ps.isFailing):
 		c.State, c.Source = Reading, ps.reading.Tag
 		c.Summary = d.DisplayName + " — plan read"
 	case ps.isFailing:

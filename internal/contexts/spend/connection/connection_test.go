@@ -87,6 +87,18 @@ func TestClassify(t *testing.T) {
 			kinds: []EvidenceKind{Turns},
 		},
 		{
+			// A plan bound by hand is reported whether or not its reader
+			// reads: a refused reader is still said, not "plan read".
+			name: "a plan report over a refused reader: failing",
+			in: Inputs{Use: map[string]Use{"cursor": recent}, Reported: map[string]bool{"cursor": true}, Sources: []Source{
+				{Tag: "cursor-web", Switched: true, Health: "failing", LastError: "401 Unauthorized", LastEventAt: now.Add(-30 * time.Hour)}}},
+			want:    Failing,
+			source:  "cursor-web",
+			command: "TOKENOPS_CURSOR_COOKIE=… tokenops vendor-usage enable cursor",
+			problem: "401 Unauthorized",
+			kinds:   []EvidenceKind{Turns},
+		},
+		{
 			name: "enabled, refused: failing, with the reconnect",
 			in: Inputs{Use: map[string]Use{"cursor": recent}, Sources: []Source{
 				{Tag: "cursor-web", Switched: true, Health: "failing", LastError: "401 Unauthorized", LastEventAt: now.Add(-30 * time.Hour)}}},

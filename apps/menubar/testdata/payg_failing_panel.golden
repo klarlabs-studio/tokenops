@@ -1,0 +1,7 @@
+    Fireworks can't be read: 401 Unauthorized
+    Reconnect:
+    tokenops vendor-usage enable fireworks
+  No spend read yet
+    No spend or limit has been read from Fireworks yet, so there is nothing to measure against:
+    tokenops vendor-usage enable fireworks
+    reads them (it needs a Fireworks key: Nexus CLI's sign-in, or FIREWORKS_API_KEY for the daemon), or set plan_limits.fireworks.spend_limit_usd to the account's limit.
