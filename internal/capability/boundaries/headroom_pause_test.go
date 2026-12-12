@@ -78,7 +78,7 @@ func TestHeadroomPauseSummary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := PauseSummary{Configured: true, Rule: config.HeadroomPauseName, Stage: "shadow", Sessions: 2, PausePoint: true,
+		want := PauseSummary{Configured: true, Rule: config.HeadroomPauseName, Stage: "shadow", Sessions: 2, Matches: 3, PausePoint: true,
 			When: "the tightest plan window has 10% or less left", Require: "ask"}
 		if got != want {
 			t.Fatalf("summary = %+v, want %+v", got, want)

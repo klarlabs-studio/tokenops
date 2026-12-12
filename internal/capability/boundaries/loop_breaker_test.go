@@ -199,7 +199,7 @@ func TestLoopBreakerSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := PauseSummary{Configured: true, Rule: config.LoopBreakerName, Stage: "shadow", Sessions: 2, PausePoint: true,
+	want := PauseSummary{Configured: true, Rule: config.LoopBreakerName, Stage: "shadow", Sessions: 2, Matches: 2, PausePoint: true,
 		When: "the agent's calls go round a loop for 4 calls or more with no file changed", Require: "ask"}
 	if got != want {
 		t.Fatalf("summary = %+v, want %+v", got, want)

@@ -37,12 +37,33 @@ type StatusInputs struct {
 	// Failing is one warning per source whose reader is refused or has
 	// stopped. Its remedy is a sign-in or a key, not the daemon.
 	Failing []string
+	// Unread is one warning per quiet source whose remedy is its own
+	// sign-in: the daemon is ingesting other sources, so it degrades the
+	// status without suggesting a restart.
+	Unread []string
+	// Covered is one note per plan source that needs attention while
+	// another source still reads the same plan. It is reported and does
+	// not degrade the status: nothing the operator relies on is missing.
+	Covered []string
+	// SourceActions are the source-specific next actions for Unread and
+	// Covered.
+	SourceActions []string
 	// Dropped is how many events the store failed to persist.
 	Dropped int64
 	// DaemonMissing, when set, says no ingestion daemon answered.
 	DaemonMissing *Problem
 	// Drift, when set, says this process runs a binary since replaced.
 	Drift *Problem
+	// DaemonSkew, when set, says the daemon runs another release than the
+	// installed one.
+	DaemonSkew *Problem
+}
+
+// ApplySourceWarnings puts each kind of source warning where its remedy
+// is decided.
+func (in *StatusInputs) ApplySourceWarnings(w Warnings) {
+	in.Stale, in.Failing = w.Stale, w.Failing
+	in.Unread, in.Covered, in.SourceActions = w.Unread, w.Covered, w.Actions
 }
 
 // Status is the answer.
@@ -53,6 +74,10 @@ type Status struct {
 	Blockers    []string                   `json:"blockers"`
 	NextActions []string                   `json:"next_actions"`
 	Warnings    []string                   `json:"warnings,omitempty"`
+	// Notes are things worth knowing that reduce nothing the operator
+	// relies on, such as a backup plan source that went quiet while
+	// another still reads the plan. They never degrade the state.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // ComputeStatus grades the inputs. Config blockers decide not_configured;
@@ -114,6 +139,21 @@ func ComputeStatus(in StatusInputs) Status {
 		}
 		warnings = append(warnings[:at], append(append([]string(nil), in.Failing...), warnings[at:]...)...)
 		out.NextActions = append(out.NextActions, FailingSourceNextAction)
+		degrade()
+	}
+	// A quiet source with its own sign-in degrades coverage, but the
+	// daemon is evidently running, so its remedy is that sign-in.
+	if len(in.Unread) > 0 {
+		warnings = append(warnings, in.Unread...)
+		degrade()
+	}
+	out.NextActions = append(out.NextActions, in.SourceActions...)
+	out.Notes = in.Covered
+	// A daemon on another release than the installed one keeps ingesting,
+	// but on old code: it degrades the status and names the reconcile.
+	if p := in.DaemonSkew; p != nil {
+		warnings = append(warnings, p.Warning)
+		out.NextActions = append(out.NextActions, p.NextAction)
 		degrade()
 	}
 	// An outdated binary qualifies every other answer, so it leads.

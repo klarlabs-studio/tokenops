@@ -99,7 +99,9 @@ type Config struct {
 	VendorUsage VendorUsageConfig `yaml:"vendor_usage"`
 	// Keychain can switch off every macOS Keychain read.
 	Keychain KeychainConfig `yaml:"keychain,omitempty"`
-	MDNS     MDNSConfig     `yaml:"mdns,omitempty"`
+	// Daemon holds how CLI commands treat the local supervised daemon.
+	Daemon DaemonConfig `yaml:"daemon,omitempty"`
+	MDNS   MDNSConfig   `yaml:"mdns,omitempty"`
 	// PlanLimits carries the per-provider figures only the operator can
 	// supply, keyed by provider name. Spend-denominated plans
 	// (usage-based Enterprise) have no vendor-published cap, so their
@@ -140,6 +142,17 @@ func ParseMode(s string) (string, error) {
 }
 
 // StatuslineConfig is the operator's choice about TokenOps' status line.
+// DaemonConfig is how CLI commands treat the local supervised daemon.
+type DaemonConfig struct {
+	// AutoReconcile lets `tokenops status` restart a local supervised
+	// daemon that runs an older release than the installed CLI, then
+	// verify it came back ready on the CLI's release. Off by default:
+	// without it, status reports the skew and names the command. It
+	// tries once per version pair a day, never restarts a newer or a
+	// remote daemon, and never reinstalls the unit.
+	AutoReconcile bool `yaml:"auto_reconcile,omitempty"`
+}
+
 type StatuslineConfig struct {
 	// Enabled is nil until the operator chooses; nil means on.
 	Enabled *bool `yaml:"enabled,omitempty"`

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -173,5 +174,39 @@ func TestVersionSaysAnUpgradeIsWaiting(t *testing.T) {
 	MarkInstalled(Installed{})
 	if v := get(); v["updating"] != nil || v["installed"] != nil {
 		t.Errorf("/version after the switch = %v", v)
+	}
+}
+
+// A live source answers every request from a fresh check, so the first
+// status read after an upgrade already says an update waits, rather than
+// the watch's view from up to 30 seconds before (#1082).
+func TestVersionChecksTheInstallOnEveryRequest(t *testing.T) {
+	t.Cleanup(func() { SetInstalledSource(nil); MarkInstalled(Installed{}) })
+	srv := newTestServer(t)
+	get := func() map[string]any {
+		resp, err := http.Get("http://" + srv.Addr() + "/version")
+		if err != nil {
+			t.Fatalf("GET: %v", err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	var replaced atomic.Bool
+	SetInstalledSource(func() Installed {
+		if !replaced.Load() {
+			return Installed{}
+		}
+		return Installed{Updating: true, Version: "0.129.0", RestartsItself: true}
+	})
+	if v := get(); v["updating"] != nil {
+		t.Fatalf("/version before the install = %v", v)
+	}
+	replaced.Store(true)
+	if v := get(); v["updating"] != true || v["installed"] != "0.129.0" {
+		t.Errorf("/version right after the install = %v", v)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/daemon"
 	"go.klarlabs.de/tokenops/internal/events"
 	"go.klarlabs.de/tokenops/internal/infra/daemonreach"
+	"go.klarlabs.de/tokenops/internal/infra/versionskew"
 	"go.klarlabs.de/tokenops/internal/mcp"
 	"go.klarlabs.de/tokenops/internal/presentation"
 	"go.klarlabs.de/tokenops/internal/version"
@@ -81,7 +82,7 @@ func newStatusCmd(rf *rootFlags) *cobra.Command {
 			// (like `vendor-usage status`); any failure degrades to "no
 			// warnings" rather than failing the status command.
 			if cfgErr == nil {
-				res.Warnings = statusStaleWarnings(cmd.Context(), rf, cfg, base, statusSourcesFetch)
+				res.Warnings, res.Notes = statusStaleWarnings(cmd.Context(), rf, cfg, base, statusSourcesFetch)
 			}
 			res.NotConnected = notConnected(base, statusConnectionsFetch)
 			// Dropped rows come from the daemon itself rather than the
@@ -91,11 +92,26 @@ func newStatusCmd(rf *rootFlags) *cobra.Command {
 				res.Warnings = append(res.Warnings, w)
 			}
 			res.Warnings = append(res.Warnings, brewStuckWarnings(cmd.Context(), listProcesses)...)
+			// Only the configured daemon is ever reconciled: --addr can
+			// name a daemon this machine does not supervise.
+			if addr == "" && cfgErr == nil && cfg.Daemon.AutoReconcile {
+				res = autoReconcile(cmd.Context(), rf, base, res)
+			}
+			res.VersionSkew = versionSkewOf(res.Version, daemonSupervised())
+			if res.VersionSkew != nil && res.VersionSkew.Warning != "" {
+				res.Warnings = append(res.Warnings, res.VersionSkew.line())
+			}
 			res.Insight = presentation.ForStatus(statusState(res))
 			if jsonOut {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(res)
 			}
-			return writeStatusText(cmd.OutOrStdout(), base, res)
+			if err := writeStatusText(cmd.OutOrStdout(), base, res); err != nil {
+				return err
+			}
+			if res.Reconcile != nil {
+				writeReconcileText(cmd.OutOrStdout(), *res.Reconcile)
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", "", "daemon host:port (defaults to config.listen)")
@@ -113,6 +129,10 @@ type daemonProbe struct {
 	Version  endpointResult             `json:"version"`
 	Insight  presentation.StatusInsight `json:"insight"`
 	Warnings []string                   `json:"warnings,omitempty"`
+	// Notes are worth knowing and reduce nothing the operator relies on,
+	// such as a backup plan source gone quiet while another still reads
+	// the plan. They do not make the status degraded.
+	Notes []string `json:"notes,omitempty"`
 	// Reachability is whether this client got an answer, kept apart from
 	// what the answer said about the daemon.
 	Reachability *reachability `json:"reachability,omitempty"`
@@ -120,6 +140,11 @@ type daemonProbe struct {
 	// does not read, each with the one thing to do (the daemon's
 	// connections in state not_connected).
 	NotConnected []connections.Connection `json:"not_connected,omitempty"`
+	// VersionSkew compares this tokenops with the daemon's version, when
+	// the daemon said which it runs.
+	VersionSkew *statusVersionSkew `json:"version_skew,omitempty"`
+	// Reconcile is what the opt-in automatic reconciliation did, when it ran.
+	Reconcile *versionskew.Result `json:"reconcile,omitempty"`
 }
 
 // statusSourcesFetch and statusConnectionsFetch ask the daemon for its
@@ -364,8 +389,7 @@ func writeOfflineText(w io.Writer, base string, insight presentation.StatusInsig
 // like `vendor-usage status`. Best-effort by design: an unresolvable DB
 // path or an unopenable store degrades to "no warnings" so the status
 // command never fails on the health check.
-func statusStaleWarnings(ctx context.Context, rf *rootFlags, cfg config.Config, base string, sources func(string) (mcp.DaemonSources, error)) []string {
-	var warnings []string
+func statusStaleWarnings(ctx context.Context, rf *rootFlags, cfg config.Config, base string, sources func(string) (mcp.DaemonSources, error)) (warnings, notes []string) {
 	fromDaemon := false
 	// The daemon's own assessment comes first: only it knows which
 	// pollers succeeded with nothing new and which are refused, and a
@@ -374,13 +398,14 @@ func statusStaleWarnings(ctx context.Context, rf *rootFlags, cfg config.Config, 
 	if sources != nil {
 		if ds, err := sources(base); err == nil && len(ds.Sources) > 0 {
 			w := state.SourceWarnings(ds.Sources)
-			warnings = append(append(warnings, w.Failing...), w.Stale...)
+			warnings = append(append(append(warnings, w.Failing...), w.Unread...), w.Stale...)
+			notes = w.Covered
 			fromDaemon = true
 		}
 	}
 	dbPath, err := resolveAuditDB(rf, "")
 	if err != nil {
-		return warnings
+		return warnings, notes
 	}
 	var counter config.SourceCounter = nothingRecorded{}
 	store, err := openStoreForRead(ctx, dbPath)
@@ -389,14 +414,14 @@ func statusStaleWarnings(ctx context.Context, rf *rootFlags, cfg config.Config, 
 		defer func() { _ = store.Close() }()
 		counter = store
 	case !errors.Is(err, fs.ErrNotExist):
-		return warnings
+		return warnings, notes
 	}
 	// No store is nothing recorded: a source that wrote sessions nothing
 	// ingested is still stale.
 	if fromDaemon {
-		return append(warnings, state.RetentionWarnings(ctx, cfg, counter)...)
+		return append(warnings, state.RetentionWarnings(ctx, cfg, counter)...), notes
 	}
-	return state.LocalWarnings(ctx, cfg, counter, time.Now())
+	return state.LocalWarnings(ctx, cfg, counter, time.Now()), notes
 }
 
 // dropWarningFrom renders the telemetry-loss warning carried on /healthz,
@@ -433,6 +458,12 @@ func writeStatusText(w io.Writer, base string, r daemonProbe) error {
 		lines = append(lines, "warnings:")
 		for _, warn := range r.Warnings {
 			lines = append(lines, "  ! "+warn)
+		}
+	}
+	if len(r.Notes) > 0 {
+		lines = append(lines, "notes:")
+		for _, note := range r.Notes {
+			lines = append(lines, "  · "+note)
 		}
 	}
 	lines = append(lines, notConnectedLines(r.NotConnected)...)

@@ -2,10 +2,13 @@ package state
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
+	"go.klarlabs.de/tokenops/internal/contexts/spend/providers"
 )
 
 // SourceReport is one reader's ingestion health.
@@ -52,20 +55,51 @@ const FailingSourceNextAction = "run 'tokenops vendor-usage status' to see which
 // Warnings are the source warnings, split by remedy.
 type Warnings struct {
 	// Stale is the quiet sources: data was there to read, or nothing
-	// could confirm otherwise, and nothing was read.
+	// could confirm otherwise, and nothing was read. Their remedy is the
+	// ingestion daemon.
 	Stale []string
+	// Unread is the quiet sources whose remedy is their own sign-in, not
+	// the daemon: the daemon is ingesting other sources right now, so a
+	// restart would not bring them back.
+	Unread []string
 	// Failing is the refused and stopped readers.
 	Failing []string
+	// Covered is the plan sources that went quiet or are refused while
+	// another source still reads the same plan. They are notes, not
+	// faults: nothing the operator relies on is missing.
+	Covered []string
+	// Actions are the source-specific next actions for Unread and
+	// Covered, one per command, in source order.
+	Actions []string
 }
 
 // SourceWarnings words each source that needs attention by what is wrong
 // with it. Healthy and idle sources say nothing: a vendor the operator is
 // not using, or has not connected, is no fault.
+//
+// A quiet source is told to restart the daemon only when nothing shows the
+// daemon is ingesting. While other sources produce, the daemon is plainly
+// running, and the generic restart advice sent an operator to restart a
+// healthy daemon over a browser session that had expired.
 func SourceWarnings(reports []SourceReport) Warnings {
+	reports = AnnotateCoverage(reports)
+	ingesting := false
+	for _, r := range reports {
+		ingesting = ingesting || r.State == freshness.StateHealthy
+	}
 	var out Warnings
+	addAction := func(a string) {
+		if a != "" && !slices.Contains(out.Actions, a) {
+			out.Actions = append(out.Actions, a)
+		}
+	}
 	for _, r := range reports {
 		switch {
 		case r.Healthy():
+		case len(r.CoveredBy) > 0:
+			note, action := coveredNote(r)
+			out.Covered = append(out.Covered, note)
+			addAction(action)
 		case r.ReaderStopped:
 			out.Failing = append(out.Failing, fmt.Sprintf(
 				"ingestion failing [%s]: %s's reader stopped (%s) — it does not come back on its own; %s",
@@ -75,6 +109,13 @@ func SourceWarnings(reports []SourceReport) Warnings {
 				"ingestion failing [%s]: %s is being refused (%s) — run 'tokenops vendor-usage status' to see its sign-in or key",
 				r.Severity, r.Tag, r.LastError))
 		default:
+			if ingesting {
+				if warning, action, ok := unreadWarning(r); ok {
+					out.Unread = append(out.Unread, warning)
+					addAction(action)
+					continue
+				}
+			}
 			out.Stale = append(out.Stale, config.StaleSource{
 				Name:        r.Name,
 				SourceTag:   r.Tag,
@@ -89,4 +130,69 @@ func SourceWarnings(reports []SourceReport) Warnings {
 		}
 	}
 	return out
+}
+
+// quietWords says how long r has been quiet, in the units an operator
+// would use.
+func quietWords(r SourceReport) string {
+	switch {
+	case r.SilentFor >= 48*time.Hour:
+		return fmt.Sprintf("has produced no events for %d days", int(r.SilentFor.Hours()/24))
+	case r.SilentFor > 0:
+		return fmt.Sprintf("has produced no events for %dh", int(r.SilentFor.Hours()))
+	case r.NeverSeen:
+		return "has never produced an event"
+	default:
+		return fmt.Sprintf("has produced no events in the last %dh", int(r.Window/time.Hour))
+	}
+}
+
+// coveredNote words a plan source another source still covers: what is
+// wrong, that the plan reading is unaffected, and the one thing that
+// restores it as a backup, or switches it off.
+func coveredNote(r SourceReport) (note, action string) {
+	what := quietWords(r)
+	if r.State == freshness.StateFailing && r.LastError != "" {
+		what = fmt.Sprintf("is being refused (%s)", r.LastError)
+	}
+	a, provider, ok := sourceConnect(r.Tag)
+	if provider == "" {
+		provider = "this provider"
+	}
+	note = fmt.Sprintf(
+		"backup plan source quiet [%s]: %s %s, but %s's plan windows are still read from %s — headroom and pace are unaffected; only the second reading is missing",
+		r.Severity, r.Tag, what, provider, strings.Join(r.CoveredBy, ", "))
+	if ok && a.Command != "" && !a.Grant {
+		action = fmt.Sprintf("optional: to restore %s as a backup, run '%s'%s; if you do not want it, set its enabled: false under vendor_usage in the config", r.Tag, a.Command, needsWords(a))
+		note += "; to restore it run '" + a.Command + "'"
+	}
+	return note, action
+}
+
+// unreadWarning words a quiet source that has its own way to connect,
+// while the daemon is ingesting other sources: a restart will not help, its
+// sign-in will. False when the registry names no command for it, which
+// leaves the daemon remedy.
+func unreadWarning(r SourceReport) (warning, action string, ok bool) {
+	a, provider, ok := sourceConnect(r.Tag)
+	if !ok || a.Command == "" || a.Grant {
+		return "", "", false
+	}
+	impact := "its readings are missing"
+	if p, plan := planProvider(r.Tag); plan && p != "" {
+		impact = fmt.Sprintf("%s's plan windows have no current reading from it", provider)
+	}
+	warning = fmt.Sprintf(
+		"ingestion stale [%s]: %s %s while the daemon is ingesting other sources, so restarting the daemon will not bring it back — %s; reconnect it with '%s'",
+		r.Severity, r.Tag, quietWords(r), impact, a.Command)
+	action = fmt.Sprintf("run '%s' to reconnect %s%s", a.Command, r.Tag, needsWords(a))
+	return warning, action, true
+}
+
+// needsWords is what a connect command needs, as a parenthetical.
+func needsWords(a providers.Action) string {
+	if a.Needs == "" {
+		return ""
+	}
+	return " (needs " + a.Needs + ")"
 }

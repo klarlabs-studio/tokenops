@@ -129,3 +129,21 @@ func TestStatusOfPrefersReaderHealth(t *testing.T) {
 		t.Errorf("without reader health the count check applies; got %+v", st)
 	}
 }
+
+// A daemon on an older release than the installed one keeps a ready
+// process ready but degraded, and names what brings it onto the release.
+func TestComputeStatusDegradesOnDaemonSkew(t *testing.T) {
+	st := ComputeStatus(StatusInputs{
+		Ready:      true,
+		DaemonSkew: &Problem{Warning: "daemon runs 0.128.2", NextAction: "run `tokenops daemon reconcile`"},
+	})
+	if st.State != Degraded {
+		t.Fatalf("state = %s, want degraded", st.State)
+	}
+	if len(st.Warnings) != 1 || st.Warnings[0] != "daemon runs 0.128.2" {
+		t.Errorf("warnings = %v", st.Warnings)
+	}
+	if len(st.NextActions) != 1 || !strings.Contains(st.NextActions[0], "daemon reconcile") {
+		t.Errorf("next actions = %v", st.NextActions)
+	}
+}

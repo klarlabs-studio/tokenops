@@ -214,6 +214,14 @@ type Report struct {
 	// an outage run for weeks.
 	ReaderStopped bool `json:"reader_stopped,omitempty"`
 
+	// CoveredBy names the sources of the same provider that read the
+	// same plan windows and are producing now. A plan source that went
+	// quiet while a sibling still reads its plan is a lost backup, not a
+	// lost reading: its severity is held at warning and it does not
+	// degrade the status. Empty when nothing covers it, or when the
+	// assessment had no registry to say what covers what.
+	CoveredBy []string `json:"covered_by,omitempty"`
+
 	// Window is the lookback this report was computed over.
 	Window time.Duration `json:"window"`
 }

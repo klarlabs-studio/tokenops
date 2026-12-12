@@ -28,14 +28,13 @@ func staleWarnings(d ControlDeps) []string {
 
 // sourceWarnings words the sources that need attention, from the daemon's
 // own assessment when a live daemon gives one, else from the event counts.
-func sourceWarnings(d ControlDeps, r DaemonReport) (stale, failing []string) {
+func sourceWarnings(d ControlDeps, r DaemonReport) state.Warnings {
 	if d.SourceHealth != nil && r.Alive && r.URL != "" {
 		if reports, err := d.SourceHealth(r.URL); err == nil && len(reports) > 0 {
-			w := state.SourceWarnings(reports)
-			return w.Stale, w.Failing
+			return state.SourceWarnings(reports)
 		}
 	}
-	return staleWarnings(d), nil
+	return state.Warnings{Stale: staleWarnings(d)}
 }
 
 // ControlDeps wires the in-process state the control tools surface. The
@@ -96,6 +95,10 @@ type ControlDeps struct {
 	// URL reports, or "" when unknown. Only asked of a daemon the probe
 	// found alive.
 	DaemonVersion func(url string) string
+	// DaemonVersionInfo, when set, returns the daemon's whole /version
+	// answer, including an install waiting for it. Preferred over
+	// DaemonVersion when both are set.
+	DaemonVersionInfo func(url string) (DaemonVersionInfo, error)
 	// DaemonDomainEvents, when set, reads the domain-event counters from
 	// the daemon at the given URL. The counters live in the daemon's
 	// process, so without this the MCP server has no counts to report.
@@ -130,6 +133,8 @@ type versionResult struct {
 	ServerOutOfDate bool     `json:"server_out_of_date,omitempty" jsonschema:"description=true when a newer tokenops has been installed since this MCP server started"`
 	Warnings        []string `json:"warnings,omitempty"`
 	NextActions     []string `json:"next_actions,omitempty"`
+	// VersionSkew compares this server, the installed tokenops and the daemon.
+	VersionSkew *versionSkew `json:"version_skew,omitempty" jsonschema:"description=this MCP server's, the installed tokenops' and the daemon's versions compared, with what to do about a mismatch"`
 }
 
 // statusResult is the typed payload for tokenops_status.
@@ -143,10 +148,17 @@ type statusResult struct {
 	Blockers      []string                   `json:"blockers"`
 	NextActions   []string                   `json:"next_actions"`
 	Warnings      []string                   `json:"warnings,omitempty"`
+	// Notes are worth knowing and reduce nothing the operator relies on,
+	// such as a backup plan source gone quiet while another still reads
+	// the plan. They never degrade state.
+	Notes []string `json:"notes,omitempty" jsonschema:"description=conditions worth knowing that do not degrade state, e.g. a redundant plan source gone quiet while another still reads the plan"`
 	// DaemonVersion and ServerOutOfDate mirror tokenops_status (view=version), so the one
 	// call an agent makes first says whether it is talking to old code.
 	DaemonVersion   string `json:"daemon_version,omitempty" jsonschema:"description=version of the ingestion daemon when one is reachable"`
 	ServerOutOfDate bool   `json:"server_out_of_date,omitempty" jsonschema:"description=true when a newer tokenops has been installed since this MCP server started"`
+	// VersionSkew compares this server, the installed tokenops and the
+	// daemon as it answers now.
+	VersionSkew *versionSkew `json:"version_skew,omitempty" jsonschema:"description=this MCP server's, the installed tokenops' and the daemon's versions compared, with what to do about a mismatch"`
 	// DaemonReachability is whether this server reached the ingestion
 	// daemon, kept apart from the warnings so a client can branch on it.
 	DaemonReachability *daemonReachability `json:"daemon_reachability,omitempty" jsonschema:"description=whether this MCP server reached the ingestion daemon and, if not, why"`
@@ -219,25 +231,17 @@ func versionInfo(d ControlDeps) versionResult {
 		Display:       version.String(),
 		SchemaVersion: eventschema.SchemaVersion,
 	}
+	var info DaemonVersionInfo
 	if d.DaemonProbe != nil {
-		res.DaemonVersion = daemonVersion(d, d.DaemonProbe())
+		info = daemonVersionInfo(d, d.DaemonProbe())
+		res.DaemonVersion = info.Version
 	}
-	if drift := binaryDrift(d); drift.OutOfDate {
-		res.ServerOutOfDate = true
-		res.Warnings = []string{driftWarning(drift)}
-		res.NextActions = []string{StaleServerNextAction}
-	}
+	drift := binaryDrift(d)
+	res.ServerOutOfDate = drift.OutOfDate
+	res.VersionSkew = assessVersionSkew(version.Version, drift, info)
+	res.Warnings = res.VersionSkew.Warnings
+	res.NextActions = res.VersionSkew.NextActions
 	return res
-}
-
-// daemonVersion asks a live daemon for its version. A daemon the probe did
-// not reach is not asked: that would add a timeout to every call to learn
-// nothing.
-func daemonVersion(d ControlDeps, r DaemonReport) string {
-	if d.DaemonVersion == nil || !r.Alive || r.URL == "" {
-		return ""
-	}
-	return d.DaemonVersion(r.URL)
 }
 
 func statusInfo(d ControlDeps) statusResult {
@@ -253,7 +257,7 @@ func statusInfo(d ControlDeps) statusResult {
 		report = d.DaemonProbe()
 	}
 	in.Dropped = report.Dropped
-	in.Stale, in.Failing = sourceWarnings(d, report)
+	in.ApplySourceWarnings(sourceWarnings(d, report))
 	// serve is the MCP server and does not ingest; a refused daemon means
 	// nothing is writing to the store. Any other failure to reach it is
 	// reported as this server's view, with its class.
@@ -264,6 +268,9 @@ func statusInfo(d ControlDeps) statusResult {
 	if drift.OutOfDate {
 		in.Drift = &state.Problem{Warning: driftWarning(drift), NextAction: StaleServerNextAction}
 	}
+	info := daemonVersionInfo(d, report)
+	skew := assessVersionSkew(version.Version, drift, info)
+	in.DaemonSkew = skew.daemonSkewProblem()
 	st := state.ComputeStatus(in)
 	return statusResult{
 		Status:        "ok",
@@ -275,9 +282,11 @@ func statusInfo(d ControlDeps) statusResult {
 		Blockers:      st.Blockers,
 		NextActions:   st.NextActions,
 		Warnings:      st.Warnings,
+		Notes:         st.Notes,
 
-		DaemonVersion:      daemonVersion(d, report),
+		DaemonVersion:      info.Version,
 		ServerOutOfDate:    drift.OutOfDate,
+		VersionSkew:        skew,
 		DaemonReachability: reachabilityOf(report, probed),
 		NotConnected:       notConnectedOf(d, report),
 	}

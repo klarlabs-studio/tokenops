@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/contexts/spend/providers"
+	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
 // HeadroomReport summarises a single plan's monthly consumption. It is
@@ -112,7 +115,33 @@ type HeadroomReport struct {
 	// already past the cap. Empty when the headline numbers are
 	// authoritative.
 	Note string `json:"note,omitempty"`
+
+	// Unknown names the always-present numeric fields (by JSON name)
+	// whose value is not a measurement: the vendor publishes no absolute
+	// limit (Claude and Codex plans report shares of a window, not token
+	// counts), there is too little history to project, or the figure does
+	// not apply to this plan. Their zero then means "not known", never
+	// "none left" or "none used". A numeric field not named here is a
+	// measurement, and its zero is a real zero. The fields keep their
+	// zero for compatibility.
+	Unknown []string `json:"unknown,omitempty"`
+	// ConsumedPctSource says what consumed_pct is: "vendor" for the
+	// vendor's own reported share of its monthly quota, "estimate" for
+	// TokenOps' token count against a published token cap; empty when
+	// consumed_pct is unknown.
+	ConsumedPctSource string `json:"consumed_pct_source,omitempty"`
+	// WindowPctSource says what window_pct is: "vendor" for the vendor's
+	// own reported share of the window, "estimate" for a message count
+	// against the catalog's published cap; empty when there is no window
+	// reading. With a source set, an absent window_pct is 0%.
+	WindowPctSource string `json:"window_pct_source,omitempty"`
 }
+
+// Value sources for the *PctSource fields.
+const (
+	PctSourceVendor   = "vendor"
+	PctSourceEstimate = "estimate"
+)
 
 // Risk levels used by HeadroomReport.OverageRisk. Closed set so
 // dashboards can colour-map without consulting the catalog.
@@ -127,6 +156,9 @@ const (
 // headroom calculator. KEEPS the math pure: tests pass arbitrary
 // scenarios without needing a sqlite store.
 type HeadroomInputs struct {
+	// Provider is the provider the plan is bound to: a plan that belongs to
+	// no provider (pay-as-you-go) says what reads it by this.
+	Provider string
 	// VendorWindows is every window in the vendor's latest reading.
 	VendorWindows []VendorWindow
 	// Allowances is what the vendor's newest reading says is banked.
@@ -209,6 +241,9 @@ func computeHeadroomFor(p Plan, in HeadroomInputs) HeadroomReport {
 	if p.SpendDenominated {
 		report := computeSpendHeadroom(p, in)
 		report.Allowances = in.Allowances
+		// The plan is money, read in the spend_* fields: the token and
+		// window figures do not apply to it.
+		report.Unknown = []string{"quota_tokens", "consumed_pct", "headroom_days"}
 		return report
 	}
 	report := computeWindowHeadroom(p, in)
@@ -222,7 +257,41 @@ func computeHeadroomFor(p Plan, in HeadroomInputs) HeadroomReport {
 			report.OverageRisk = worstRisk(report.OverageRisk, classifyWindowRisk(w.UsedPct))
 		}
 	}
+	markHeadroomUnknowns(&report, p, in)
 	return report
+}
+
+// markHeadroomUnknowns says which of a window plan's figures are
+// measurements and where each share came from. It mirrors the paths
+// computeWindowHeadroom takes, so a zero that only means "not published"
+// or "no history yet" is never read as a reading.
+func markHeadroomUnknowns(r *HeadroomReport, p Plan, in HeadroomInputs) {
+	quota := p.InputTokensPerMonth+p.OutputTokensPerMonth > 0
+	var unknown []string
+	if !quota {
+		unknown = append(unknown, "quota_tokens")
+	}
+	headroomKnown := false
+	switch {
+	case in.MonthlyAuthoritative != nil:
+		r.ConsumedPctSource = PctSourceVendor
+		headroomKnown = in.MonthlyAuthoritative.ResetsIn > 0
+	case in.UnmeteredSeat != nil || !quota:
+		unknown = append(unknown, "consumed_pct")
+	default:
+		r.ConsumedPctSource = PctSourceEstimate
+		headroomKnown = in.Last7DayTokens > 0 || in.ConsumedTokens >= p.InputTokensPerMonth+p.OutputTokensPerMonth
+	}
+	if !headroomKnown || math.IsNaN(r.HeadroomDays) {
+		unknown = append(unknown, "headroom_days")
+	}
+	switch {
+	case len(r.Windows) > 0 || (in.Authoritative != nil && p.RateLimitWindow > 0):
+		r.WindowPctSource = PctSourceVendor
+	case p.RateLimitWindow > 0 && p.MessagesPerWindow > 0:
+		r.WindowPctSource = PctSourceEstimate
+	}
+	r.Unknown = unknown
 }
 
 func computeWindowHeadroom(p Plan, in HeadroomInputs) HeadroomReport {
@@ -552,14 +621,49 @@ func spendFigures(p Plan, in HeadroomInputs) HeadroomReport {
 		}
 	}
 	if in.SpendLimitUSD <= 0 {
-		report.Note = "no spend limit known, so there is no denominator — set up Claude subscription telemetry " +
-			"(`tokenops vendor-usage setup claude-subscription`) to read it from Anthropic, or set " +
-			"plan_limits.<provider>.spend_limit_usd to the figure your admins configured"
+		provider := p.Provider
+		if provider == "" {
+			provider = in.Provider
+		}
+		report.Note = noLimitNote(provider)
 		return report
 	}
 	report.SpendPct = math.Round(spend/in.SpendLimitUSD*10000) / 100
 	report.OverageRisk = classifyWindowRisk(report.SpendPct)
 	return report
+}
+
+// noLimitNote says why a spend plan with no vendor figures has no limit to
+// measure against, and what reads one: Anthropic's usage meter for
+// Anthropic, otherwise the provider's own spend reader, or the limit set by
+// hand.
+func noLimitNote(provider string) string {
+	if provider == "" {
+		return "no spend limit known, so there is no denominator — set plan_limits.<provider>.spend_limit_usd to the account's limit"
+	}
+	if provider == string(eventschema.ProviderAnthropic) {
+		return "no spend limit known, so there is no denominator — set up Claude subscription telemetry " +
+			"(`tokenops vendor-usage setup claude-subscription`) to read it from Anthropic, or set " +
+			"plan_limits.anthropic.spend_limit_usd to the figure your admins configured"
+	}
+	byHand := "set plan_limits." + provider + ".spend_limit_usd to the account's limit"
+	d, ok := providers.Lookup(provider)
+	if !ok {
+		return "no spend or limit has been read for " + provider + ", so there is nothing to measure against: " + byHand
+	}
+	for _, src := range d.Sources {
+		if src.Kind != providers.Spend {
+			continue
+		}
+		if a, ok := d.ConnectFor(src.Tag); ok && a.Command != "" {
+			reads := "`" + a.Command + "` reads them"
+			if a.Needs != "" {
+				reads += " (it needs " + a.Needs + ")"
+			}
+			return "no spend or limit has been read from " + d.DisplayName + " yet, so there is nothing to measure against: " + reads + ", or " + byHand
+		}
+	}
+	return "no spend or limit has been read from " + d.DisplayName + ", so there is nothing to measure against: " + byHand
 }
 
 // staleSpendNote says that a vendor figure is from a reader that has

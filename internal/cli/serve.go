@@ -217,6 +217,10 @@ func serveMCP(ctx context.Context, cmd *cobra.Command) error {
 	if err := mcp.RegisterControlTools(srv, deps); err != nil {
 		return fmt.Errorf("register control tools: %w", err)
 	}
+	// Off the start path: the daemon probe can take its timeout, and the
+	// client is waiting for the handshake. The comparison is logged to
+	// stderr, never written to the protocol stream.
+	go mcp.LogVersionSkew(logger, version.Version, deps)
 	// Session observer: each call to tokenops_glance (view=headroom) (or
 	// related tools) lands as a plan_included PromptEvent so headroom
 	// math reflects MCP-resident activity even when no traffic flows
@@ -377,6 +381,7 @@ func serveControlDeps(current func() *config.Config, ready func() bool, stale fu
 		Connections:        mcp.FetchDaemonConnections,
 		DaemonProbe:        probe,
 		DaemonVersion:      mcp.FetchDaemonVersion,
+		DaemonVersionInfo:  mcp.FetchDaemonVersionInfo,
 		DaemonDomainEvents: mcp.FetchDaemonDomainEvents,
 		BinaryDrift:        drift,
 	}

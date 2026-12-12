@@ -163,7 +163,9 @@ homebrew_casks:
 
         tokenops daemon install
 
-      Upgrades restart an installed daemon on the new version by themselves.
+      Upgrades restart an installed daemon on the new version by themselves,
+      within about a minute; `tokenops status` says so until it has.
+      `tokenops daemon reconcile` does it at once and verifies it.
 
       `tokenops serve` is the MCP server and does not ingest.
       `tokenops start` runs the pollers; the unit above keeps it alive.

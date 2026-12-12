@@ -1,0 +1,40 @@
+{
+ "plan_headroom": {
+  "reports": [
+   {
+    "plan_name": "pay-as-you-go",
+    "display": "Pay as you go (spend limit)",
+    "provider": "fireworks",
+    "quota_tokens": 0,
+    "consumed_tokens": 0,
+    "consumed_pct": 0,
+    "headroom_days": 0,
+    "overage_risk": "unknown",
+    "signal_quality": {
+     "level": "high",
+     "source": "fireworks_api"
+    },
+    "spend_is_plan": true,
+    "spend_source": "estimate",
+    "note": "no spend or limit has been read from Fireworks yet, so there is nothing to measure against: `tokenops vendor-usage enable fireworks` reads them (it needs a Fireworks key: Nexus CLI's sign-in, or FIREWORKS_API_KEY for the daemon), or set plan_limits.fireworks.spend_limit_usd to the account's limit"
+   }
+  ]
+ },
+ "connections": [
+  {
+   "provider": "fireworks",
+   "display": "Fireworks",
+   "state": "failing",
+   "summary": "Fireworks \u2014 plan not read: 401 Unauthorized",
+   "source": "fireworks-usage",
+   "problem": "401 Unauthorized",
+   "action": {
+    "source": "fireworks-usage",
+    "command": "tokenops vendor-usage enable fireworks",
+    "needs": "a Fireworks key",
+    "docs": "https://example.invalid/docs",
+    "dismiss": "tokenops vendor-usage dismiss fireworks"
+   }
+  }
+ ]
+}

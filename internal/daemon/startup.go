@@ -577,6 +577,14 @@ func (s *startup) startBinaryWatch() {
 		proxy.MarkInstalled(installedOf(d, watch.supervised))
 		return d
 	}
+	// /version checks again on every request: a check is a few stats, and
+	// a status read in the first seconds after an upgrade must already
+	// say the new version waits rather than show the old one as current
+	// (#1082). The restart itself still waits for the watch to settle.
+	proxy.SetInstalledSource(func() proxy.Installed {
+		return installedOf(s.exe.Check(), watch.supervised)
+	})
+	s.deferCleanup(func() { proxy.SetInstalledSource(nil) })
 	s.sup.Go("binary-watch", func(ctx context.Context) error {
 		defer ticker.Stop()
 		watchBinaryDrift(ctx, check, watch, ticker.C, s.logger, s.restart)

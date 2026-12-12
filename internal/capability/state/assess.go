@@ -46,7 +46,7 @@ func AssessSources(ctx context.Context, cfg config.Config, store SourceCounter, 
 	if registry != nil {
 		polls = registry.Polls()
 	}
-	return freshness.Assess(freshness.Inputs{
+	return AnnotateCoverage(freshness.Assess(freshness.Inputs{
 		Now:              now,
 		Window:           freshness.DefaultWindow,
 		Sources:          configuredSources(cfg),
@@ -57,7 +57,7 @@ func AssessSources(ctx context.Context, cfg config.Config, store SourceCounter, 
 		OriginNewest:     originsOf(cfg),
 		Polls:            polls,
 		Stopped:          stopped,
-	})
+	}))
 }
 
 // configuredSources lists what the daemon was asked to observe.

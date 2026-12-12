@@ -29,12 +29,7 @@ func LoopBreaker(cfg config.Config, env Env, installed map[string]bool) (PauseSu
 	if err != nil {
 		return PauseSummary{}, err
 	}
-	since := env.now().Add(-pauseWeek)
-	for _, s := range sessions {
-		if s.Matches[r.Name] > 0 && !s.LastAt.Before(since) {
-			out.Sessions++
-		}
-	}
+	out.Sessions, out.Matches = weekMatches(sessions, r.Name, env.now())
 	return out, nil
 }
 

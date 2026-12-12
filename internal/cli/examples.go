@@ -64,6 +64,8 @@ tokenops daemon install --dry-run   # print the unit, write nothing`,
 	"daemon uninstall": `tokenops daemon uninstall`,
 	"daemon status":    `tokenops daemon status --json`,
 	"daemon restart":   `tokenops daemon restart`,
+	"daemon reconcile": `tokenops daemon reconcile
+tokenops daemon reconcile --json`,
 	"hooks install": `tokenops hooks install --coach --read-guard
 tokenops hooks install --client codex --coach`,
 	"hooks uninstall":      `tokenops hooks uninstall --read-guard`,

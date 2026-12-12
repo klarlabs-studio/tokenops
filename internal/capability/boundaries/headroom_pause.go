@@ -7,6 +7,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/actions"
 	"go.klarlabs.de/tokenops/internal/config"
 	domain "go.klarlabs.de/tokenops/internal/contexts/boundaries"
+	"go.klarlabs.de/tokenops/internal/infra/boundaryledger"
 )
 
 // pauseWeek is how far back the headroom pause's sessions are counted.
@@ -22,6 +23,11 @@ type PauseSummary struct {
 	// Sessions are the sessions the rule matched in over the last week:
 	// a pause asks once per session, so this is how many it paused.
 	Sessions int `json:"sessions"`
+	// Matches is how many tool calls in those sessions met the rule's
+	// condition: in shadow, the calls that ran past the point it would
+	// have asked. A pause asks once per session, so this is the evidence
+	// of how far work went on, not a count of pauses.
+	Matches int `json:"matches"`
 	// PausePoint is whether a harness that can pause has the boundary
 	// hook. Without one the rule records nothing.
 	PausePoint bool `json:"pause_point"`
@@ -49,13 +55,21 @@ func HeadroomPause(cfg config.Config, env Env, installed map[string]bool) (Pause
 	if err != nil {
 		return PauseSummary{}, err
 	}
-	since := env.now().Add(-pauseWeek)
+	out.Sessions, out.Matches = weekMatches(sessions, r.Name, env.now())
+	return out, nil
+}
+
+// weekMatches counts the sessions active in the last week in which rule
+// matched, and the tool calls that matched in them.
+func weekMatches(sessions map[string]boundaryledger.Session, rule string, now time.Time) (n, matches int) {
+	since := now.Add(-pauseWeek)
 	for _, s := range sessions {
-		if s.Matches[r.Name] > 0 && !s.LastAt.Before(since) {
-			out.Sessions++
+		if m := s.Matches[rule]; m > 0 && !s.LastAt.Before(since) {
+			n++
+			matches += m
 		}
 	}
-	return out, nil
+	return n, matches
 }
 
 func headroomPauseRule(rules []domain.Rule) (domain.Rule, bool) {

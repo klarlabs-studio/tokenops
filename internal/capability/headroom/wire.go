@@ -32,6 +32,10 @@ type HeadroomPayload struct {
 	Notes []string `json:"notes,omitempty"`
 	Error string   `json:"error,omitempty"`
 	Hint  string   `json:"hint,omitempty"`
+	// ComputedAt is when the daemon computed the reports it answers from
+	// its last glance. The caller sets it; Payload leaves it empty, and a
+	// glance's own plan headroom carries none (the glance's says it).
+	ComputedAt time.Time `json:"computed_at,omitzero"`
 }
 
 // BudgetPayload is the session budget on the wire.
@@ -128,13 +132,14 @@ func (p *GlancePayload) Glance() Glance {
 	g := Glance{Insight: p.Insight, Budgets: p.SessionBudget.result(), Accounts: p.Accounts, PlanUse: p.PlanUse,
 		PlanAdvice: p.PlanAdvice, EarlyResets: p.EarlyResets, Routing: p.Routing, PromptCache: p.PromptCache}
 	if p.PlanHeadroom != nil {
-		g.Headroom = p.PlanHeadroom.result()
+		g.Headroom = p.PlanHeadroom.Result()
 	}
 	return g
 }
 
-// result is the Result p carries.
-func (p HeadroomPayload) result() Result {
+// Result is the Result p carries: what a client that asked the daemon
+// renders, as it renders one it computed.
+func (p HeadroomPayload) Result() Result {
 	switch p.Error {
 	case ErrPlansUnconfigured:
 		return Result{Unconfigured: p.Hint}

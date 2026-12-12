@@ -3410,6 +3410,12 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "covered_by": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "events_in_window": {
                             "type": "integer"
                           },
@@ -4917,6 +4923,10 @@
                     "plan_headroom": {
                       "additionalProperties": false,
                       "properties": {
+                        "computed_at": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
                         "error": {
                           "type": "string"
                         },
@@ -4987,6 +4997,9 @@
                               },
                               "consumed_pct": {
                                 "type": "number"
+                              },
+                              "consumed_pct_source": {
+                                "type": "string"
                               },
                               "consumed_tokens": {
                                 "type": "integer"
@@ -5101,6 +5114,12 @@
                               "spend_usd": {
                                 "type": "number"
                               },
+                              "unknown": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
                               "vendor_plan": {
                                 "type": "string"
                               },
@@ -5118,6 +5137,9 @@
                               },
                               "window_pct": {
                                 "type": "number"
+                              },
+                              "window_pct_source": {
+                                "type": "string"
                               },
                               "window_reset_estimated": {
                                 "type": "boolean"
@@ -5412,6 +5434,12 @@
                                 },
                                 "type": "object"
                               },
+                              "unknown": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
                               "vendor_plan_type": {
                                 "type": "string"
                               },
@@ -5429,6 +5457,9 @@
                               },
                               "window_pct": {
                                 "type": "number"
+                              },
+                              "window_pct_source": {
+                                "type": "string"
                               },
                               "window_reset_estimated": {
                                 "type": "boolean"
@@ -6219,6 +6250,10 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "computed_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
                     "error": {
                       "type": "string"
                     },
@@ -6289,6 +6324,9 @@
                           },
                           "consumed_pct": {
                             "type": "number"
+                          },
+                          "consumed_pct_source": {
+                            "type": "string"
                           },
                           "consumed_tokens": {
                             "type": "integer"
@@ -6403,6 +6441,12 @@
                           "spend_usd": {
                             "type": "number"
                           },
+                          "unknown": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "vendor_plan": {
                             "type": "string"
                           },
@@ -6420,6 +6464,9 @@
                           },
                           "window_pct": {
                             "type": "number"
+                          },
+                          "window_pct_source": {
+                            "type": "string"
                           },
                           "window_reset_estimated": {
                             "type": "boolean"
@@ -6583,6 +6630,12 @@
                             },
                             "type": "object"
                           },
+                          "unknown": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "vendor_plan_type": {
                             "type": "string"
                           },
@@ -6600,6 +6653,9 @@
                           },
                           "window_pct": {
                             "type": "number"
+                          },
+                          "window_pct_source": {
+                            "type": "string"
                           },
                           "window_reset_estimated": {
                             "type": "boolean"
@@ -8115,6 +8171,12 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "covered_by": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "events_in_window": {
                             "type": "integer"
                           },
@@ -11023,6 +11085,12 @@
                       "type": "object"
                     },
                     "next_actions": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "notes": {
                       "items": {
                         "type": "string"
                       },
