@@ -89,6 +89,11 @@ func IntentSource(source string) bool {
 // ReadIntent reads primary operator instructions from local transcripts.
 func ReadIntent(w sessions.Window, now time.Time, limit int) ([]IntentTask, error) {
 	w.Role = agentdx.RolePrimary
+	// A live transcript can grow while it is being scanned. Bound the evidence
+	// to records observed before the snapshot time, also honoring earlier cutoffs.
+	if w.Until.IsZero() || now.Before(w.Until) {
+		w.Until = now
+	}
 	if w.Root != "" || (w.Source != "" && w.Source != string(agentdx.SourceAuto)) {
 		units, err := sessions.Units(w, now)
 		return IntentTasks(units, limit), err
