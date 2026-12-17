@@ -2131,7 +2131,7 @@ turned on without asking; what is listed needs you.
 
 | Tool | Found by | Command | Needs |
 |---|---|---|---|
-| Cursor | `Cursor.app`, `~/.cursor`, `cursor-agent` | `TOKENOPS_CURSOR_COOKIE=… tokenops vendor-usage enable cursor` | your cursor.com session: signed in at cursor.com, developer tools → Application → Cookies → `WorkosCursorSessionToken`; the user ID is read from its start |
+| Cursor (Grok Build, Grok Bot) | `Cursor.app`, `Grok Build.app`, `Grok Bot.app`, `~/.cursor`, `cursor-agent` | `TOKENOPS_CURSOR_COOKIE=… tokenops vendor-usage enable cursor`, or `tokenops vendor-usage setup cursor --use-app-login` where Cursor's or Grok Build's app sign-in is on the machine | your cursor.com session: signed in at cursor.com, developer tools → Application → Cookies → `WorkosCursorSessionToken`; the user ID is read from its start. Grok Build and Grok Bot sign in with that account, so a machine with only them is listed as "Grok Build (Cursor account)" or "Grok Bot (Cursor account)"; Grok Bot's weekly allowance is read with Cursor's plan. Grok Bot's own sign-in is not read |
 | Claude | `~/.claude`, `claude`, `Claude.app` | `tokenops statusline install` | nothing secret: Claude Code hands its status line the plan's windows |
 | Copilot | `~/.copilot`, `$XDG_CONFIG_HOME/github-copilot` | `tokenops vendor-usage enable github-copilot` | nothing to paste: the sign-in the Copilot IDE plugin or CLI keeps |
 | Fireworks | `~/.nexus` | `tokenops vendor-usage enable fireworks` | Nexus CLI's sign-in, or `FIREWORKS_API_KEY` for the daemon |

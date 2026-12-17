@@ -1,6 +1,11 @@
 package providers
 
-import "strings"
+import (
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+)
 
 // DocsConnect is the page that says, per credential, how to connect a plan
 // TokenOps found in use but cannot read yet.
@@ -21,6 +26,34 @@ type Presence struct {
 	Dir string
 	// Binary is an executable looked for on PATH.
 	Binary string
+	// Label names the product an App probe finds when it is not the
+	// provider's own: Grok Bot.app is "Grok Bot", whose account is
+	// Cursor's. A connection found by it is shown as "Grok Bot (Cursor
+	// account)", so the operator recognises what they use.
+	Label string
+}
+
+// InstalledLabel is how d is shown when found is what was found of it
+// (sourceprobe.InstalledTools): the labels of the App probes it matched,
+// with d's account, "Grok Bot (Cursor account)"; false when none of
+// found is a labelled app.
+func (d Descriptor) InstalledLabel(found []string) (string, bool) {
+	var labels []string
+	for _, p := range d.Presence {
+		if p.Label == "" || p.App == "" || slices.Contains(labels, p.Label) {
+			continue
+		}
+		for _, f := range found {
+			if path.Base(filepath.ToSlash(f)) == p.App {
+				labels = append(labels, p.Label)
+				break
+			}
+		}
+	}
+	if len(labels) == 0 {
+		return "", false
+	}
+	return strings.Join(labels, " and ") + " (" + d.DisplayName + " account)", true
 }
 
 // Connect is what the operator does to connect a source TokenOps cannot

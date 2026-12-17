@@ -332,3 +332,36 @@ func TestGrokDesktopAppIsSuggested(t *testing.T) {
 		})
 	}
 }
+
+// Grok Bot on a Mac is the operator's Cursor account in use (#1093): it is
+// said as Grok Bot, with the account its usage is read from and the
+// command that connects that account.
+func TestGrokBotIsSuggestedAsItsCursorAccount(t *testing.T) {
+	bot := map[string][]string{"cursor": {"/Applications/Grok Bot.app"}}
+	tests := []struct {
+		name            string
+		in              Inputs
+		source, command string
+	}{
+		{name: "Grok Bot only: the cursor.com session", in: Inputs{Installed: bot},
+			source: "cursor-web", command: "TOKENOPS_CURSOR_COOKIE=… tokenops vendor-usage enable cursor"},
+		{name: "Cursor's sign-in on the machine too: the app login",
+			in:     Inputs{Installed: bot, SignIns: map[string]bool{"cursor": true}},
+			source: "cursor-app", command: "tokenops vendor-usage setup cursor --use-app-login"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.in.Now = now
+			got, ok := find(Classify(tt.in), "cursor")
+			if !ok || got.State != NotConnected || got.Action == nil {
+				t.Fatalf("got %+v (listed %v), want not connected with an action", got, ok)
+			}
+			if got.Display != "Grok Bot (Cursor account)" || got.Summary != "Grok Bot (Cursor account) — installed, plan not read" {
+				t.Errorf("display %q, summary %q", got.Display, got.Summary)
+			}
+			if got.Action.Source != tt.source || got.Action.Command != tt.command {
+				t.Errorf("action = %+v, want %s: %q", got.Action, tt.source, tt.command)
+			}
+		})
+	}
+}

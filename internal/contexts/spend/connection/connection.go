@@ -227,17 +227,22 @@ func classifyOne(d providers.Descriptor, in Inputs, sources map[string]Source) (
 	}
 	id := string(d.ID)
 	c := Connection{Provider: id, Display: d.DisplayName, Evidence: evidenceOf(id, in)}
+	// An app found under another product's name (Grok Bot, on a Cursor
+	// account) is said by that name, so the operator recognises it.
+	if label, ok := d.InstalledLabel(in.Installed[id]); ok {
+		c.Display = label
+	}
 	// A plan report alone does not make the plan read: a plan bound by hand
 	// is reported whether or not its reader reads, so a failing reader is
 	// said first.
 	switch {
 	case ps.isReading || (in.Reported[id] && !ps.isFailing):
 		c.State, c.Source = Reading, ps.reading.Tag
-		c.Summary = d.DisplayName + " — plan read"
+		c.Summary = c.Display + " — plan read"
 	case ps.isFailing:
 		c.State, c.Source = Failing, ps.failing.Tag
 		c.Problem = problemOf(ps.failing, in.Now)
-		c.Summary = d.DisplayName + " — plan not read: " + c.Problem
+		c.Summary = c.Display + " — plan not read: " + c.Problem
 		if a, ok := d.ConnectFor(ps.failing.Tag); ok {
 			c.Action = actionOf(id, a)
 		}
@@ -248,7 +253,7 @@ func classifyOne(d providers.Descriptor, in Inputs, sources map[string]Source) (
 			return Connection{}, false
 		}
 		c.State, c.Source = Connected, ps.switched.Tag
-		c.Summary = d.DisplayName + " — connected, waiting for the first reading"
+		c.Summary = c.Display + " — connected, waiting for the first reading"
 	default:
 		a, ok := d.ConnectActionIf(func(src providers.Source) bool {
 			needsSignIn := src.Credential == providers.AppLogin || src.KeyFromAppLogin
@@ -262,7 +267,7 @@ func classifyOne(d providers.Descriptor, in Inputs, sources map[string]Source) (
 			return Connection{}, false
 		}
 		c.State, c.Source, c.Action = NotConnected, a.Source, actionOf(id, a)
-		c.Summary = d.DisplayName + " — " + seenWord(c.Evidence) + ", plan not read"
+		c.Summary = c.Display + " — " + seenWord(c.Evidence) + ", plan not read"
 		if in.Dismissed[id] {
 			c.State = Dismissed
 			c.Summary += " (you said not to suggest it)"

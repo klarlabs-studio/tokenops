@@ -80,6 +80,8 @@ func TestPresenceProbesAreCheap(t *testing.T) {
 				t.Errorf("%s: binary %q is a name on PATH", d.ID, p.Binary)
 			case p.Dir != "" && !strings.HasPrefix(p.Dir, "~/") && !strings.HasPrefix(p.Dir, "$XDG_CONFIG_HOME/") && !strings.HasPrefix(p.Dir, "$XDG_DATA_HOME/"):
 				t.Errorf("%s: dir %q starts with ~/, $XDG_CONFIG_HOME/ or $XDG_DATA_HOME/", d.ID, p.Dir)
+			case p.Label != "" && p.App == "":
+				t.Errorf("%s: presence %+v has a label but is no app", d.ID, p)
 			case strings.HasPrefix(p.Dir, "~/Library"):
 				t.Errorf("%s: dir %q is under ~/Library, which macOS may guard behind a prompt", d.ID, p.Dir)
 			}
@@ -100,5 +102,34 @@ func TestKeyFromAppLoginNamesItsSignIn(t *testing.T) {
 					d.ID, s.Tag, s.Credential, len(s.AppLogins))
 			}
 		}
+	}
+}
+
+// An app found under another product's name is shown by that name, with
+// the account it signs in to (issue #1093): Grok Bot and Grok Build sign
+// in with a cursor.com account.
+func TestInstalledLabel(t *testing.T) {
+	d, ok := Lookup("cursor")
+	if !ok {
+		t.Fatal("no cursor")
+	}
+	tests := []struct {
+		name  string
+		found []string
+		want  string
+	}{
+		{name: "Grok Bot only", found: []string{"/Applications/Grok Bot.app"}, want: "Grok Bot (Cursor account)"},
+		{name: "Grok Build under ~/Applications", found: []string{"~/Applications/Grok Build.app", "~/.cursor"}, want: "Grok Build (Cursor account)"},
+		{name: "both", found: []string{"/Applications/Grok Build.app", "/Applications/Grok Bot.app"}, want: "Grok Build and Grok Bot (Cursor account)"},
+		{name: "Cursor itself", found: []string{"/Applications/Cursor.app", "cursor-agent on PATH"}},
+		{name: "nothing"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := d.InstalledLabel(tt.found)
+			if got != tt.want || ok != (tt.want != "") {
+				t.Errorf("InstalledLabel(%v) = %q, %v; want %q", tt.found, got, ok, tt.want)
+			}
+		})
 	}
 }
