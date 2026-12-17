@@ -1,0 +1,17 @@
+{
+ "glance": {
+  "plan_headroom": {"reports": [
+   {"plan_name": "pay-as-you-go", "display": "Pay as you go (spend limit)", "provider": "fireworks",
+    "spend_is_plan": true, "spend_source": "vendor", "spend_scope": "user",
+    "spend_limit_usd": 100, "spend_usd": 12.5, "spend_pct": 12.5, "spend_resets_at": "2027-01-01T00:00:00Z",
+    "spend_pace": {"status": "behind", "delta_pct": -20, "lasts_to_reset": true}}
+  ]}
+ },
+ "costs": {
+  "fireworks": {
+   "today": {"tokens": 2300000, "cost_usd": 0.41, "api_equivalent_usd": 0.41, "requests": 120, "unpriced_requests": 96},
+   "last_30_days": {"tokens": 61000000, "cost_usd": 3.1, "api_equivalent_usd": 3.1, "requests": 4000, "unpriced_requests": 3100},
+   "top_model": "accounts/fireworks/models/kimi-k3"
+  }
+ }
+}

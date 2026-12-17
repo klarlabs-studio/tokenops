@@ -18,13 +18,15 @@ func TestRingShowsThePinnedPlan(t *testing.T) {
 	if st.Title != "Claude 85% left" || st.Pct != 15 || !st.Known {
 		t.Fatalf("status %+v", st)
 	}
-	for _, want := range []string{"Claude · 5h 94% left", "Codex · week 51% left", "Fireworks · $41.50 of $100.00"} {
+	for _, want := range []string{"Claude · Session 94% left", "Codex · Weekly 51% left", "Fireworks · spend 59% left · $41.50 of $100 used"} {
 		if !strings.Contains(st.Tooltip, want) {
 			t.Errorf("tooltip lacks %q:\n%s", want, st.Tooltip)
 		}
 	}
 	st = statusOf([]byte(glanceSample), "fireworks")
-	if st.Title != "Fireworks 58% left" || st.Pct != 41.5 {
+	// 58.5% left rounds half up, as the panel rounds it: the icon and the
+	// panel say the same share.
+	if st.Title != "Fireworks 59% left" || st.Pct != 41.5 {
 		t.Fatalf("spend pin %+v", st)
 	}
 }

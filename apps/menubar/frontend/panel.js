@@ -69,7 +69,13 @@
     if (h > 0) return h + "h " + mm + "m";
     return mm + "m";
   }
-  function money(n) { return "$" + (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(2)); }
+  // Amounts one way: whole dollars without cents ("$40 of $100", never
+  // "$40.00 of $100"), cents below $100 when there are any, none from $100.
+  function money(n) {
+    if (n >= 100) return "$" + Math.round(n).toLocaleString("en-US");
+    var c = Math.round(n * 100) / 100;
+    return "$" + (c % 1 === 0 ? String(c) : c.toFixed(2));
+  }
   function tokens(n) {
     if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
     if (n >= 1e6) return Math.round(n / 1e6) + "M";
@@ -123,6 +129,17 @@
 
   function leftOf(used) { return Math.max(0, Math.min(100, 100 - share100(used))); }
 
+  // gauge is what a tab's small bar shows: the share left on the plan's
+  // fullest current measure, or unknown when nothing current measures it
+  // (no window, no limit, a reader that stopped), as the menu bar icon
+  // does. A plan with no reading drew a full bar, which reads as 100% left.
+  function gauge(r) {
+    var used = -1;
+    (r.windows || []).forEach(function (w) { if (!w.stale) used = Math.max(used, share100(w.used_pct)); });
+    if (r.spend_limit_usd > 0 && !r.spend_stale) used = Math.max(used, spendUsed(r));
+    return used < 0 ? { known: false } : { known: true, used: used, left: Math.round(leftOf(used)) };
+  }
+
   // The bar fills to the share left, coloured by how much is used. The
   // tick is where an even spread would leave it: fill short of the tick is
   // over pace, past it is reserve.
@@ -162,35 +179,59 @@
     return s;
   }
 
+  function tabID(provider) { return "tab-" + provider; }
+
+  function selectTab(provider) {
+    state.selected = provider;
+    try { localStorage.setItem("tokenops.tab", provider); } catch (e) { /* ignore */ }
+    render();
+  }
+
+  // The plan switcher is a tab list: each tab controls the pane (its tab
+  // panel), only the selected one is in the tab order, and the arrow keys,
+  // Home and End move between them. Each tab says its share left, which
+  // its small bar shows only to the eye.
   function tabs(reports, v) {
     var nav = document.getElementById("tabs");
     nav.textContent = "";
-    reports.forEach(function (r) {
-      var b = el("button", "tab" + (r.provider === state.selected ? " active" : ""));
+    reports.forEach(function (r, i) {
+      var selected = r.provider === state.selected;
+      var b = el("button", "tab" + (selected ? " active" : ""));
       b.type = "button";
+      b.id = tabID(r.provider);
       b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", r.provider === state.selected ? "true" : "false");
+      b.setAttribute("aria-selected", selected ? "true" : "false");
+      b.setAttribute("aria-controls", "detail");
+      b.setAttribute("tabindex", selected ? "0" : "-1");
       b.appendChild(mark(r.provider));
       var label = el("span", "tab-name", name(r.provider));
       // A warning about this plan's windows shows in its tab, so it is
       // marked here for when another plan is selected.
-      if (planFindings(v, r.provider).length) {
+      var warned = planFindings(v, r.provider).length > 0;
+      if (warned) {
         var alert = el("span", "tab-alert", MARKS_BY_LEVEL.warn);
-        alert.setAttribute("role", "img");
-        alert.setAttribute("aria-label", LEVEL_WORDS.warn);
+        alert.setAttribute("aria-hidden", "true");
         alert.title = LEVEL_WORDS.warn;
         label.appendChild(alert);
       }
       b.appendChild(label);
-      var mini = el("span", "mini");
-      var f = el("span", "mini-fill " + level(busiest(r)));
-      f.style.width = leftOf(busiest(r)) + "%";
+      var g = gauge(r);
+      var mini = el("span", "mini" + (g.known ? "" : " unknown"));
+      mini.setAttribute("aria-hidden", "true");
+      var f = el("span", "mini-fill " + (g.known ? level(g.used) : "unknown"));
+      if (g.known) f.style.width = g.left + "%";
       mini.appendChild(f);
       b.appendChild(mini);
-      b.addEventListener("click", function () {
-        state.selected = r.provider;
-        try { localStorage.setItem("tokenops.tab", r.provider); } catch (e) { /* ignore */ }
-        render();
+      b.setAttribute("aria-label", name(r.provider) + ", " + (g.known ? g.left + "% left" : "no reading") +
+        (warned ? ", " + LEVEL_WORDS.warn.toLowerCase() : ""));
+      b.addEventListener("click", function () { selectTab(r.provider); });
+      b.addEventListener("keydown", function (e) {
+        var to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: reports.length - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault();
+        var next = reports[(to + reports.length) % reports.length];
+        selectTab(next.provider);
+        focus("#" + tabID(next.provider));
       });
       nav.appendChild(b);
     });
@@ -202,10 +243,14 @@
     return d.replace(/^(Claude|ChatGPT|Gemini|GitHub Copilot|Cursor)\s+/, "");
   }
 
-  function stat(label, value) {
+  // A tile shows a figure, or an explicit unknown ("Not priced", "Not
+  // read") with why on hover; never a sentence or a pointer elsewhere.
+  function stat(label, value, why) {
     var s = el("div", "stat");
     s.appendChild(el("div", "stat-label", label));
-    s.appendChild(el("div", "stat-value", value));
+    var v = el("div", "stat-value", value);
+    if (why) v.title = why;
+    s.appendChild(v);
     return s;
   }
 
@@ -234,22 +279,31 @@
   }
 
   // Usage whose model has no list price yet is left out of the money:
-  // mostly unpriced shows no money, partly unpriced marks it with "+".
+  // mostly unpriced is "Not priced", partly unpriced marks the sum "+",
+  // each with why on hover. When the provider's own bill is drawn above,
+  // the note says that is what the usage cost.
   function share(s) { return s.requests ? s.unpriced_requests / s.requests : 0; }
-  // billed is set when the provider's own bill is drawn above: mostly
-  // unpriced usage then points there; with no bill to point to, the tile
-  // says which model has no price rather than "—" (#1100).
-  function amount(s, covered, billed) {
-    if (share(s) > 0.5) return billed ? "on the bill above" : noPrice(s);
-    return money(covered ? s.api_equivalent_usd : s.cost_usd) + (share(s) > 0.02 ? "+" : "");
+  function amount(s, covered) {
+    var pct = Math.round(share(s) * 100);
+    if (share(s) > 0.5) return { value: "Not priced", why: noPrice(s, pct) };
+    return {
+      value: money(covered ? s.api_equivalent_usd : s.cost_usd) + (share(s) > 0.02 ? "+" : ""),
+      why: share(s) > 0.02 ? "Leaves out " + pct + "% of requests, whose models have no list price yet." : "",
+    };
   }
-  // The model a tile names: its own name, without a gateway's namespace
+  var NOT_READ = "The last 30 days weren't read in time. TokenOps reads them again on the next refresh.";
+  // The model a tooltip names: its own name, without a gateway's namespace
   // ("accounts/fireworks/models/x" is x).
   function bareModel(m) { return String(m || "").split("/").pop(); }
-  function noPrice(s) {
+  // Why a tile is "Not priced": the models without a list price, by name
+  // when the daemon names them (#1100); the note under the tiles lists
+  // their full IDs.
+  function noPrice(s, pct) {
     var models = (s.unpriced_models || []).filter(function (u) { return u.model; });
-    if (!models.length) return "No list price yet";
-    return "No price for " + bareModel(models[0].model) + (models.length > 1 ? " and " + (models.length - 1) + " more" : "");
+    var which = models.length
+      ? "No price for " + bareModel(models[0].model) + (models.length > 1 ? " and " + (models.length - 1) + " more" : "")
+      : "No list price yet";
+    return which + ": " + pct + "% of these requests use models without a list price, so TokenOps can't put a price on them.";
   }
 
   // routerFor is the external router a top "model" names, from the
@@ -273,23 +327,29 @@
     var basis = unread ? c.today : c.last_30_days;
     var covered = basis.cost_usd === 0 && basis.api_equivalent_usd > 0;
     var billed = r.spend_source === "vendor" && r.spend_usd > 0;
+    // The last 24 hours on the left (the daemon's "today" is a rolling
+    // 24h, not the calendar day the chart's last bar is), the last 30 days
+    // on the right; money above tokens. Money a plan covers is its value
+    // at API prices, said where it is read.
     var grid = el("div", "stats");
-    grid.appendChild(stat("Today", amount(c.today, covered, billed)));
-    grid.appendChild(stat("Last 30 days cost", unread ? "not read in time" : amount(c.last_30_days, covered, billed)));
-    grid.appendChild(stat("Last 30 days tokens", unread ? "—" : tokens(c.last_30_days.tokens)));
-    grid.appendChild(stat("Today tokens", tokens(c.today.tokens)));
+    var today = amount(c.today, covered), month = amount(c.last_30_days, covered);
+    grid.appendChild(stat(covered ? "24h at API prices" : "Last 24h cost", today.value, today.why));
+    grid.appendChild(unread ? stat("Last 30 days cost", "Not read", NOT_READ)
+      : stat(covered ? "30 days at API prices" : "Last 30 days cost", month.value, month.why));
+    grid.appendChild(stat("Last 24h tokens", tokens(c.today.tokens)));
+    grid.appendChild(unread ? stat("Last 30 days tokens", "Not read", NOT_READ) : stat("Last 30 days tokens", tokens(c.last_30_days.tokens)));
     box.appendChild(grid);
     if (c.daily && c.daily.length) box.appendChild(chart(c.daily));
     var router = routerFor(v, c.top_model);
     if (router) box.appendChild(el("div", "top-model", "Top route: " + (router.display || router.name) + ", which picks the model for each turn"));
     else if (c.top_model) box.appendChild(el("div", "top-model", "Top model: " + c.top_model));
     var notes = ["From local " + name(r.provider) + " logs."], s30 = basis;
-    if (covered && share(s30) <= 0.5) notes.push("Cost at API prices; your plan covers it.");
+    if (covered && share(s30) <= 0.5) notes.push("Your plan covers this usage.");
     if (share(s30) > 0.02) {
       var named = (s30.unpriced_models || []).map(function (u) { return u.model; }).filter(Boolean);
       notes.push(Math.round(share(s30) * 100) + "% of requests use models without a list price yet" +
         (named.length ? " (" + named.slice(0, 3).join(", ") + (named.length > 3 ? " and " + (named.length - 3) + " more" : "") + ")" : "") +
-        (share(s30) > 0.5 ? (billed ? "; " + name(r.provider) + "'s own bill above is what they cost." : ".") : ", left out of the $ figures."));
+        (share(s30) > 0.5 ? (billed ? ", so they are not priced here; " + name(r.provider) + "'s own bill is the spend shown above." : ", so they are not priced here.") : ", left out of the $ figures."));
     }
     box.appendChild(el("div", "note", notes.join(" ")));
     main.appendChild(box);
@@ -315,8 +375,8 @@
         return;
       }
       var amt = b.basis === "tokens"
-        ? tokens(b.used) + " of " + tokens(b.limit) + " tokens spent"
-        : money(b.used) + " of " + money(b.limit) + " spent";
+        ? tokens(b.used) + " of " + tokens(b.limit) + " tokens used"
+        : money(b.used) + " of " + money(b.limit) + " used";
       var s = windowSection("Budget " + b.budget + " · " + b.window, b.used_pct, amt);
       s.appendChild(pair("metric-line", budgetMode(b), ""));
       main.appendChild(s);
@@ -324,28 +384,32 @@
   }
 
   // The utilization figure is about windows that have reset, never the
-  // current one, so it is named as a past peak: "Plan used: 100%" under
-  // "6% left" read as the current window being used up.
+  // current one, so it is named by the reset: what was left when the last
+  // window (or, on average, each window this week) reset. Like every share
+  // in the panel it is what was left, not what was used.
   function peakLabel(u) {
     var ws = u.windows || [];
     for (var i = 0; i < ws.length; i++) {
-      if (ws[i].label === u.utilization_window && ws[i].windows === 1) return "Last " + u.utilization_window + " peak";
+      if (ws[i].label === u.utilization_window && ws[i].windows === 1) return "At last " + u.utilization_window + " reset";
     }
-    return "Avg " + u.utilization_window + " peak, 7 days";
+    return "Avg at " + u.utilization_window + " reset, 7 days";
   }
 
-  function coveredTokens(pct) {
-    if (pct >= 100) return "all tokens";
-    if (pct > 99) return ">99% of tokens";
-    return Math.round(pct) + "% of tokens";
+  function coveredPct(pct) {
+    if (pct >= 100) return "100%";
+    if (pct > 99) return ">99%";
+    return Math.round(pct) + "%";
   }
 
   // On a plan whose allowance is money (coverage_limit_usd), coverage is
   // of the usage within the limit: the unit is money, not tokens.
-  function coveredShare(u) {
-    if (!(u.coverage_limit_usd > 0)) return coveredTokens(u.coverage_pct);
-    var within = " within the " + money(u.coverage_limit_usd) + " limit";
-    return u.coverage_pct >= 100 ? "All" + within : Math.round(u.coverage_pct) + "%" + within;
+  function coveredLabel(u) {
+    return u.coverage_limit_usd > 0 ? "Within the " + money(u.coverage_limit_usd) + " limit, 7 days" : "Covered by plan, 7 days";
+  }
+  function coveredWhy(u) {
+    return u.coverage_limit_usd > 0
+      ? "Share of this week's usage that stayed within the " + money(u.coverage_limit_usd) + " spend limit."
+      : "Share of this week's tokens the plan carried; the rest was billed per token (an API key, a gateway, overflow).";
   }
 
   // "1 Dec": the local date a limit resets.
@@ -369,7 +433,7 @@
         money(r.spend_usd || 0) + " of " + money(r.spend_limit_usd) + " used" + (reset ? " · resets " + reset : ""), r.spend_pace, staleSeconds(r));
     } else {
       s = windowSection(whole ? "Account spend" : "Extra usage", spendUsed(r),
-        money(r.spend_usd || 0) + " of " + money(r.spend_limit_usd) + " this month" + whose, null, staleSeconds(r));
+        money(r.spend_usd || 0) + " of " + money(r.spend_limit_usd) + " used this month" + whose, null, staleSeconds(r));
     }
     var blocked = blockedLine(r);
     if (blocked) s.appendChild(pair("metric-line warn", blocked, ""));
@@ -453,12 +517,13 @@
     var box = el("section", "metric usage");
     var grid = el("div", "stats");
     if (u.utilization_pct != null) {
-      grid.appendChild(stat(peakLabel(u), Math.round(u.utilization_pct) + "%"));
+      grid.appendChild(stat(peakLabel(u), Math.round(leftOf(u.utilization_pct)) + "% left",
+        "How much of the plan was left unused when its " + u.utilization_window + " window reset."));
     }
     // Pay as you go has no plan to carry tokens: the share is always 0.
     var shown = u.coverage_pct != null && r.plan_name !== "pay-as-you-go";
     if (u.utilization_pct == null && !shown) return;
-    if (shown) grid.appendChild(stat("Covered by plan, 7 days", coveredShare(u)));
+    if (shown) grid.appendChild(stat(coveredLabel(u), coveredPct(u.coverage_pct), coveredWhy(u)));
     box.appendChild(grid);
     main.appendChild(box);
   }
@@ -466,14 +531,18 @@
   function detail(r, v) {
     var main = document.getElementById("detail");
     main.textContent = "";
+    main.setAttribute("role", "tabpanel");
+    main.setAttribute("aria-labelledby", tabID(r.provider));
     var head = el("header", "head");
     var left = el("div");
     var h = el("h2");
     h.appendChild(mark(r.provider, "mark-large"));
     h.appendChild(document.createTextNode(name(r.provider)));
     left.appendChild(h);
+    // The tray reads every minute: a reading ten minutes old means reads
+    // are failing, so its age stands out.
     var age = v.updated ? Math.round((Date.now() - new Date(v.updated)) / 60000) : 0;
-    left.appendChild(el("div", "muted", age < 1 ? "Updated just now" : "Updated " + age + "m ago"));
+    left.appendChild(el("div", "muted updated" + (age >= 10 ? " warn" : ""), age < 1 ? "Updated just now" : "Updated " + human(age * 60) + " ago"));
     left.appendChild(ringControl(r, v));
     head.appendChild(left);
     var right = el("div", "who");

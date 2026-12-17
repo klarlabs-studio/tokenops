@@ -10,7 +10,7 @@ dot in the middle instead, never a full or an empty tank. The icon is a
 template image, so macOS tints it for a light or dark menu bar. A click opens
 the panel under it with every plan's details;
 hovering lists each window's share and reset (for example
-**Codex · week 25% left · resets in 5d 14h**); a right click has Refresh,
+**Codex · Weekly 25% left · resets in 5d 14h**); a right click has Refresh,
 Launch at Login, Alerts, Ring: tightest plan and Quit. Built on
 [Vitra](https://github.com/klarlabs-studio/vitra).
 
@@ -32,12 +32,19 @@ left, a tick where an even pace would leave it, its reset, and its pace:
 reserve lasts to the reset, over pace says when it runs out. Below come
 extra usage against its limit, credit left, each window of your own budgets
 on that provider's bill (`tokenops budget set --provider`) with whether it
-notifies or is enforced, four figures (today, the last
-30 days' cost and tokens, today's tokens) at API prices where a plan
-covers it, the last 30 days as a chart, the top model, and the coach's
+notifies or is enforced, four figures (cost over the last 24 hours and
+the last 30 days, above tokens over the same two spans; labelled at API
+prices where a plan covers it), the last 30 days as a chart, the top model, and the coach's
 findings. A plan billed by usage with no limit read shows what it spent this month and whether its limit was not read or is not set; with nothing read yet, it says so and names the command that reads it. A failing plan source says why and how to reconnect it. No tab is left blank. Usage on models with no list
 price yet is left out of the money and the panel says how much, rather
-than show a figure that looks complete. It follows the system's light or
+than show a figure that looks complete: a figure that leaves some out is
+marked "+", and one that would leave most out reads **Not priced**, with
+the reason on hover. Every figure is a number or such a plain unknown
+(**Not priced**, **Not read**), never a sentence. A tab whose plan has no
+current reading (no window, no limit, a stopped reader) shows a dot for its
+bar, as the icon does, never a full bar. The tabs are a tab list: the arrow
+keys, Home and End move between them, and VoiceOver reads each one's share
+left. It follows the system's light or
 dark appearance in the Klarlabs palette (electric lime on ink).
 
 With the Homebrew install on macOS:

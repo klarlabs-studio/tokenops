@@ -64,7 +64,7 @@ func TestPanelRendersAnEnterpriseSpendLimitAsThePlan(t *testing.T) {
 // coverage stays the share of tokens the subscription carried.
 func TestPanelKeepsExtraUsageOnAWindowPlan(t *testing.T) {
 	got := renderPanel(t, "max_extra_usage_glance")
-	for _, want := range []string{"Extra usage", "$40.00 of $100 this month", "90% of tokens"} {
+	for _, want := range []string{"Extra usage", "$40 of $100 used this month", "Covered by plan, 7 days", "90%"} {
 		if !bytes.Contains([]byte(got), []byte(want)) {
 			t.Errorf("panel lacks %q:\n%s", want, got)
 		}
@@ -88,7 +88,7 @@ func TestPanelNeverLeavesAPlanBlank(t *testing.T) {
 	}{
 		{"payg_unread_glance", []string{"No spend read yet", "tokenops vendor-usage enable fireworks", "plan_limits.fireworks.spend_limit_usd"}, "payg_unread_panel.golden"},
 		{"payg_failing_glance", []string{"Fireworks can't be read: 401 Unauthorized", "tokenops vendor-usage enable fireworks"}, "payg_failing_panel.golden"},
-		{"payg_nothing_spent_glance", []string{"$0.00 spent this month", "Limit not read", "could not be read"}, "payg_nothing_spent_panel.golden"},
+		{"payg_nothing_spent_glance", []string{"$0 spent this month", "Limit not read", "could not be read"}, "payg_nothing_spent_panel.golden"},
 		{"payg_limit_glance", []string{"Monthly spend limit", "$12.50 of $100 used · resets 1 Jan"}, "payg_limit_panel.golden"},
 		{"payg_blocked_glance", []string{"Monthly spend limit", "Blocked until 1 Jan", "reached"}, "payg_blocked_panel.golden"},
 		{"payg_stale_glance", []string{"$12.50 spent this month", "Read ", "reader has stopped"}, ""},
@@ -152,7 +152,7 @@ func TestPanelDrawsNothingSpentAsAllLeft(t *testing.T) {
 	if bad := notANumber(got); bad != "" {
 		t.Fatalf("pane shows %s:\n%s", bad, got)
 	}
-	for _, want := range []string{"100% left", "$0.00 of $100 used · resets 1 Jan", "[fill low width=100%]", "[mini-fill low width=100%]"} {
+	for _, want := range []string{"100% left", "$0 of $100 used · resets 1 Jan", "[fill low width=100%]", "[mini-fill low width=100%]"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("pane lacks %q:\n%s", want, got)
 		}
@@ -189,11 +189,11 @@ func TestPanelSaysWhatAMissingShareMeans(t *testing.T) {
 		want    []string
 	}{
 		// A limit of 0 is no limit: no bar, and it says so.
-		{"payg_zero_limit_glance", []string{"$0.00 spent this month", "No limit set"}},
+		{"payg_zero_limit_glance", []string{"$0 spent this month", "No limit set"}},
 		// A limit that could not be read is not a limit of 0.
 		{"payg_nothing_spent_glance", []string{"Limit not read"}},
 		// A window, spend and budget without a share: nothing measured as used.
-		{"window_unmeasured_glance", []string{"Session", "Weekly", "Extra usage", "$0.00 of $50.00 this month", "Budget daily · daily"}},
+		{"window_unmeasured_glance", []string{"Session", "Weekly", "Extra usage", "$0 of $50 used this month", "Budget daily · daily"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.fixture, func(t *testing.T) {
@@ -210,11 +210,13 @@ func TestPanelSaysWhatAMissingShareMeans(t *testing.T) {
 	}
 }
 
-// Usage whose model has no list price says so by name rather than "—":
-// Fireworks' tiles read "—" beside 7M tokens (#1100).
+// Usage whose model has no list price says so rather than "—": the tile
+// reads "Not priced" and names the model on hover, and the note lists the
+// models by their full IDs. Fireworks' tiles read "—" beside 7M tokens
+// (#1100).
 func TestPanelNamesTheModelWithoutAPrice(t *testing.T) {
 	got := renderPanel(t, "payg_unpriced_view")
-	for _, want := range []string{"No price for qwen9-coder and 1 more", "(accounts/fireworks/models/qwen9-coder, accounts/fireworks/models/glm-6)", "Last 30 days tokens", "8M", "7M"} {
+	for _, want := range []string{"Not priced", "(accounts/fireworks/models/qwen9-coder, accounts/fireworks/models/glm-6)", "Last 30 days tokens", "8M", "7M"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("pane lacks %q:\n%s", want, got)
 		}
@@ -222,9 +224,19 @@ func TestPanelNamesTheModelWithoutAPrice(t *testing.T) {
 	if strings.Contains(got, "—") {
 		t.Errorf("a tile reads \"—\":\n%s", got)
 	}
+	for _, tile := range renderStructure(t, "payg_unpriced_view").Tiles {
+		if tile.Value == "Not priced" && !strings.Contains(tile.Title, "No price for qwen9-coder and 1 more") {
+			t.Errorf("%s: tooltip %q does not name the model", tile.Label, tile.Title)
+		}
+	}
 	unnamed := renderPanel(t, "payg_unpriced_unnamed_view")
-	if !strings.Contains(unnamed, "No list price yet") || strings.Contains(unnamed, "—") {
+	if !strings.Contains(unnamed, "Not priced") || strings.Contains(unnamed, "—") {
 		t.Errorf("unpriced usage from a daemon that names no model:\n%s", unnamed)
+	}
+	for _, tile := range renderStructure(t, "payg_unpriced_unnamed_view").Tiles {
+		if tile.Value == "Not priced" && !strings.Contains(tile.Title, "No list price yet") {
+			t.Errorf("%s: tooltip %q", tile.Label, tile.Title)
+		}
 	}
 }
 

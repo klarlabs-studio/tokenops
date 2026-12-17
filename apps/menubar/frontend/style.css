@@ -18,6 +18,9 @@
   --low: var(--tok-accent-text);
   --medium: var(--tok-meter-warn);
   --high: var(--tok-meter-high);
+  /* Warning text: the meter amber is a fill only (2.2:1 on white); as
+     text the warning tone is the darker warn (7:1). */
+  --warn-text: var(--tok-warn);
   --error: var(--tok-danger);
   --mono: var(--tok-font-mono);
 }
@@ -91,6 +94,11 @@ html, body {
 .tab.active .mini-fill { background: var(--accent-fg); }
 .mini-fill.medium { background: var(--medium); }
 .mini-fill.high { background: var(--high); }
+/* No current reading: a dot, as the menu bar icon draws it, never a bar
+   that reads as full or empty. */
+.mini.unknown, .tab.active .mini.unknown { display: flex; background: transparent; }
+.mini-fill.unknown { width: 3px; margin: 0 auto; border-radius: 50%; background: var(--faint); }
+.tab.active .mini-fill.unknown { background: var(--accent-fg); }
 
 /* The selected plan. */
 .detail { flex: 1; overflow-y: auto; padding-top: 10px; }
@@ -129,10 +137,12 @@ html, body {
 .fill { height: 100%; border-radius: 5px; background: var(--low); transition: width var(--tok-duration-base) ease; }
 .fill.medium { background: var(--medium); }
 .fill.high { background: var(--high); }
-/* Where an even spread would leave the bar. */
+/* Where an even spread would leave the bar: a neutral mark with a halo,
+   readable on the fill and on the track. The alarm red is the fill's when
+   a window runs low, not a mark on every bar. */
 .tick {
-  position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px;
-  border-radius: 2px; background: var(--high);
+  position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px;
+  border-radius: 1px; background: var(--fg); box-shadow: 0 0 0 1px var(--bg);
 }
 .metric-line { display: flex; justify-content: space-between; gap: 8px; margin-top: 2px; font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .metric-line.strong { margin-top: 8px; color: var(--fg); font-weight: 600; }
@@ -207,7 +217,7 @@ select {
 .finding { display: flex; gap: 8px; padding: 6px 0; }
 .finding + .finding { border-top: 1px solid var(--hair); }
 .finding-mark { width: 12px; flex: none; text-align: center; color: var(--faint); }
-.finding.warn .finding-mark { color: var(--medium); }
+.finding.warn .finding-mark { color: var(--warn-text); }
 .finding.notice .finding-mark { color: var(--low); }
 .finding-title { font-weight: 550; }
 .finding-action { margin-top: 3px; font-size: 12px; color: var(--low); }
@@ -215,20 +225,22 @@ select {
 
 /* A window whose source stopped: dimmed, its age in the warning tone. */
 .metric.stale .track { opacity: 0.45; }
-.metric-line.warn { color: var(--medium); }
+.metric-line.warn, .updated.warn { color: var(--warn-text); }
 
 /* Decisions a boundary is waiting on. */
 .waits .wait { padding: 6px 0; }
 .waits .wait + .wait { border-top: 1px solid var(--hair); }
 .wait-actions { display: flex; gap: 6px; margin-top: 6px; }
-.wait-actions button { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: var(--tok-r-sm); border: 1px solid var(--hair); background: var(--surface); color: inherit; cursor: pointer; }
+.wait-actions button { font: inherit; font-size: 12px; min-height: 24px; padding: 3px 10px; border-radius: var(--tok-r-sm); border: 1px solid var(--hair); background: var(--surface); color: inherit; cursor: pointer; }
 .wait-actions button:hover { border-color: var(--faint); }
 .wait-actions .wait-approve { font-weight: 550; }
 
 /* Acting on a finding: the first action is a lime fill with ink text, the
    rest quiet; text on white is the dark lime. */
 .finding-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.fbtn { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: var(--tok-r-sm); border: 1px solid var(--hair); background: var(--surface); color: var(--fg); cursor: pointer; }
+/* At least 24px tall, the WCAG 2.2 target size; a link in a sentence is
+   exempt. */
+.fbtn { font: inherit; font-size: 12px; min-height: 24px; padding: 3px 10px; border-radius: var(--tok-r-sm); border: 1px solid var(--hair); background: var(--surface); color: var(--fg); cursor: pointer; }
 .fbtn:hover { border-color: var(--faint); }
 .fbtn:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
 .fbtn:disabled { opacity: 0.5; cursor: default; }
@@ -236,7 +248,7 @@ select {
 .fbtn.primary:hover { box-shadow: var(--tok-shadow-accent-sm); }
 .fbtn.quiet { background: transparent; color: var(--accent-line); }
 .fbtn.hide { color: var(--faint); }
-.fbtn.link { padding: 0; border: 0; background: none; color: var(--accent-line); text-decoration: underline; font-size: inherit; }
+.fbtn.link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent-line); text-decoration: underline; font-size: inherit; }
 .finding-confirm { margin-top: 6px; padding: 8px 10px; border-radius: var(--tok-r-md); background: var(--surface); border: 1px solid var(--hair); }
 .confirm-text { font-size: 12px; }
 .confirm-text code { font: 11px var(--mono); }
@@ -247,7 +259,7 @@ select {
   margin-top: 8px; padding: 2px 10px; border-radius: var(--tok-r-md);
   background: var(--surface); border: 1px solid var(--hair);
 }
-.tab-alert { margin-left: 4px; font-size: 10px; color: var(--medium); }
+.tab-alert { margin-left: 4px; font-size: 10px; color: var(--warn-text); }
 .tab.active .tab-alert { color: var(--accent-fg); }
 
 /* What the coach did, and the information folded behind "N more". */

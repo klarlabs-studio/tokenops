@@ -1,0 +1,62 @@
+{
+ "glance": {
+  "plan_headroom": {"reports": [
+   {"plan_name": "claude-max", "display": "Claude Max 20x", "provider": "anthropic", "overage_risk": "medium",
+    "windows": [
+     {"name": "5h", "used_pct": 38, "resets_in": "2h14m0s", "pace": {"status": "ahead", "delta_pct": 12, "runs_out_in_ns": 9000000000000}},
+     {"name": "week", "used_pct": 81, "resets_in": "62h5m0s", "pace": {"status": "ahead", "delta_pct": 18, "runs_out_in_ns": 108000000000000}},
+     {"name": "week (Fable)", "used_pct": 12, "resets_in": "62h5m0s", "pace": {"status": "behind", "delta_pct": -40, "lasts_to_reset": true}}
+    ],
+    "spend_limit_usd": 100, "spend_usd": 40, "spend_pct": 40, "spend_source": "vendor"},
+   {"plan_name": "chatgpt-pro", "display": "ChatGPT Pro", "provider": "openai",
+    "windows": [
+     {"name": "5h", "used_pct": 0, "not_started": true},
+     {"name": "week", "used_pct": 25, "resets_in": "134h0m0s", "pace": {"status": "on_pace", "delta_pct": 1}}
+    ]}
+  ]},
+  "accounts": {"anthropic": "dev@example.com"},
+  "plan_use": {"providers": [
+   {"provider": "anthropic", "utilization_pct": 64, "utilization_window": "weekly",
+    "windows": [{"label": "weekly", "windows": 1, "avg_peak_pct": 64}], "coverage_pct": 99.4, "plan_tokens": 994, "billed_tokens": 6}
+  ]},
+  "spend_budgets": [
+   {"provider": "anthropic", "budget": "team", "window": "monthly", "limit": 250, "used": 180, "used_pct": 72, "basis": "usd", "source": "local"}
+  ]
+ },
+ "costs": {
+  "anthropic": {
+   "today": {"tokens": 18400000, "cost_usd": 0, "api_equivalent_usd": 41.27, "requests": 820, "unpriced_requests": 0},
+   "last_30_days": {"tokens": 1240000000, "cost_usd": 0, "api_equivalent_usd": 2875.4, "requests": 51000, "unpriced_requests": 0},
+   "top_model": "claude-opus-4-7"
+  },
+  "openai": {
+   "today": {"tokens": 0, "cost_usd": 0, "api_equivalent_usd": 0, "requests": 0, "unpriced_requests": 0},
+   "last_30_days": {"tokens": 52000000, "cost_usd": 0, "api_equivalent_usd": 96.1, "requests": 3100, "unpriced_requests": 0},
+   "top_model": "gpt-5.5-codex"
+  }
+ },
+ "findings": {
+  "findings": [
+   {"key": "quota:anthropic:week", "kind": "quota", "provider": "anthropic", "window": "week", "level": "warn",
+    "title": "Claude's week runs out in 1d 6h at this pace", "evidence": "19% left, resets in 2d 14h.", "action": "Move long refactors to `fable`"},
+   {"key": "tip:spend:anomaly", "kind": "tip", "level": "notice", "title": "Unusual spend on Claude today",
+    "evidence": "2.4x the usual for a Wednesday.",
+    "actions": [{"id": "tip.ack", "label": "Got it"}, {"id": "tip.expected", "label": "Expected", "confirm": "Spend like this won't be flagged for 7 days. `tokenops coach` undoes it."}, {"id": "tip.snooze", "label": "Snooze 4h"}]},
+   {"key": "info:cache", "kind": "tip", "level": "info", "title": "Prompt cache hit rate is 91%", "evidence": "Up from 84% last week."}
+  ],
+  "hidden": 1,
+  "sessions_read_at": "2026-12-17T10:00:00Z"
+ },
+ "coach": {
+  "preset": "guided",
+  "presets": [{"name": "observe", "summary": "watches and reports, changes nothing"}, {"name": "advise", "summary": "suggests what to change"}, {"name": "guided", "summary": "suggests and asks before it acts"}, {"name": "autopilot", "summary": "acts on its own within your boundaries"}],
+  "activity": [{"period": "today", "summary": "moved 3 subagents to a cheaper model · refused 41 re-reads"}]
+ },
+ "connections": [
+  {"provider": "cursor", "label": "Cursor — in use, plan not read", "command": "tokenops vendor-usage setup cursor --use-app-login", "needs": "Cursor's own sign-in", "grant": true}
+ ],
+ "boundaries": {"pending": [
+  {"id": "b-123", "rule": "Spend over $50 in a session", "crossed": "Session spent $52.10", "harness": "claude-code", "require": "approve"}
+ ]},
+ "version_line": "TokenOps 0.131.0"
+}
