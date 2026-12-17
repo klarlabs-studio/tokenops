@@ -203,10 +203,9 @@ func runCookieSetup(cmd *cobra.Command, opts cookieSetupOptions) error {
 	}
 	if session.browser != "" {
 		fmt.Fprintf(out, "\nRead the claude.ai session from %s. It is sent only to claude.ai, and stored in your local config.\n", session.browser)
-		if session.clearance == "" {
-			fmt.Fprintln(out, "  (no cf_clearance cookie there yet — if Anthropic's bot check refuses, open claude.ai in that browser once and run this again)")
-		}
 	}
+	fmt.Fprintln(out)
+	fmt.Fprint(out, sentReport(session))
 
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
@@ -223,9 +222,10 @@ func runCookieSetup(cmd *cobra.Command, opts cookieSetupOptions) error {
 	} else {
 		progress.success("Anthropic credentials verified")
 	}
+	if advice := refusalAdvice(err, session); advice != nil {
+		return advice
+	}
 	switch {
-	case errors.Is(err, usagemeter.ErrBotCheck):
-		return botCheckAdvice(session.browser)
 	case errors.Is(err, usagemeter.ErrNothingToMeter):
 		return fmt.Errorf("%w — none of this account's organizations reports usage limits. "+
 			"Nothing was written", err)
@@ -247,6 +247,10 @@ func runCookieSetup(cmd *cobra.Command, opts cookieSetupOptions) error {
 	fmt.Fprintf(out, "\nConnected to %s. Anthropic reports:\n", org.Name)
 	for _, line := range usage.Summary() {
 		fmt.Fprintln(out, "  "+line)
+	}
+	if len(usage.Windows) == 0 && usage.ExtraUsage != nil {
+		fmt.Fprintf(out, "  (%s is usage-billed, as Claude Enterprise is: Anthropic reports no 5-hour or 7-day windows for it, "+
+			"so TokenOps meters its spend against the monthly limit instead)\n", org.Name)
 	}
 	if len(usage.Unrecognised) > 0 {
 		fmt.Fprintf(out, "  (also returned, in a shape this version cannot read: %s — skipped, not shown as zero)\n",
@@ -339,6 +343,9 @@ type browserSession struct {
 	browserCookies map[string]string
 	browser        string
 	orgID          string
+	// copied is set when the session came from a pasted copy of the
+	// browser's own request (--paste-request).
+	copied bool
 }
 
 // cookieSetupKey gets the session key without making the operator handle it
@@ -354,7 +361,9 @@ func cookieSetupKey(cmd *cobra.Command, opts cookieSetupOptions) (browserSession
 		if err != nil {
 			return browserSession{}, err
 		}
-		return parseUsageRequest(raw)
+		s, err := parseUsageRequest(raw)
+		s.copied = err == nil
+		return s, err
 	}
 	if !opts.paste {
 		if _, err := os.UserHomeDir(); err == nil {
@@ -432,15 +441,128 @@ func curlLineContinues(line string) bool {
 	return strings.HasSuffix(strings.TrimSpace(line), `\`)
 }
 
-// botCheckAdvice says what actually renews Cloudflare's clearance cookie: a
-// page load in the browser it belongs to. The generic "session cookies
-// rotate, sign in again" sent operators to re-authenticate a session that
-// was never the problem.
-func botCheckAdvice(browser string) error {
+// refusalAdvice says what to do about a 403 from claude.ai, by its cause,
+// or returns nil when err is none. Each cause has a different fix, and only
+// a challenge that got no clearance is fixed by loading claude.ai: the
+// advice that once said so for every 403 sent an operator who was signed in,
+// with a fresh clearance, to reload a page that could not help (#1092).
+func refusalAdvice(err error, s browserSession) error {
 	where := "your browser"
-	if browser != "" {
-		where = browser
+	if s.browser != "" {
+		where = s.browser
 	}
-	return fmt.Errorf("%w\n  open https://claude.ai in %s — one page load renews it — then run this again. Nothing was written",
-		usagemeter.ErrBotCheck, where)
+	var advice string
+	switch {
+	case errors.Is(err, usagemeter.ErrChallengeNoClearance):
+		advice = noClearanceAdvice(s, where)
+	case errors.Is(err, usagemeter.ErrClearanceRefused):
+		advice = fmt.Sprintf("the cf_clearance cookie from %s was found and sent, and Cloudflare refused it for this client or network — "+
+			"it is not missing, and reloading claude.ai does not fix this.\n  "+
+			"Cloudflare binds a clearance to the browser and the connection that solved its challenge. "+
+			"It is refused when this terminal reaches claude.ai another way than %s does (a VPN or proxy only the browser uses, "+
+			"a managed network's per-app routing), or when Cloudflare tells this client apart from the browser.\n  "+
+			"%s", sourceName(s), where, tellApart(s, where))
+	case errors.Is(err, usagemeter.ErrBotCheck):
+		advice = "open https://claude.ai in " + where + ", then run this again, or use --paste-request (Copy as cURL)"
+	case errors.Is(err, usagemeter.ErrCloudflareBlocked):
+		advice = "this is Cloudflare's firewall, not the bot check: no cookie or page load clears it, and the session is not at fault.\n  " +
+			"It blocks this network or the shape of the request. Try again from another network, or without a VPN or proxy; " +
+			"if it persists on a network the browser uses without trouble, the block is on claude.ai's side"
+	case errors.Is(err, usagemeter.ErrForbidden):
+		advice = "the session was not refused as expired; the account may not have access to this organization's usage — " +
+			"--org picks another — or claude.ai changed what it allows"
+	default:
+		return nil
+	}
+	return fmt.Errorf("%w\n  %s. Nothing was written", err, advice)
+}
+
+// tellApart says how to tell a refused clearance's causes apart: a copied
+// request carries the browser's own hints and cookies, so if that is
+// refused too, the connection is what differs.
+func tellApart(s browserSession, where string) string {
+	if s.copied {
+		return "This was a copied request, which already carries the browser's own client hints and Cloudflare cookies, " +
+			"so the connection is the likely difference: compare the network or VPN this terminal uses with the browser's"
+	}
+	return "To tell the causes apart, run setup again with --paste-request: in " + where + "'s developer tools, Network, " +
+		"select the request to /api/organizations/…/usage and choose Copy as cURL. " +
+		"If that copied request is refused too, the connection differs; if it is accepted, it carried what this one lacked"
+}
+
+func noClearanceAdvice(s browserSession, where string) string {
+	switch {
+	case s.browser != "":
+		return "open https://claude.ai in " + where + " — one page load renews its clearance — then run this again"
+	case s.copied:
+		return "the copied request carried no cf_clearance cookie; copy it again from a claude.ai tab that has loaded, then run this again"
+	default:
+		return "a pasted session key carries no clearance: run setup without --paste to read it from your browser, " +
+			"or with --paste-request (Copy as cURL from claude.ai in your browser's developer tools)"
+	}
+}
+
+// sourceName names where the session came from, for operator output.
+func sourceName(s browserSession) string {
+	switch {
+	case s.browser != "":
+		return s.browser
+	case s.copied:
+		return "the copied request"
+	}
+	return "the pasted key"
+}
+
+// builtInAgent is how the client's fallback User-Agent is named when no
+// browser agent travels with the session.
+const builtInAgent = "TokenOps' built-in agent (Chrome 124)"
+
+// sentReport says what setup sends claude.ai besides the session key,
+// without a single value: whether a cf_clearance cookie was found and
+// where, and the User-Agent's browser and major version. A clearance is
+// bound to the agent it was issued to, so a mismatch shows here.
+func sentReport(s browserSession) string {
+	var b strings.Builder
+	b.WriteString("Sending claude.ai the session key with (values not shown):\n")
+	switch {
+	case s.clearance != "":
+		fmt.Fprintf(&b, "  cf_clearance: found in %s\n", sourceName(s))
+	case s.browser != "" || s.copied:
+		fmt.Fprintf(&b, "  cf_clearance: not found in %s\n", sourceName(s))
+	default:
+		b.WriteString("  cf_clearance: none — a pasted session key carries none\n")
+	}
+	switch agent := userAgentMajor(s.userAgent); {
+	case s.userAgent == "":
+		fmt.Fprintf(&b, "  User-Agent:   %s\n", builtInAgent)
+	case agent == "":
+		fmt.Fprintf(&b, "  User-Agent:   unrecognised (from %s)\n", sourceName(s))
+	default:
+		fmt.Fprintf(&b, "  User-Agent:   %s (from %s)\n", agent, sourceName(s))
+	}
+	return b.String()
+}
+
+// userAgentMajor names the browser in a User-Agent string and its major
+// version ("Chrome 141"), or "" when it names none this recognises. Order
+// matters: Edge and Opera also say Chrome, and Chrome also says Safari.
+func userAgentMajor(ua string) string {
+	for _, p := range []struct{ token, name string }{
+		{"Edg/", "Edge"}, {"OPR/", "Opera"}, {"Firefox/", "Firefox"}, {"Chrome/", "Chrome"}, {"Version/", "Safari"},
+	} {
+		i := strings.Index(ua, p.token)
+		if i < 0 {
+			continue
+		}
+		version := ua[i+len(p.token):]
+		end := strings.IndexFunc(version, func(r rune) bool { return r < '0' || r > '9' })
+		if end < 0 {
+			end = len(version)
+		}
+		if end == 0 {
+			return ""
+		}
+		return p.name + " " + version[:end]
+	}
+	return ""
 }

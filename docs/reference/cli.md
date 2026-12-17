@@ -1613,6 +1613,23 @@ treated as a credential and redacted from CLI, MCP, and API configuration views.
 The clearance is short-lived, so repeat setup if source health later reports
 that Claude's bot check refused it.
 
+Before it checks the session, setup prints what it sends besides the key,
+without any value: whether a `cf_clearance` cookie was found and where (the
+browser, or the copied request), and the User-Agent's browser and major
+version. A 403 from claude.ai is reported by its cause, and setup, MCP
+`tokenops_vendor_usage_setup` and the daemon's log each give that cause's
+fix:
+
+| Cause | How it is recognised | What fixes it |
+|---|---|---|
+| Bot check, no clearance sent | `cf-mitigated: challenge`, or the "Just a moment..." page, on a request without `cf_clearance` | one page load of claude.ai in that browser, or `--paste-request` |
+| Bot check, clearance refused | the same, on a request that carried a `cf_clearance` | not a page load: Cloudflare binds a clearance to the browser and connection that solved its challenge, so it is refused from another one (a VPN or proxy only the browser uses, say). `--paste-request` tells the causes apart |
+| Firewall block | "Sorry, you have been blocked", "Attention Required!", or error 1020 | no cookie: another network, or without the VPN or proxy |
+| Any other 403 | none of the above, and not an expired session | depends on the account; `--org` picks another organization |
+
+A Claude Enterprise (usage-billed) organization has no 5-hour or 7-day
+windows; setup says so and meters its spend against the monthly limit.
+
 With no browser session found it falls back to explaining where the cookie
 is and reading it without echoing it into your scrollback. Either way it
 **verifies the key against Anthropic**, prints your real percentages, and

@@ -43,10 +43,14 @@ type Connection = claudeusagemeter.Connection
 
 // Errors a caller can explain.
 var (
-	ErrBotCheck       = claudeusagemeter.ErrBotCheck
-	ErrUnauthorized   = claudeusagemeter.ErrUnauthorized
-	ErrNothingToMeter = claudeusagemeter.ErrNothingToMeter
-	ErrNotFound       = browsercookie.ErrNotFound
+	ErrBotCheck             = claudeusagemeter.ErrBotCheck
+	ErrChallengeNoClearance = claudeusagemeter.ErrChallengeNoClearance
+	ErrClearanceRefused     = claudeusagemeter.ErrClearanceRefused
+	ErrCloudflareBlocked    = claudeusagemeter.ErrCloudflareBlocked
+	ErrForbidden            = claudeusagemeter.ErrForbidden
+	ErrUnauthorized         = claudeusagemeter.ErrUnauthorized
+	ErrNothingToMeter       = claudeusagemeter.ErrNothingToMeter
+	ErrNotFound             = browsercookie.ErrNotFound
 )
 
 // FromBrowser reads the claude.ai session, with its clearance and the

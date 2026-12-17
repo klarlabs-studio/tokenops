@@ -253,7 +253,10 @@ type fakeMeter struct {
 	want  string
 	// dead, when set, is a session key claude.ai no longer accepts: a
 	// request carrying it is refused as unauthorized.
-	dead    string
+	dead string
+	// refusal, when set, refuses every request with it: a Cloudflare
+	// block or a plain 403 that no cookie changes.
+	refusal error
 	session Session
 	config  ClientConfig
 }
@@ -271,8 +274,14 @@ func (m *fakeMeter) refuse(path string) error {
 	if m.dead != "" && m.session.Key == m.dead {
 		return fmt.Errorf("%w (%s)", ErrUnauthorized, path)
 	}
+	if m.refusal != nil {
+		return fmt.Errorf("%w (%s)", m.refusal, path)
+	}
 	if m.want != "" && m.session.Clearance != m.want {
-		return fmt.Errorf("%w (%s)", ErrBotCheck, path)
+		if m.session.Clearance == "" {
+			return fmt.Errorf("%w (%s)", ErrChallengeNoClearance, path)
+		}
+		return fmt.Errorf("%w (%s)", ErrClearanceRefused, path)
 	}
 	return nil
 }
@@ -483,6 +492,57 @@ func TestPollerReportsABotCheckItCannotRefresh(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "bot check") {
 		t.Errorf("did not report the bot check:\n%s", logs.String())
+	}
+}
+
+// The daemon's log names what refused the request, as setup does: a page
+// load fixes only a challenge that got no clearance, and a refused
+// clearance is never blamed on a missing one (#1092).
+func TestPollerLogsEachRefusalByItsCause(t *testing.T) {
+	cases := []struct {
+		name      string
+		clearance string
+		refusal   error
+		want      []string
+		absent    []string
+	}{
+		{name: "challenge without clearance", want: []string{"bot check", "no cf_clearance cookie was sent", "open claude.ai"}},
+		{name: "clearance refused", clearance: "stale-or-foreign",
+			want:   []string{"refused the cf_clearance cookie for this client or network", "VPN or proxy", "--paste-request"},
+			absent: []string{"missing or expired", "stale-or-foreign"}},
+		{name: "firewall block", refusal: ErrCloudflareBlocked,
+			want: []string{"firewall blocked"}, absent: []string{"open claude.ai", "bot check refused"}},
+		{name: "other 403", refusal: ErrForbidden,
+			want: []string{"403", "not as a Cloudflare challenge or block"}, absent: []string{"bot check refused", "open claude.ai"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := &fakeMeter{orgs: sampleOrgs, usage: map[string]string{"org-abc": windowedUsage},
+				want: "never-supplied", refusal: tc.refusal}
+			var logs strings.Builder
+			p := NewPoller(&captureBus{}, PollerOptions{
+				SessionKey: "sk-ant-sid-old",
+				Clearance:  tc.clearance,
+				OrgID:      "org-abc",
+				NewClient:  server.client,
+				Interval:   time.Hour,
+				Logger:     slog.New(slog.NewTextHandler(&logs, nil)),
+			})
+			if err := p.ensureClient(); err != nil {
+				t.Fatal(err)
+			}
+			p.scan(context.Background())
+			for _, w := range tc.want {
+				if !strings.Contains(logs.String(), w) {
+					t.Errorf("log omits %q:\n%s", w, logs.String())
+				}
+			}
+			for _, a := range tc.absent {
+				if strings.Contains(logs.String(), a) {
+					t.Errorf("log says %q:\n%s", a, logs.String())
+				}
+			}
+		})
 	}
 }
 

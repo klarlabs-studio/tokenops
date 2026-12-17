@@ -133,18 +133,14 @@ func RegisterSetupTools(s *Server, d SetupDeps) error {
 			defer cancel()
 			conn, err := usagemeter.Verify(ctx, session, in.Org, d.MeterBaseURL)
 			if err != nil {
-				switch {
-				case errors.Is(err, usagemeter.ErrUnauthorized):
+				if errors.Is(err, usagemeter.ErrUnauthorized) {
 					return jsonString(map[string]any{
 						"error": "session_key_rejected",
 						"hint":  "Anthropic rejected the session key — cookies rotate every few weeks; the user needs a fresh one. Nothing was written.",
 					}), nil
-				case errors.Is(err, usagemeter.ErrBotCheck):
-					return jsonString(map[string]any{
-						"error": "bot_check",
-						"hint": "claude.ai's bot check refused the request, which needs the browser's clearance cookie this tool does not read. " +
-							"Ask the user to run `tokenops vendor-usage setup claude-subscription` in a terminal, or with --paste-request. Nothing was written.",
-					}), nil
+				}
+				if code, hint := meterRefusal(err); code != "" {
+					return jsonString(map[string]any{"error": code, "hint": hint}), nil
 				}
 				return "", inputError(err)
 			}
@@ -169,4 +165,29 @@ func RegisterSetupTools(s *Server, d SetupDeps) error {
 			return jsonString(resp), nil
 		})
 	return nil
+}
+
+// meterRefusal names a 403 from claude.ai by its cause, with a hint for
+// that cause, or returns "" for an error that is none. Only a challenge
+// that got no clearance is fixed by the browser's cookie; a refused one is
+// bound to another client or network, and a firewall block is no bot check
+// at all (#1092).
+func meterRefusal(err error) (code, hint string) {
+	switch {
+	case errors.Is(err, usagemeter.ErrClearanceRefused):
+		return "clearance_refused", "Cloudflare refused the stored cf_clearance cookie for this client or network — it is not missing. " +
+			"Cloudflare binds a clearance to the browser and connection that solved its challenge, so it is refused from another one " +
+			"(a VPN or proxy only the browser uses, say). Ask the user to run `tokenops vendor-usage setup claude-subscription --paste-request` " +
+			"(Copy as cURL) in a terminal to tell the causes apart. Nothing was written."
+	case errors.Is(err, usagemeter.ErrBotCheck):
+		return "bot_check", "claude.ai's Cloudflare bot check refused the request, and no cf_clearance cookie was sent: this tool does not read the browser's. " +
+			"Ask the user to run `tokenops vendor-usage setup claude-subscription` in a terminal, or with --paste-request. Nothing was written."
+	case errors.Is(err, usagemeter.ErrCloudflareBlocked):
+		return "cloudflare_blocked", "Cloudflare's firewall blocked the request outright: not the bot check, so no cookie or page load clears it. " +
+			"It blocks this network or the request; the user can try from another network or without a VPN or proxy. Nothing was written."
+	case errors.Is(err, usagemeter.ErrForbidden):
+		return "forbidden", "claude.ai refused the request (403), not as a Cloudflare challenge or block and not as an expired session: " +
+			"the account may not have access to that organization's usage (org picks another). Nothing was written."
+	}
+	return "", ""
 }

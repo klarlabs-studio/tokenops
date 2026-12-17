@@ -201,6 +201,64 @@ func TestMeterSetupToolWritesNothingForARejectedKey(t *testing.T) {
 	}
 }
 
+// Each kind of 403 gets its own error code and hint, and a refused
+// clearance is never blamed on a missing one (#1092).
+func TestMeterSetupToolNamesEachRefusal(t *testing.T) {
+	const (
+		challenge = `<!DOCTYPE html><html><head><title>Just a moment...</title></head><body></body></html>`
+		block     = `<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title></head><body><h1>Sorry, you have been blocked</h1></body></html>`
+	)
+	cases := []struct {
+		name, config, body, code string
+		header                   map[string]string
+		hint, absent             []string
+	}{
+		{name: "challenge without clearance", body: challenge, code: "bot_check",
+			header: map[string]string{"Cf-Mitigated": "challenge"},
+			hint:   []string{"no cf_clearance", "vendor-usage setup claude-subscription"}},
+		{name: "clearance refused", config: "    clearance: cf-stored-secret\n", body: challenge, code: "clearance_refused",
+			header: map[string]string{"Cf-Mitigated": "challenge"},
+			hint:   []string{"for this client or network", "VPN or proxy", "--paste-request"},
+			absent: []string{"missing or expired", "cf-stored-secret"}},
+		{name: "firewall block", config: "    clearance: cf-stored-secret\n", body: block, code: "cloudflare_blocked",
+			hint: []string{"firewall"}, absent: []string{"clearance cookie this tool does not read"}},
+		{name: "other 403", body: `{"type":"error","error":{"type":"permission_error"}}`, code: "forbidden",
+			hint: []string{"not as a Cloudflare challenge or block"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSetupFixture(t, "vendor_usage:\n  claude_usage_meter:\n    session_key: sk-ant-sid-stored-secret\n"+tc.config)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for k, v := range tc.header {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+			f.baseURL = srv.URL
+			got := callTool(t, f.server(), "tokenops_vendor_usage_setup", map[string]any{})
+			if got["error"] != tc.code {
+				t.Fatalf("error = %v, want %s (response %v)", got["error"], tc.code, got)
+			}
+			hint, _ := got["hint"].(string)
+			for _, w := range tc.hint {
+				if !strings.Contains(hint, w) {
+					t.Errorf("hint omits %q: %s", w, hint)
+				}
+			}
+			for _, a := range append(tc.absent, "sk-ant-sid-stored-secret") {
+				if strings.Contains(hint, a) {
+					t.Errorf("hint says %q: %s", a, hint)
+				}
+			}
+			if f.applied != 0 {
+				t.Error("applied a config after a refusal")
+			}
+		})
+	}
+}
+
 // Running setup again on a meter connected from a browser keeps it that
 // way: the stored clearance and browser go with the stored key.
 func TestMeterSetupToolRerunKeepsTheBrowserSession(t *testing.T) {

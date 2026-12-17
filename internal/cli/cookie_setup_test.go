@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.klarlabs.de/tokenops/internal/capability/usagemeter"
 	"go.klarlabs.de/tokenops/internal/config"
 )
 
@@ -302,9 +303,10 @@ func TestCurlLineContinues(t *testing.T) {
 }
 
 // Cloudflare's clearance cookie is short-lived and renewed by loading the
-// page, so "sign in again" sends the operator to the wrong place.
+// page, so "sign in again" sends the operator to the wrong place when the
+// browser had none.
 func TestBotCheckErrorSaysHowToRenewIt(t *testing.T) {
-	err := botCheckAdvice("Chrome")
+	err := refusalAdvice(usagemeter.ErrChallengeNoClearance, browserSession{browser: "Chrome"})
 	for _, want := range []string{"claude.ai", "Chrome", "renews"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("advice %q omits %q", err, want)
