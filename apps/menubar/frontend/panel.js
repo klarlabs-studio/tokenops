@@ -50,7 +50,12 @@
     return m;
   }
 
-  function level(pct) { return pct >= 80 ? "high" : pct >= 60 ? "medium" : "low"; }
+  function level(used) { used = share100(used); return used >= 80 ? "high" : used >= 60 ? "medium" : "low"; }
+
+  // share100 is a share used as the panel draws it: a number, or 0 when
+  // the daemon sent none (null, missing, NaN, Infinity). Nothing reaches
+  // the page as "NaN% left" or a bar "NaN%" wide.
+  function share100(used) { return typeof used === "number" && isFinite(used) ? used : 0; }
 
   // Go durations ("136h35m0s") as "5d 16h".
   function seconds(s) {
@@ -102,12 +107,21 @@
   }
 
   function busiest(r) {
-    var m = r.spend_limit_usd > 0 ? r.spend_pct : 0;
-    (r.windows || []).forEach(function (w) { m = Math.max(m, w.used_pct); });
+    var m = spendUsed(r);
+    (r.windows || []).forEach(function (w) { m = Math.max(m, share100(w.used_pct)); });
     return m;
   }
 
-  function leftOf(used) { return Math.max(0, Math.min(100, 100 - used)); }
+  // The share of a spend limit used; 0 without a limit. A daemon before
+  // #1100 left spend_pct out when nothing was spent, so a missing one is
+  // worked out from the spend and the limit.
+  function spendUsed(r) {
+    if (!(r.spend_limit_usd > 0)) return 0;
+    if (typeof r.spend_pct === "number" && isFinite(r.spend_pct)) return r.spend_pct;
+    return share100((r.spend_usd || 0) / r.spend_limit_usd * 100);
+  }
+
+  function leftOf(used) { return Math.max(0, Math.min(100, 100 - share100(used))); }
 
   // The bar fills to the share left, coloured by how much is used. The
   // tick is where an even spread would leave it: fill short of the tick is
@@ -117,7 +131,7 @@
     var fill = el("div", "fill " + level(used));
     fill.style.width = leftOf(used) + "%";
     track.appendChild(fill);
-    if (p) {
+    if (p && typeof p.delta_pct === "number" && isFinite(p.delta_pct)) {
       var tick = el("div", "tick");
       tick.style.left = leftOf(used - p.delta_pct) + "%";
       track.appendChild(tick);
@@ -223,10 +237,19 @@
   // mostly unpriced shows no money, partly unpriced marks it with "+".
   function share(s) { return s.requests ? s.unpriced_requests / s.requests : 0; }
   // billed is set when the provider's own bill is drawn above: mostly
-  // unpriced usage then points there instead of showing nothing.
+  // unpriced usage then points there; with no bill to point to, the tile
+  // says which model has no price rather than "—" (#1100).
   function amount(s, covered, billed) {
-    if (share(s) > 0.5) return billed ? "on the bill above" : "—";
+    if (share(s) > 0.5) return billed ? "on the bill above" : noPrice(s);
     return money(covered ? s.api_equivalent_usd : s.cost_usd) + (share(s) > 0.02 ? "+" : "");
+  }
+  // The model a tile names: its own name, without a gateway's namespace
+  // ("accounts/fireworks/models/x" is x).
+  function bareModel(m) { return String(m || "").split("/").pop(); }
+  function noPrice(s) {
+    var models = (s.unpriced_models || []).filter(function (u) { return u.model; });
+    if (!models.length) return "No list price yet";
+    return "No price for " + bareModel(models[0].model) + (models.length > 1 ? " and " + (models.length - 1) + " more" : "");
   }
 
   // routerFor is the external router a top "model" names, from the
@@ -263,7 +286,9 @@
     var notes = ["From local " + name(r.provider) + " logs."], s30 = basis;
     if (covered && share(s30) <= 0.5) notes.push("Cost at API prices; your plan covers it.");
     if (share(s30) > 0.02) {
+      var named = (s30.unpriced_models || []).map(function (u) { return u.model; }).filter(Boolean);
       notes.push(Math.round(share(s30) * 100) + "% of requests use models without a list price yet" +
+        (named.length ? " (" + named.join(", ") + ")" : "") +
         (share(s30) > 0.5 ? (billed ? "; " + name(r.provider) + "'s own bill above is what they cost." : ".") : ", left out of the $ figures."));
     }
     box.appendChild(el("div", "note", notes.join(" ")));
@@ -340,10 +365,10 @@
     var s;
     if (!whole && spendPlan(r)) {
       var reset = r.spend_resets_at ? day(r.spend_resets_at) : "";
-      s = windowSection("Monthly spend limit", r.spend_pct,
+      s = windowSection("Monthly spend limit", spendUsed(r),
         money(r.spend_usd || 0) + " of " + money(r.spend_limit_usd) + " used" + (reset ? " · resets " + reset : ""), r.spend_pace, staleSeconds(r));
     } else {
-      s = windowSection(whole ? "Account spend" : "Extra usage", r.spend_pct,
+      s = windowSection(whole ? "Account spend" : "Extra usage", spendUsed(r),
         money(r.spend_usd || 0) + " of " + money(r.spend_limit_usd) + " this month" + whose, null, staleSeconds(r));
     }
     var blocked = blockedLine(r);

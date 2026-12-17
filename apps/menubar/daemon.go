@@ -224,13 +224,59 @@ type spend struct {
 	CostUSD       float64 `json:"cost_usd"`
 	APIEquivalent float64 `json:"api_equivalent_usd"`
 	// Requests counts every call; Unpriced those whose model has no list
-	// price yet, which the money figures leave out.
-	Requests int64 `json:"requests"`
-	Unpriced int64 `json:"unpriced_requests"`
+	// price yet, which the money figures leave out, and UnpricedModels
+	// names those models, most requests first.
+	Requests       int64           `json:"requests"`
+	Unpriced       int64           `json:"unpriced_requests"`
+	UnpricedModels []unpricedModel `json:"unpriced_models,omitempty"`
 }
 
-// spendSince reads GET /api/spend/summary for one provider.
-func (d *daemon) spendSince(ctx context.Context, provider, since string) (spend, error) {
+// unpricedModel is a model with no list price yet and its requests.
+type unpricedModel struct {
+	Model    string `json:"model"`
+	Requests int64  `json:"requests"`
+}
+
+// plus is s and o over their two windows together: windows that meet but
+// do not overlap, so each request is counted once.
+func (s spend) plus(o spend) spend {
+	sum := spend{
+		Tokens: s.Tokens + o.Tokens, CostUSD: s.CostUSD + o.CostUSD, APIEquivalent: s.APIEquivalent + o.APIEquivalent,
+		Requests: s.Requests + o.Requests, Unpriced: s.Unpriced + o.Unpriced,
+	}
+	sum.UnpricedModels = mergeUnpriced(s.UnpricedModels, o.UnpricedModels)
+	return sum
+}
+
+// mergeUnpriced sums the requests of each model in lists, most requests
+// first, then by name; nil when there are none.
+func mergeUnpriced(lists ...[]unpricedModel) []unpricedModel {
+	byModel := map[string]int64{}
+	for _, list := range lists {
+		for _, u := range list {
+			byModel[u.Model] += u.Requests
+		}
+	}
+	if len(byModel) == 0 {
+		return nil
+	}
+	out := make([]unpricedModel, 0, len(byModel))
+	for m, n := range byModel {
+		out = append(out, unpricedModel{Model: m, Requests: n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Requests != out[j].Requests {
+			return out[i].Requests > out[j].Requests
+		}
+		return out[i].Model < out[j].Model
+	})
+	return out
+}
+
+// spendIn reads GET /api/spend/summary for one provider from since up to
+// until, until excluded; a zero until is up to now. Both are sent as
+// instants, so two reads split at one instant meet exactly there.
+func (d *daemon) spendIn(ctx context.Context, provider string, since, until time.Time) (spend, error) {
 	var out struct {
 		Summary struct {
 			Requests         int64   `json:"Requests"`
@@ -238,19 +284,26 @@ func (d *daemon) spendSince(ctx context.Context, provider, since string) (spend,
 			CostUSD          float64 `json:"CostUSD"`
 			APIEquivalentUSD float64 `json:"APIEquivalentUSD"`
 			Unpriced         []struct {
-				Requests int64 `json:"Requests"`
+				Model    string `json:"Model"`
+				Requests int64  `json:"Requests"`
 			} `json:"Unpriced"`
 		} `json:"summary"`
 	}
-	q := url.Values{"provider": {provider}, "since": {since}}
+	q := url.Values{"provider": {provider}, "since": {since.UTC().Format(time.RFC3339Nano)}}
+	if !until.IsZero() {
+		q.Set("until", until.UTC().Format(time.RFC3339Nano))
+	}
 	if err := d.do(ctx, http.MethodGet, "/api/spend/summary?"+q.Encode(), nil, &out); err != nil {
 		return spend{}, err
 	}
 	sp := spend{Tokens: out.Summary.TotalTokens, CostUSD: out.Summary.CostUSD,
 		APIEquivalent: out.Summary.APIEquivalentUSD, Requests: out.Summary.Requests}
+	var models []unpricedModel
 	for _, u := range out.Summary.Unpriced {
 		sp.Unpriced += u.Requests
+		models = append(models, unpricedModel{Model: u.Model, Requests: u.Requests})
 	}
+	sp.UnpricedModels = mergeUnpriced(models)
 	return sp, nil
 }
 

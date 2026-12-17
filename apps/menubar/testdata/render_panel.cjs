@@ -44,13 +44,19 @@ const document = {
   addEventListener() {},
 };
 
-const glance = JSON.parse(fs.readFileSync(0, "utf8"));
+// stdin is a glance, or a whole view ({"glance": …, "costs": …}) when the
+// pane's usage tiles are under test.
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const view = Object.assign({ updated: new Date().toISOString() }, input.glance ? input : { glance: input });
+// RENDER_STYLES=1 also prints each bar's width and tick position, and the
+// tabs' bars, so a test can see what the meters draw.
+const styles = process.env.RENDER_STYLES === "1";
 const window = {
   TOKENOPS_PROVIDERS: {},
   vitra: {
     on() {},
     invoke(command) {
-      if (command === "glance.follow") return Promise.resolve({ glance: glance, updated: new Date().toISOString() });
+      if (command === "glance.follow") return Promise.resolve(view);
       return new Promise(() => {});
     },
   },
@@ -68,11 +74,16 @@ function dump(e, depth, out) {
   const leaf = e.children.every((c) => c.tagName === "#text");
   const own = leaf ? e.textContent : e.ownText;
   if (own.trim()) out.push("  ".repeat(depth) + own.trim());
+  if (styles) {
+    const drawn = ["width", "left", "height"].filter((k) => e.style[k] !== undefined).map((k) => k + "=" + e.style[k]);
+    if (drawn.length) out.push("  ".repeat(depth) + "[" + e.className + " " + drawn.join(" ") + "]");
+  }
   if (!leaf) e.children.forEach((c) => dump(c, depth + 1, out));
 }
 
 setImmediate(() => {
   const out = [];
+  if (styles) document.getElementById("tabs").children.forEach((c) => dump(c, 0, out));
   // The pane's head carries the reading's age, which changes each run.
   document.getElementById("detail").children.filter((c) => c.tagName !== "header").forEach((c) => dump(c, 0, out));
   process.stdout.write(out.join("\n") + "\n", () => process.exit(0));

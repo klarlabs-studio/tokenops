@@ -103,8 +103,14 @@ func shortName(provider string) string {
 	return strings.ToUpper(provider[:1]) + provider[1:]
 }
 
-// left is the share of a window still available.
-func left(used float64) float64 { return math.Max(0, math.Min(100, 100-used)) }
+// left is the share of a window still available, 0 to 100. A share that
+// is not a number is nothing measured as used, never "NaN% left".
+func left(used float64) float64 {
+	if math.IsNaN(used) {
+		return 100
+	}
+	return math.Max(0, math.Min(100, 100-used))
+}
 
 // statusOf picks what the icon shows. With ring empty (Auto) that is the
 // busiest measure across every plan: a vendor window, else spend against a
