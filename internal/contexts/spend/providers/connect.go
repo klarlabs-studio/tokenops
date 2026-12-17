@@ -34,26 +34,36 @@ type Presence struct {
 }
 
 // InstalledLabel is how d is shown when found is what was found of it
-// (sourceprobe.InstalledTools): the labels of the App probes it matched,
-// with d's account, "Grok Bot (Cursor account)"; false when none of
-// found is a labelled app.
+// (sourceprobe.InstalledTools) and all of it is labelled apps: their
+// labels, with d's account, "Grok Bot (Cursor account)". False when
+// anything else of d was found (Cursor.app, ~/.cursor, cursor-agent), so
+// a label never renames the plan of someone who uses d itself, and false
+// when nothing was found.
 func (d Descriptor) InstalledLabel(found []string) (string, bool) {
 	var labels []string
-	for _, p := range d.Presence {
-		if p.Label == "" || p.App == "" || slices.Contains(labels, p.Label) {
-			continue
+	for _, f := range found {
+		label, ok := d.appLabel(path.Base(filepath.ToSlash(f)))
+		if !ok {
+			return "", false
 		}
-		for _, f := range found {
-			if path.Base(filepath.ToSlash(f)) == p.App {
-				labels = append(labels, p.Label)
-				break
-			}
+		if !slices.Contains(labels, label) {
+			labels = append(labels, label)
 		}
 	}
 	if len(labels) == 0 {
 		return "", false
 	}
 	return strings.Join(labels, " and ") + " (" + d.DisplayName + " account)", true
+}
+
+// appLabel is the label of d's App probe for the bundle name app.
+func (d Descriptor) appLabel(app string) (string, bool) {
+	for _, p := range d.Presence {
+		if p.App != "" && p.App == app && p.Label != "" {
+			return p.Label, true
+		}
+	}
+	return "", false
 }
 
 // Connect is what the operator does to connect a source TokenOps cannot

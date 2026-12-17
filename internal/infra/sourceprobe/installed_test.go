@@ -131,3 +131,27 @@ func TestInstalledGrokBotAndGrokBuild(t *testing.T) {
 		})
 	}
 }
+
+// The Grok CLI's directory is Grok on the machine, but its sign-in is
+// only auth.json: ~/.grok alone is no sign-in, so the hint is grok.com.
+func TestGrokDirWithoutAuthIsNoSignIn(t *testing.T) {
+	for _, withAuth := range []bool{false, true} {
+		home := isolateHome(t)
+		t.Setenv("GROK_HOME", "")
+		if err := os.MkdirAll(filepath.Join(home, ".grok"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if withAuth {
+			if err := os.WriteFile(filepath.Join(home, ".grok", "auth.json"), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m := Machine{Home: home, Getenv: os.Getenv}
+		if got := InstalledTools(m)["grok"]; !reflect.DeepEqual(got, []string{"~/.grok"}) {
+			t.Errorf("auth.json %v: InstalledTools[grok] = %v, want ~/.grok", withAuth, got)
+		}
+		if got := SignIns(m)["grok"]; got != withAuth {
+			t.Errorf("auth.json %v: SignIns[grok] = %v", withAuth, got)
+		}
+	}
+}

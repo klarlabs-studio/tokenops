@@ -255,13 +255,27 @@ func classifyOne(d providers.Descriptor, in Inputs, sources map[string]Source) (
 		c.State, c.Source = Connected, ps.switched.Tag
 		c.Summary = c.Display + " — connected, waiting for the first reading"
 	default:
+		// passedKey is a key source passed over because the sign-in that
+		// holds its key is not here (Grok's GROK_OAUTH_TOKEN).
+		passedKey := ""
 		a, ok := d.ConnectActionIf(func(src providers.Source) bool {
 			needsSignIn := src.Credential == providers.AppLogin || src.KeyFromAppLogin
-			return !needsSignIn || in.SignIns[id]
+			if needsSignIn && !in.SignIns[id] {
+				if src.KeyFromAppLogin && passedKey == "" {
+					passedKey = src.Tag
+				}
+				return false
+			}
+			return true
 		})
 		if !ok {
 			// Nothing else connects it: say the app login, as before.
 			a, ok = d.ConnectAction()
+		}
+		// A token the operator already holds (in GROK_OAUTH_TOKEN, with no
+		// auth.json) is still a way in: said beside the next one.
+		if k, kok := d.ConnectFor(passedKey); ok && kok && a.Source != passedKey && k.Where != "" {
+			a.Where = strings.TrimSuffix(a.Where, ".") + "; " + k.Where
 		}
 		if !ok || len(c.Evidence) == 0 {
 			return Connection{}, false

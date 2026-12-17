@@ -119,9 +119,14 @@ func TestInstalledLabel(t *testing.T) {
 		want  string
 	}{
 		{name: "Grok Bot only", found: []string{"/Applications/Grok Bot.app"}, want: "Grok Bot (Cursor account)"},
-		{name: "Grok Build under ~/Applications", found: []string{"~/Applications/Grok Build.app", "~/.cursor"}, want: "Grok Build (Cursor account)"},
+		{name: "Grok Build under ~/Applications", found: []string{"~/Applications/Grok Build.app"}, want: "Grok Build (Cursor account)"},
 		{name: "both", found: []string{"/Applications/Grok Build.app", "/Applications/Grok Bot.app"}, want: "Grok Build and Grok Bot (Cursor account)"},
 		{name: "Cursor itself", found: []string{"/Applications/Cursor.app", "cursor-agent on PATH"}},
+		// Cursor in use beside Grok Bot is Cursor: the label never renames
+		// a Cursor user's plan.
+		{name: "Cursor.app and Grok Bot", found: []string{"/Applications/Cursor.app", "/Applications/Grok Bot.app"}},
+		{name: "Grok Bot and ~/.cursor", found: []string{"/Applications/Grok Bot.app", "~/.cursor"}},
+		{name: "Grok Bot and cursor-agent", found: []string{"/Applications/Grok Bot.app", "cursor-agent on PATH"}},
 		{name: "nothing"},
 	}
 	for _, tt := range tests {

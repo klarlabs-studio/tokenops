@@ -65,7 +65,10 @@ func providerCursor() Descriptor {
 		// grok-bot) signs in with the same cursor.com account, and its
 		// weekly allowance is get-sand-usage-status, which both cursor
 		// sources read (docs.grok.com/grok-bot/faq: "Grok Bot signs in with your
-		// Grok Build account"). Its own sign-in is not read: where the app
+		// Grok Build account"). On The X Subscription, get-sand-usage-status
+		// reports the subscription's unified weekly pool (isUnified, CodexBar
+		// docs/cursor.md), the pool Grok's grok_web credit window reads for
+		// the same subscription. Its own sign-in is not read: where the app
 		// keeps it is not documented, and CodexBar reads only Cursor's
 		// state.vscdb.
 		Presence: []Presence{{App: "Cursor.app"}, {App: "Grok Build.app", Label: "Grok Build"},

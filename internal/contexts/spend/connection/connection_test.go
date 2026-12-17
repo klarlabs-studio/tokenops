@@ -299,6 +299,19 @@ func TestGrokDesktopAppIsSuggested(t *testing.T) {
 			source: "grok-web", needs: "your browser session on grok.com", where: "sign in there in your browser first",
 		},
 		{
+			// The CLI's directory without its sign-in file is no sign-in.
+			name: "~/.grok without auth.json: the grok.com session", listed: true,
+			in:     Inputs{Installed: map[string][]string{"grok": {"~/.grok"}}},
+			source: "grok-web", needs: "your browser session on grok.com", where: "sign in there in your browser first",
+		},
+		{
+			// A token held in GROK_OAUTH_TOKEN, with no auth.json, is still
+			// a way in, said beside the browser session.
+			name: "app installed, no CLI sign-in: the token variable is still offered", listed: true,
+			in:     Inputs{Installed: app},
+			source: "grok-web", needs: "your browser session on grok.com", where: "or set GROK_OAUTH_TOKEN where your harness runs",
+		},
+		{
 			name: "app installed and the CLI signed in: the CLI's token", listed: true,
 			in:     Inputs{Installed: app, SignIns: map[string]bool{"grok": true}},
 			source: "grok-account", needs: "the Grok CLI's sign-in token",
@@ -363,5 +376,25 @@ func TestGrokBotIsSuggestedAsItsCursorAccount(t *testing.T) {
 				t.Errorf("action = %+v, want %s: %q", got.Action, tt.source, tt.command)
 			}
 		})
+	}
+}
+
+// A Cursor user who also has Grok Bot keeps their plan's name: the label
+// is for a machine where Grok Bot or Grok Build is all that was found.
+func TestGrokBotBesideCursorIsCursor(t *testing.T) {
+	in := Inputs{Now: now,
+		Installed: map[string][]string{"cursor": {"/Applications/Cursor.app", "/Applications/Grok Bot.app", "~/.cursor"}},
+		Sources:   []Source{{Tag: "cursor-web", Switched: true, Health: "healthy", LastEventAt: now.Add(-time.Minute)}}}
+	got, ok := find(Classify(in), "cursor")
+	if !ok || got.State != Reading {
+		t.Fatalf("got %+v (listed %v), want reading", got, ok)
+	}
+	if got.Display != "Cursor" || got.Summary != "Cursor — plan read" {
+		t.Errorf("display %q, summary %q; want Cursor", got.Display, got.Summary)
+	}
+	// Grok Bot alone, read: said as Grok Bot in every state.
+	in.Installed = map[string][]string{"cursor": {"/Applications/Grok Bot.app"}}
+	if got, _ := find(Classify(in), "cursor"); got.Summary != "Grok Bot (Cursor account) — plan read" {
+		t.Errorf("summary %q, want Grok Bot (Cursor account) — plan read", got.Summary)
 	}
 }
