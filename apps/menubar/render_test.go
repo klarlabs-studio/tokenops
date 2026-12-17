@@ -13,7 +13,7 @@ import (
 var updateRender = flag.Bool("update-render", false, "rewrite testdata/*_panel.golden")
 
 // renderPanel draws the panel's selected plan as text (testdata/
-// render_panel.js) for the glance in testdata/<fixture>.json.
+// render_panel.cjs) for the glance in testdata/<fixture>.json.
 func renderPanel(t *testing.T, fixture string) string {
 	t.Helper()
 	node, err := exec.LookPath("node")
@@ -27,7 +27,7 @@ func renderPanel(t *testing.T, fixture string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(node, filepath.Join("testdata", "render_panel.js"))
+	cmd := exec.Command(node, filepath.Join("testdata", "render_panel.cjs"))
 	cmd.Stdin = bytes.NewReader(in)
 	// Dates are local; a fixed zone keeps the reset date the same.
 	cmd.Env = append(os.Environ(), "TZ=UTC")
@@ -64,7 +64,7 @@ func TestPanelRendersAnEnterpriseSpendLimitAsThePlan(t *testing.T) {
 // coverage stays the share of tokens the subscription carried.
 func TestPanelKeepsExtraUsageOnAWindowPlan(t *testing.T) {
 	got := renderPanel(t, "max_extra_usage_glance")
-	for _, want := range []string{"Extra usage", "$40.00 of $100 this month", "90% of tokens"} {
+	for _, want := range []string{"Extra usage", "$40 of $100 used this month", "Covered by plan, 7 days", "90%"} {
 		if !bytes.Contains([]byte(got), []byte(want)) {
 			t.Errorf("panel lacks %q:\n%s", want, got)
 		}
@@ -88,7 +88,7 @@ func TestPanelNeverLeavesAPlanBlank(t *testing.T) {
 	}{
 		{"payg_unread_glance", []string{"No spend read yet", "tokenops vendor-usage enable fireworks", "plan_limits.fireworks.spend_limit_usd"}, "payg_unread_panel.golden"},
 		{"payg_failing_glance", []string{"Fireworks can't be read: 401 Unauthorized", "tokenops vendor-usage enable fireworks"}, "payg_failing_panel.golden"},
-		{"payg_nothing_spent_glance", []string{"$0.00 spent this month", "Limit not read", "could not be read"}, "payg_nothing_spent_panel.golden"},
+		{"payg_nothing_spent_glance", []string{"$0 spent this month", "Limit not read", "could not be read"}, "payg_nothing_spent_panel.golden"},
 		{"payg_limit_glance", []string{"Monthly spend limit", "$12.50 of $100 used · resets 1 Jan"}, "payg_limit_panel.golden"},
 		{"payg_blocked_glance", []string{"Monthly spend limit", "Blocked until 1 Jan", "reached"}, "payg_blocked_panel.golden"},
 		{"payg_stale_glance", []string{"$12.50 spent this month", "Read ", "reader has stopped"}, ""},

@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -165,10 +166,10 @@ func reportStatus(r report) (status, []string) {
 		if w.Lapsed {
 			// Its share is the last window's: it is named, and measures
 			// nothing.
-			lines = append(lines, fmt.Sprintf("%s · %s reset since it was last read", name, w.Name))
+			lines = append(lines, fmt.Sprintf("%s · %s reset since it was last read", name, windowTitle(w.Name)))
 			continue
 		}
-		line := fmt.Sprintf("%s · %s %.0f%% left", name, w.Name, left(w.UsedPct))
+		line := fmt.Sprintf("%s · %s %.0f%% left", name, windowTitle(w.Name), math.Round(left(w.UsedPct)))
 		switch {
 		case w.NotStarted:
 			line += " · starts at your next request"
@@ -178,18 +179,55 @@ func reportStatus(r report) (status, []string) {
 		lines = append(lines, line)
 		if w.UsedPct >= rs.Pct {
 			rs.Pct, rs.Stale = w.UsedPct, w.Stale
-			rs.Title = fmt.Sprintf("%s %.0f%% left", name, left(w.UsedPct))
+			rs.Title = fmt.Sprintf("%s %.0f%% left", name, math.Round(left(w.UsedPct)))
 		}
 	}
 	if len(r.Windows) == 0 && r.SpendLimitUSD > 0 {
-		line := fmt.Sprintf("%s · $%.2f of $%.2f", name, r.SpendUSD, r.SpendLimitUSD)
+		line := fmt.Sprintf("%s · spend %.0f%% left · %s of %s used", name, math.Round(left(r.SpendPct)), dollars(r.SpendUSD), dollars(r.SpendLimitUSD))
 		if r.staleSpend() {
 			line += " when last read: its reader has stopped"
 		}
 		lines = append(lines, line)
-		rs.Pct, rs.Stale, rs.Title = r.SpendPct, r.staleSpend(), fmt.Sprintf("%s %.0f%% left", name, left(r.SpendPct))
+		rs.Pct, rs.Stale, rs.Title = r.SpendPct, r.staleSpend(), fmt.Sprintf("%s %.0f%% left", name, math.Round(left(r.SpendPct)))
 	}
 	return rs, lines
+}
+
+// windowTitle names a window as the panel does (panel.js title): "5h" is
+// the session, "week" weekly, "week (Fable)" Fable's week.
+func windowTitle(name string) string {
+	if model, ok := strings.CutPrefix(name, "week ("); ok {
+		return strings.TrimSuffix(model, ")") + " · weekly"
+	}
+	switch name {
+	case "5h":
+		return "Session"
+	case "week":
+		return "Weekly"
+	case "month":
+		return "Monthly"
+	case "":
+		return name
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+// dollars writes an amount as the panel does (panel.js money): whole
+// dollars without cents, cents below $100 when there are any, none from
+// $100 on, with thousands separated.
+func dollars(v float64) string {
+	if v >= 100 {
+		n := strconv.FormatInt(int64(math.Round(v)), 10)
+		for i := len(n) - 3; i > 0; i -= 3 {
+			n = n[:i] + "," + n[i:]
+		}
+		return "$" + n
+	}
+	c := math.Round(v*100) / 100
+	if c == math.Trunc(c) {
+		return fmt.Sprintf("$%.0f", c)
+	}
+	return fmt.Sprintf("$%.2f", c)
 }
 
 // humanDuration words a Go duration string as the menu bar shows it:
