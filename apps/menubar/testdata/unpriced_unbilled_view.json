@@ -1,0 +1,15 @@
+{
+ "glance": {
+  "plan_headroom": {"reports": [
+   {"plan_name": "chatgpt-plus", "display": "ChatGPT Plus", "provider": "openai",
+    "windows": [{"name": "week", "used_pct": 52, "resets_in": "80h0m0s", "pace": {"status": "behind", "delta_pct": -6, "lasts_to_reset": true}}]}
+  ]}
+ },
+ "costs": {
+  "openai": {
+   "today": {"tokens": 900000, "cost_usd": 0, "api_equivalent_usd": 1.2, "requests": 50, "unpriced_requests": 40},
+   "last_30_days": {"tokens": 30000000, "cost_usd": 0, "api_equivalent_usd": 80, "requests": 2000, "unpriced_requests": 30},
+   "last_30_days_unread": true
+  }
+ }
+}

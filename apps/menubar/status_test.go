@@ -32,7 +32,7 @@ func TestStatusShowsTheBusiestWindow(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 	lines := st.Tooltip
-	for _, want := range []string{"Claude · week 85% left · resets in 6d 2h", "Claude · 5h 94% left · resets in 4h 25m", "Codex · week 51% left", "Fireworks · $41.50 of $100.00"} {
+	for _, want := range []string{"Claude · Weekly 85% left · resets in 6d 2h", "Claude · Session 94% left · resets in 4h 25m", "Codex · Weekly 51% left", "Fireworks · spend 59% left · $41.50 of $100 used"} {
 		if !strings.Contains(lines, want) {
 			t.Errorf("tooltip lacks %q:\n%s", want, lines)
 		}
@@ -44,7 +44,7 @@ func TestStatusShowsTheBusiestWindow(t *testing.T) {
 func TestStatusSaysAnUnstartedWindowStartsAtTheNextRequest(t *testing.T) {
 	st := statusOf([]byte(`{"plan_headroom":{"reports":[{"provider":"openai","display":"ChatGPT Pro",
 	 "windows":[{"name":"week","used_pct":0,"not_started":true}]}]}}`), "")
-	if !strings.Contains(st.Tooltip, "Codex · week 100% left · starts at your next request") || strings.Contains(st.Tooltip, "resets in") {
+	if !strings.Contains(st.Tooltip, "Codex · Weekly 100% left · starts at your next request") || strings.Contains(st.Tooltip, "resets in") {
 		t.Errorf("tooltip:\n%s", st.Tooltip)
 	}
 }
@@ -72,7 +72,7 @@ func TestStatusLeavesOutAWindowThatHasReset(t *testing.T) {
 	if st.Pct != 40 || st.Title != "Codex 60% left" || !st.Known || st.Stale {
 		t.Errorf("status %+v", st)
 	}
-	if !strings.Contains(st.Tooltip, "Codex · 5h reset since it was last read") || strings.Contains(st.Tooltip, "10% left") {
+	if !strings.Contains(st.Tooltip, "Codex · Session reset since it was last read") || strings.Contains(st.Tooltip, "10% left") {
 		t.Errorf("tooltip:\n%s", st.Tooltip)
 	}
 	// Nothing read since: no level, and no "100% left" either.
@@ -395,7 +395,7 @@ func TestStatusMarksASpendFigureItsReaderStoppedReplacing(t *testing.T) {
 		 "spend_usd":96,"spend_limit_usd":100,"spend_pct":96,"spend_source":%q,"spend_stale":%v}]}}`, source, stale)), "")
 	}
 	st := at(true, "vendor")
-	if !st.Stale || !strings.Contains(st.Tooltip, "Fireworks · $96.00 of $100.00 when last read: its reader has stopped") {
+	if !st.Stale || !strings.Contains(st.Tooltip, "Fireworks · spend 4% left · $96 of $100 used when last read: its reader has stopped") {
 		t.Errorf("status %+v", st)
 	}
 	if gaugeLevel(st) != gaugeUnknown {
@@ -404,6 +404,23 @@ func TestStatusMarksASpendFigureItsReaderStoppedReplacing(t *testing.T) {
 	for name, st := range map[string]status{"current": at(false, "vendor"), "an old balance beside a current spend": at(true, "estimate")} {
 		if st.Stale || strings.Contains(st.Tooltip, "last read") || gaugeLevel(st) == gaugeUnknown {
 			t.Errorf("%s: status %+v", name, st)
+		}
+	}
+}
+
+// The tooltip writes amounts and names windows as the panel does.
+func TestTooltipWordsMatchThePanel(t *testing.T) {
+	for _, tt := range []struct {
+		v    float64
+		want string
+	}{{0, "$0"}, {40, "$40"}, {41.5, "$41.50"}, {12.345, "$12.35"}, {100, "$100"}, {2875.4, "$2,875"}, {1234567, "$1,234,567"}} {
+		if got := dollars(tt.v); got != tt.want {
+			t.Errorf("dollars(%v) = %q, want %q", tt.v, got, tt.want)
+		}
+	}
+	for name, want := range map[string]string{"5h": "Session", "week": "Weekly", "week (Fable)": "Fable · weekly", "month": "Monthly", "day": "Day"} {
+		if got := windowTitle(name); got != want {
+			t.Errorf("windowTitle(%q) = %q, want %q", name, got, want)
 		}
 	}
 }
