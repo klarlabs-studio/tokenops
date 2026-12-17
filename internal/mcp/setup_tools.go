@@ -175,10 +175,13 @@ func RegisterSetupTools(s *Server, d SetupDeps) error {
 func meterRefusal(err error) (code, hint string) {
 	switch {
 	case errors.Is(err, usagemeter.ErrClearanceRefused):
-		return "clearance_refused", "Cloudflare refused the stored cf_clearance cookie for this client or network — it is not missing. " +
-			"Cloudflare binds a clearance to the browser and connection that solved its challenge, so it is refused from another one " +
-			"(a VPN or proxy only the browser uses, say). Ask the user to run `tokenops vendor-usage setup claude-subscription --paste-request` " +
-			"(Copy as cURL) in a terminal to tell the causes apart. Nothing was written."
+		return "clearance_refused", "Cloudflare refused the stored cf_clearance cookie that was sent. It refuses one it considers stale " +
+			"while the browser still keeps it: ask the user to load claude.ai once in their browser and run " +
+			"`tokenops vendor-usage setup claude-subscription` in a terminal. If that does not help, Cloudflare is refusing it for this " +
+			"client or network: it binds a clearance to the browser and connection that solved its challenge (a VPN or proxy only the " +
+			"browser uses, or TokenOps' HTTP client told apart by its TLS fingerprint). Running the browser's request, copied as cURL, " +
+			"in the same terminal tells them apart: refused too means the network, answered means TokenOps' client; " +
+			"`--paste-request` imports that copied request. Nothing was written."
 	case errors.Is(err, usagemeter.ErrBotCheck):
 		return "bot_check", "claude.ai's Cloudflare bot check refused the request, and no cf_clearance cookie was sent: this tool does not read the browser's. " +
 			"Ask the user to run `tokenops vendor-usage setup claude-subscription` in a terminal, or with --paste-request. Nothing was written."
@@ -187,7 +190,7 @@ func meterRefusal(err error) (code, hint string) {
 			"It blocks this network or the request; the user can try from another network or without a VPN or proxy. Nothing was written."
 	case errors.Is(err, usagemeter.ErrForbidden):
 		return "forbidden", "claude.ai refused the request (403), not as a Cloudflare challenge or block and not as an expired session: " +
-			"the account may not have access to that organization's usage (org picks another). Nothing was written."
+			"the account may not have access to that organization's usage (the `org` argument picks another). Nothing was written."
 	}
 	return "", ""
 }

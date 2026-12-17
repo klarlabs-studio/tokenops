@@ -508,10 +508,11 @@ func TestPollerLogsEachRefusalByItsCause(t *testing.T) {
 	}{
 		{name: "challenge without clearance", want: []string{"bot check", "no cf_clearance cookie was sent", "open claude.ai"}},
 		{name: "clearance refused", clearance: "stale-or-foreign",
-			want:   []string{"refused the cf_clearance cookie for this client or network", "VPN or proxy", "--paste-request"},
+			want: []string{"refused the cf_clearance cookie", "stale", "if that does not help", "for this client or network",
+				"VPN or proxy", "TLS fingerprint", "--paste-request"},
 			absent: []string{"missing or expired", "stale-or-foreign"}},
 		{name: "firewall block", refusal: ErrCloudflareBlocked,
-			want: []string{"firewall blocked"}, absent: []string{"open claude.ai", "bot check refused"}},
+			want: []string{"firewall blocked", "not the session"}, absent: []string{"open claude.ai", "bot check refused"}},
 		{name: "other 403", refusal: ErrForbidden,
 			want: []string{"403", "not as a Cloudflare challenge or block"}, absent: []string{"bot check refused", "open claude.ai"}},
 	}
@@ -541,6 +542,46 @@ func TestPollerLogsEachRefusalByItsCause(t *testing.T) {
 				if strings.Contains(logs.String(), a) {
 					t.Errorf("log says %q:\n%s", a, logs.String())
 				}
+			}
+		})
+	}
+}
+
+// Only a bot-check refusal is worth re-reading the browser for: a firewall
+// block or another 403 is not fixed by fresher cookies, and re-reading
+// would only open the browser's store on every poll.
+func TestPollerRereadsCookiesOnlyForTheBotCheck(t *testing.T) {
+	cases := []struct {
+		name    string
+		refusal error
+		want    bool
+	}{
+		{name: "challenge", refusal: ErrChallengeNoClearance, want: true},
+		{name: "clearance refused", refusal: ErrClearanceRefused, want: true},
+		{name: "firewall block", refusal: ErrCloudflareBlocked, want: false},
+		{name: "other 403", refusal: ErrForbidden, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := &fakeMeter{orgs: sampleOrgs, usage: map[string]string{"org-abc": windowedUsage}, refusal: tc.refusal}
+			reads := 0
+			p := NewPoller(&captureBus{}, PollerOptions{
+				SessionKey: "sk-ant-sid-old",
+				OrgID:      "org-abc",
+				NewClient:  server.client,
+				Interval:   time.Hour,
+				Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+				Cookies: func(context.Context) (Session, error) {
+					reads++
+					return Session{Key: "sk-ant-sid-new", Clearance: "fresh"}, nil
+				},
+			})
+			if err := p.ensureClient(); err != nil {
+				t.Fatal(err)
+			}
+			p.scan(context.Background())
+			if got := reads > 0; got != tc.want {
+				t.Errorf("re-read the browser %d times, want re-read = %v", reads, tc.want)
 			}
 		})
 	}

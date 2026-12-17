@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"go.klarlabs.de/tokenops/internal/capability/usagemeter"
 	"go.klarlabs.de/tokenops/internal/config"
@@ -64,10 +65,13 @@ func TestSetupAdvisesEachRefusalByItsCause(t *testing.T) {
 		{
 			name: "challenge, clearance sent and refused", flags: copiedRequest, stdin: copied + "\n",
 			header: challenge, body: challengePage,
-			want: []string{"refused", "for this client or network", "binds", "browser and the connection", "VPN or proxy",
-				"copied request", "connection is the likely difference"},
-			absent:  []string{"missing or expired", "one page load renews it", "no cf_clearance cookie was sent"},
-			outWant: []string{"cf_clearance: found in the copied request", "User-Agent:   Chrome 143 (from the copied request)"},
+			want: []string{"refused", "stale", "copy the request again from a claude.ai tab you have just loaded",
+				"If that does not help", "for this client or network", "binds", "browser and the connection", "VPN or proxy",
+				"TLS fingerprint", "Run the copied cURL command in this same terminal",
+				"If curl is refused too, it is the network", "If curl gets an answer and TokenOps does not"},
+			absent: []string{"missing or expired", "no cf_clearance cookie was sent"},
+			outWant: []string{"cf_clearance: found in the copied request (its age is not recorded there)",
+				"User-Agent:   Chrome 143 (from the copied request)"},
 		},
 		{
 			name: "challenge interstitial without the header, clearance sent", flags: copiedRequest, stdin: copied + "\n",
@@ -155,8 +159,11 @@ func TestRefusalAdviceNamesTheBrowser(t *testing.T) {
 		{name: "no clearance", err: usagemeter.ErrChallengeNoClearance, session: noClearance,
 			want: []string{"open https://claude.ai in Chrome", "renews"}},
 		{name: "clearance refused", err: usagemeter.ErrClearanceRefused, session: chrome,
-			want:   []string{"Chrome", "for this client or network", "VPN or proxy", "--paste-request", "Copy as cURL"},
-			absent: []string{"missing or expired", "one page load renews it"}},
+			want: []string{"from Chrome was found and sent", "stale", "load https://claude.ai once in Chrome and run this again",
+				"If that does not help", "for this client or network", "VPN or proxy", "TLS fingerprint",
+				"In Chrome's developer tools", "Copy as cURL", "run it in this same terminal",
+				"If curl is refused too, it is the network", "--paste-request"},
+			absent: []string{"missing or expired"}},
 		{name: "blocked", err: usagemeter.ErrCloudflareBlocked, session: chrome,
 			want: []string{"firewall"}, absent: []string{"open https://claude.ai"}},
 		{name: "other", err: fmt.Errorf("%w (/api/organizations): status 403", usagemeter.ErrForbidden), session: chrome,
@@ -182,6 +189,8 @@ func TestRefusalAdviceNamesTheBrowser(t *testing.T) {
 	}
 }
 
+var sentReportNow = time.Date(2026, 12, 17, 14, 0, 0, 0, time.UTC)
+
 // What setup reports it sent names where the clearance came from and the
 // agent's major version, never a cookie or the full agent string.
 func TestSentReportShowsNoSecret(t *testing.T) {
@@ -192,7 +201,10 @@ func TestSentReportShowsNoSecret(t *testing.T) {
 	}{
 		{name: "chrome with clearance", session: browserSession{key: refusalTestKey, clearance: refusalTestClearance, browser: "Chrome",
 			userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.7390.122 Safari/537.36"},
-			want: []string{"cf_clearance: found in Chrome", "User-Agent:   Chrome 141 (from Chrome)"}},
+			want: []string{"cf_clearance: found in Chrome (its age is not recorded there)", "User-Agent:   Chrome 141 (from Chrome)"}},
+		{name: "chrome with a recorded clearance age", session: browserSession{key: refusalTestKey, clearance: refusalTestClearance, browser: "Chrome",
+			userAgent: "Mozilla/5.0 Chrome/141.0.0.0 Safari/537.36", clearanceUpdated: sentReportNow.Add(-3*time.Hour - 12*time.Minute)},
+			want: []string{"cf_clearance: found in Chrome, last set 3h 12m ago"}},
 		{name: "chrome without clearance", session: browserSession{key: refusalTestKey, browser: "Chrome",
 			userAgent: "Mozilla/5.0 Chrome/141.0.0.0 Safari/537.36"},
 			want: []string{"cf_clearance: not found in Chrome", "Chrome 141"}},
@@ -212,7 +224,7 @@ func TestSentReportShowsNoSecret(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := sentReport(tc.session)
+			got := sentReport(tc.session, sentReportNow)
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("report omits %q:\n%s", w, got)
@@ -227,23 +239,42 @@ func TestSentReportShowsNoSecret(t *testing.T) {
 	}
 }
 
-// A usage-billed plan (Claude Enterprise) has no 5-hour or 7-day windows.
-// Setup says so plainly, from the usage response it already read, rather
-// than leaving the operator to wonder where the windows went.
-func TestSetupSaysAUsageBilledPlanHasNoWindows(t *testing.T) {
-	meterServing(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/organizations" {
-			_, _ = w.Write([]byte(`[{"uuid":"org-ent","name":"Work"}]`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"five_hour":null,"seven_day":null,"extra_usage":{"is_enabled":true,"monthly_limit":150000,"used_credits":109563,"utilization":73.0,"currency":"USD","decimal_places":2}}`))
-	})
-	path := seedConfig(t)
-	out, err := runCookieSetupCmd(t, refusalTestKey+"\n", "claude-subscription", "--paste", "--config", path, "--no-restart")
-	if err != nil {
-		t.Fatalf("setup: %v\n%s", err, out)
+// An organization billed only by usage (Claude Enterprise) has no 5-hour or
+// 7-day windows; setup says so, from the usage response it already read.
+// Pro and Max can turn extra usage on beside their windows, and windows
+// that failed to decode are not windows that do not exist: neither gets
+// the note.
+func TestSetupNotesAnOrganizationBilledOnlyByUsage(t *testing.T) {
+	const extra = `"extra_usage":{"is_enabled":true,"monthly_limit":150000,"used_credits":109563,"utilization":73.0,"currency":"USD","decimal_places":2}`
+	const note = "reports no 5-hour or 7-day windows and is billed by usage"
+	cases := []struct {
+		name, body string
+		want       bool
+	}{
+		{name: "enterprise", body: `{"five_hour":null,"seven_day":null,` + extra + `}`, want: true},
+		{name: "max with extra usage", body: `{"limits":[{"kind":"session","percent":12,"resets_at":"2030-01-01T00:00:00Z"}],` + extra + `}`},
+		{name: "max with an unreadable limit and extra usage", body: `{"limits":[{"kind":"session","percent":"12"}],` + extra + `}`},
 	}
-	if !strings.Contains(out, "usage-billed") || !strings.Contains(out, "no 5-hour or 7-day windows") {
-		t.Errorf("setup does not say the plan has no subscription windows:\n%s", out)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			meterServing(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/organizations" {
+					_, _ = w.Write([]byte(`[{"uuid":"org-1","name":"Work"}]`))
+					return
+				}
+				_, _ = w.Write([]byte(tc.body))
+			})
+			path := seedConfig(t)
+			out, err := runCookieSetupCmd(t, refusalTestKey+"\n", "claude-subscription", "--paste", "--config", path, "--no-restart")
+			if err != nil {
+				t.Fatalf("setup: %v\n%s", err, out)
+			}
+			if got := strings.Contains(out, note); got != tc.want {
+				t.Errorf("note shown = %v, want %v:\n%s", got, tc.want, out)
+			}
+			if strings.Contains(out, "Enterprise") {
+				t.Errorf("setup names a plan it did not read:\n%s", out)
+			}
+		})
 	}
 }

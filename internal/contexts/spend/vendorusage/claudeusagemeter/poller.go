@@ -236,8 +236,10 @@ func refusalMessage(err error) string {
 	case errors.Is(err, ErrChallengeNoClearance):
 		return "claude-usage-meter: Cloudflare's bot check refused the request, and no cf_clearance cookie was sent; open claude.ai once in the browser the session comes from, which sets one"
 	case errors.Is(err, ErrClearanceRefused):
-		return "claude-usage-meter: Cloudflare's bot check refused the cf_clearance cookie for this client or network; " +
-			"it is bound to the browser and connection that solved the challenge (a VPN or proxy only the browser uses, say), so a page load does not fix it; " +
+		return "claude-usage-meter: Cloudflare's bot check refused the cf_clearance cookie that was sent; " +
+			"it refuses one it considers stale while the browser still keeps it, which one load of claude.ai in the browser renews; " +
+			"if that does not help, it is refusing it for this client or network: a clearance is bound to the browser and connection that solved the challenge " +
+			"(a VPN or proxy only the browser uses, or this client's TLS fingerprint); " +
 			"run `tokenops vendor-usage setup claude-subscription --paste-request` (Copy as cURL) to tell the causes apart"
 	case errors.Is(err, ErrBotCheck):
 		return "claude-usage-meter: Cloudflare's bot check refused the request"

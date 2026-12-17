@@ -205,7 +205,7 @@ func runCookieSetup(cmd *cobra.Command, opts cookieSetupOptions) error {
 		fmt.Fprintf(out, "\nRead the claude.ai session from %s. It is sent only to claude.ai, and stored in your local config.\n", session.browser)
 	}
 	fmt.Fprintln(out)
-	fmt.Fprint(out, sentReport(session))
+	fmt.Fprint(out, sentReport(session, time.Now()))
 
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
@@ -248,9 +248,8 @@ func runCookieSetup(cmd *cobra.Command, opts cookieSetupOptions) error {
 	for _, line := range usage.Summary() {
 		fmt.Fprintln(out, "  "+line)
 	}
-	if len(usage.Windows) == 0 && usage.ExtraUsage != nil {
-		fmt.Fprintf(out, "  (%s is usage-billed, as Claude Enterprise is: Anthropic reports no 5-hour or 7-day windows for it, "+
-			"so TokenOps meters its spend against the monthly limit instead)\n", org.Name)
+	if usage.UsageBilledOnly() {
+		fmt.Fprintf(out, "  (%s reports no 5-hour or 7-day windows and is billed by usage: TokenOps meters its spend against the monthly limit)\n", org.Name)
 	}
 	if len(usage.Unrecognised) > 0 {
 		fmt.Fprintf(out, "  (also returned, in a shape this version cannot read: %s — skipped, not shown as zero)\n",
@@ -346,6 +345,9 @@ type browserSession struct {
 	// copied is set when the session came from a pasted copy of the
 	// browser's own request (--paste-request).
 	copied bool
+	// clearanceUpdated is when the browser last wrote the clearance,
+	// where its store records that; zero otherwise.
+	clearanceUpdated time.Time
 }
 
 // cookieSetupKey gets the session key without making the operator handle it
@@ -375,7 +377,8 @@ func cookieSetupKey(cmd *cobra.Command, opts cookieSetupOptions) (browserSession
 			s, err := usagemeter.FromBrowser(cmd.Context(), opts.browser, browsercookie.InteractiveKeychainWait, keychainDisabled(opts.configPath))
 			switch {
 			case err == nil:
-				return browserSession{key: s.Key, clearance: s.Clearance, userAgent: s.UserAgent, browser: s.Browser}, nil
+				return browserSession{key: s.Key, clearance: s.Clearance, userAgent: s.UserAgent, browser: s.Browser,
+					clearanceUpdated: s.ClearanceUpdated}, nil
 			case errors.Is(err, usagemeter.ErrNotFound):
 				fmt.Fprintln(out, "No claude.ai session found in a local browser — sign in there, or paste the key below.")
 			default:
@@ -456,12 +459,12 @@ func refusalAdvice(err error, s browserSession) error {
 	case errors.Is(err, usagemeter.ErrChallengeNoClearance):
 		advice = noClearanceAdvice(s, where)
 	case errors.Is(err, usagemeter.ErrClearanceRefused):
-		advice = fmt.Sprintf("the cf_clearance cookie from %s was found and sent, and Cloudflare refused it for this client or network — "+
-			"it is not missing, and reloading claude.ai does not fix this.\n  "+
-			"Cloudflare binds a clearance to the browser and the connection that solved its challenge. "+
-			"It is refused when this terminal reaches claude.ai another way than %s does (a VPN or proxy only the browser uses, "+
-			"a managed network's per-app routing), or when Cloudflare tells this client apart from the browser.\n  "+
-			"%s", sourceName(s), where, tellApart(s, where))
+		advice = fmt.Sprintf("the cf_clearance cookie from %s was found and sent, and Cloudflare refused it.\n  "+
+			"Cloudflare also refuses a clearance it considers stale while the browser still keeps it: %s.\n  "+
+			"If that does not help, Cloudflare is refusing it for this client or network. It binds a clearance to the browser "+
+			"and the connection that solved its challenge, so it is refused when this terminal reaches claude.ai another way than %s does "+
+			"(a VPN or proxy only the browser uses, a managed network's per-app routing), or when it tells TokenOps' HTTP client apart "+
+			"from the browser by its TLS fingerprint, even on the same network.\n  %s", sourceName(s), renewOnce(s, where), where, tellApart(s, where))
 	case errors.Is(err, usagemeter.ErrBotCheck):
 		advice = "open https://claude.ai in " + where + ", then run this again, or use --paste-request (Copy as cURL)"
 	case errors.Is(err, usagemeter.ErrCloudflareBlocked):
@@ -477,17 +480,28 @@ func refusalAdvice(err error, s browserSession) error {
 	return fmt.Errorf("%w\n  %s. Nothing was written", err, advice)
 }
 
-// tellApart says how to tell a refused clearance's causes apart: a copied
-// request carries the browser's own hints and cookies, so if that is
-// refused too, the connection is what differs.
-func tellApart(s browserSession, where string) string {
+// renewOnce says how to get a fresh clearance from where the session came.
+func renewOnce(s browserSession, where string) string {
 	if s.copied {
-		return "This was a copied request, which already carries the browser's own client hints and Cloudflare cookies, " +
-			"so the connection is the likely difference: compare the network or VPN this terminal uses with the browser's"
+		return "copy the request again from a claude.ai tab you have just loaded, and run this again"
 	}
-	return "To tell the causes apart, run setup again with --paste-request: in " + where + "'s developer tools, Network, " +
-		"select the request to /api/organizations/…/usage and choose Copy as cURL. " +
-		"If that copied request is refused too, the connection differs; if it is accepted, it carried what this one lacked"
+	return "load https://claude.ai once in " + where + " and run this again"
+}
+
+// tellApart says how to tell a refused clearance's causes apart: the
+// browser's own request, copied as cURL and run from this terminal. curl
+// shares this terminal's connection but not TokenOps' HTTP client, so if
+// curl is refused too, the network is the difference; if curl gets an
+// answer and TokenOps does not, it is how TokenOps' client looks.
+func tellApart(s browserSession, where string) string {
+	how := "Run the copied cURL command in this same terminal"
+	if !s.copied {
+		how = "In " + where + "'s developer tools, Network, select the request to /api/organizations/…/usage, " +
+			"choose Copy as cURL, and run it in this same terminal"
+	}
+	return "To tell the causes apart: " + how + ". If curl is refused too, it is the network: compare the VPN or proxy this " +
+		"terminal uses with the browser's. If curl gets an answer and TokenOps does not, it is how TokenOps' client looks to Cloudflare; " +
+		"--paste-request imports the copied request with the browser's client hints and Cloudflare cookies"
 }
 
 func noClearanceAdvice(s browserSession, where string) string {
@@ -521,12 +535,14 @@ const builtInAgent = "TokenOps' built-in agent (Chrome 124)"
 // without a single value: whether a cf_clearance cookie was found and
 // where, and the User-Agent's browser and major version. A clearance is
 // bound to the agent it was issued to, so a mismatch shows here.
-func sentReport(s browserSession) string {
+func sentReport(s browserSession, now time.Time) string {
 	var b strings.Builder
 	b.WriteString("Sending claude.ai the session key with (values not shown):\n")
 	switch {
+	case s.clearance != "" && !s.clearanceUpdated.IsZero():
+		fmt.Fprintf(&b, "  cf_clearance: found in %s, last set %s ago\n", sourceName(s), agoWords(now.Sub(s.clearanceUpdated)))
 	case s.clearance != "":
-		fmt.Fprintf(&b, "  cf_clearance: found in %s\n", sourceName(s))
+		fmt.Fprintf(&b, "  cf_clearance: found in %s (its age is not recorded there)\n", sourceName(s))
 	case s.browser != "" || s.copied:
 		fmt.Fprintf(&b, "  cf_clearance: not found in %s\n", sourceName(s))
 	default:

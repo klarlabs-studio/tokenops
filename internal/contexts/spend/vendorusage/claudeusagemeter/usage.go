@@ -344,6 +344,14 @@ func (u *UsageResponse) HasSignal() bool {
 	return len(u.Windows) > 0 || u.ExtraUsage != nil
 }
 
+// UsageBilledOnly reports whether the organization reports usage billing
+// and no windows at all. Pro and Max can turn extra usage on beside their
+// windows, so empty windows count only when nothing was left unread:
+// windows that failed to decode are not windows that do not exist.
+func (u *UsageResponse) UsageBilledOnly() bool {
+	return len(u.Windows) == 0 && u.ExtraUsage != nil && len(u.Unrecognised) == 0
+}
+
 // windowLeft words a window's utilization as the share left, or "used up":
 // plan windows count down everywhere TokenOps shows them.
 func windowLeft(utilization float64) string {

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"go.klarlabs.de/tokenops/internal/infra/keychain"
 	"go.klarlabs.de/tokenops/internal/sqliteuri"
@@ -39,6 +40,12 @@ type Session struct {
 // Cookie is one cookie read for a session.
 type Cookie struct {
 	Name, Value string
+	// Updated is when the browser last wrote the cookie, from Chromium's
+	// last_update_utc; zero when the store does not record it (Firefox,
+	// older Chromium). Creation time is no substitute: a browser keeps a
+	// replaced cookie's original creation time (RFC 6265 §5.3), so it says
+	// when the cookie was first set, not when it was last renewed.
+	Updated time.Time
 }
 
 // Found is a session read from one browser store.
@@ -194,7 +201,7 @@ func (b Browser) readSession(ctx context.Context, store string, s Session, secre
 				}
 			}
 			if v != "" {
-				out.Cookies = append(out.Cookies, Cookie{Name: r.name, Value: v})
+				out.Cookies = append(out.Cookies, Cookie{Name: r.name, Value: v, Updated: b.lastUpdate(ctx, db, r.host, r.name)})
 			}
 		}
 		if len(out.Cookies) > 0 && proven(toRows(out.Cookies), s) {
@@ -207,6 +214,25 @@ func (b Browser) readSession(ctx context.Context, store string, s Session, secre
 		}
 	}
 	return Found{}, ErrNotFound
+}
+
+// chromiumEpochOffset is the microseconds from 1601-01-01, Chromium's
+// cookie epoch, to the Unix epoch.
+const chromiumEpochOffset = 11644473600 * 1_000_000
+
+// lastUpdate reads when a Chromium browser last wrote the cookie, or the
+// zero time when the store has no such column or no value: the age is
+// reported where known and never guessed.
+func (b Browser) lastUpdate(ctx context.Context, db *sql.DB, host, name string) time.Time {
+	if b.firefox {
+		return time.Time{}
+	}
+	var micros sql.NullInt64
+	err := db.QueryRowContext(ctx, `SELECT last_update_utc FROM cookies WHERE host_key = ? AND name = ? LIMIT 1`, host, name).Scan(&micros)
+	if err != nil || !micros.Valid || micros.Int64 <= chromiumEpochOffset {
+		return time.Time{}
+	}
+	return time.UnixMicro(micros.Int64 - chromiumEpochOffset).UTC()
 }
 
 func toRows(cs []Cookie) []row {

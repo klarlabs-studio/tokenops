@@ -218,12 +218,12 @@ func TestMeterSetupToolNamesEachRefusal(t *testing.T) {
 			hint:   []string{"no cf_clearance", "vendor-usage setup claude-subscription"}},
 		{name: "clearance refused", config: "    clearance: cf-stored-secret\n", body: challenge, code: "clearance_refused",
 			header: map[string]string{"Cf-Mitigated": "challenge"},
-			hint:   []string{"for this client or network", "VPN or proxy", "--paste-request"},
+			hint:   []string{"stale", "load claude.ai once", "If that does not help", "for this client or network", "VPN or proxy", "TLS fingerprint", "--paste-request"},
 			absent: []string{"missing or expired", "cf-stored-secret"}},
 		{name: "firewall block", config: "    clearance: cf-stored-secret\n", body: block, code: "cloudflare_blocked",
 			hint: []string{"firewall"}, absent: []string{"clearance cookie this tool does not read"}},
 		{name: "other 403", body: `{"type":"error","error":{"type":"permission_error"}}`, code: "forbidden",
-			hint: []string{"not as a Cloudflare challenge or block"}},
+			hint: []string{"not as a Cloudflare challenge or block", "the `org` argument picks another"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
