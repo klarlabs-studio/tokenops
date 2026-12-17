@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,12 +154,29 @@ func observedTurn(id string, at time.Time, tokens int64) *eventschema.Envelope {
 // change log's horizon and the ones past it. Each step says whether the
 // pass must compute again; whatever it computes is compared with the full
 // computation at the same instant.
+//
+// The store judges the change log's horizon by SQLite's clock, in its
+// triggers, so the steps pin that clock to the test's: with the wall
+// clock, a fixed date ages the recent turn past the horizon (#1097). Past
+// the first, the dates are a year's end, Europe's spring DST change and a
+// leap day, each with passes that cross it.
 func TestKeepObservedMatchesTheFullComputation(t *testing.T) {
+	for _, now := range []time.Time{
+		time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC),
+		time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC),
+		time.Date(2027, 3, 28, 0, 30, 0, 0, time.UTC),
+		time.Date(2028, 2, 29, 12, 0, 0, 0, time.UTC),
+	} {
+		t.Run(now.Format(time.RFC3339), func(t *testing.T) { keepObservedMatchesTheFullComputation(t, now) })
+	}
+}
+
+func keepObservedMatchesTheFullComputation(t *testing.T, now time.Time) {
 	home := sandboxObserved(t)
 	ctx := context.Background()
-	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	start := now.AddDate(0, 0, -80)
 	store, price := driftStore(t, start)
+	pin := pinStoreClock(t, store)
 	history := plans.History{
 		{Provider: "anthropic", Plan: "claude-pro", From: start.AddDate(0, 0, -30)},
 		{Provider: "anthropic", Plan: "claude-max", From: start.Add(5 * 7 * 24 * time.Hour)},
@@ -227,6 +246,7 @@ func TestKeepObservedMatchesTheFullComputation(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, st := range steps {
+		pin(at)
 		st.do()
 		at = at.Add(st.advance)
 		next, drifts := keepObserved(ctx, job, mark, at, quietLogger())
@@ -307,6 +327,55 @@ func TestKeepObservedMatchesTheFullComputation(t *testing.T) {
 	job.settings = func() string { return "other" }
 	if next, _ := keepObserved(ctx, job, mark, at.Add(time.Hour), quietLogger()); next.At.Equal(mark.At) {
 		t.Fatal("a result under other settings was kept")
+	}
+}
+
+// pinStoreClock returns a function that sets the clock the store's
+// triggers judge the change log's horizon by. They read SQLite's 'now';
+// the function recreates each such trigger with the given instant in its
+// place, from the trigger as the migrations wrote it.
+func pinStoreClock(t *testing.T, store *sqlite.Store) func(time.Time) {
+	t.Helper()
+	const wall = "'now'"
+	ctx := context.Background()
+	rows, err := store.DB().QueryContext(ctx,
+		`SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND instr(sql, ?) > 0`, wall)
+	if err != nil {
+		t.Fatal(err)
+	}
+	triggers := map[string]string{}
+	for rows.Next() {
+		var name, sql string
+		if err := rows.Scan(&name, &sql); err != nil {
+			t.Fatal(err)
+		}
+		triggers[name] = sql
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if len(triggers) == 0 {
+		t.Fatal("no trigger reads the wall clock: the store's horizon moved elsewhere")
+	}
+	return func(at time.Time) {
+		t.Helper()
+		instant := "'" + at.UTC().Format(time.DateTime) + "'"
+		tx, err := store.DB().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		for name, sql := range triggers {
+			if _, err := tx.ExecContext(ctx, `DROP TRIGGER `+name); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.ExecContext(ctx, strings.ReplaceAll(sql, wall, instant)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
