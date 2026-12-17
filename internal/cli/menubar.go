@@ -64,8 +64,9 @@ this pace; a window that alerted says so again when it resets. Right-click it fo
 
 The app ships with the Homebrew install on macOS. Upgrades refresh the
 installed copy and reopen it when it was running or you keep it in the menu
-bar (you did not quit it, or Launch at Login is on); --refresh does the same
-by hand. Without --refresh the command always ends with the app open.`,
+bar (you did not quit it, or Launch at Login is on), and every daemon start
+reopens it then even when the copy is already current; --refresh does the
+same by hand. tokenops status warns when it is enabled but not running. Without --refresh the command always ends with the app open.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if runtime.GOOS != "darwin" {

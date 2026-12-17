@@ -96,3 +96,47 @@ func TestMenubarRefreshAtStartReopensAnAppThePersonKeeps(t *testing.T) {
 		t.Fatalf("kept app: %+v quits=%d opened=%d", res, f.quits, f.opened)
 	}
 }
+
+// #1094: a daemon start on a release whose app is already installed (a
+// first refresh got there before this one, or a plain restart or reboot)
+// still ends with the menu bar as the person left it: an app they keep
+// there is reopened, one they quit stays closed. Neither is copied or quit.
+func TestMenubarRefreshAtStartBringsBackAnEnabledApp(t *testing.T) {
+	tests := []struct {
+		name       string
+		wanted     bool
+		wantOpened int
+	}{
+		{"enabled", true, 1},
+		{"disabled", false, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			shipped := writeApp(t, filepath.Join(root, "shipped"), "new build")
+			installed := writeApp(t, filepath.Join(root, "Applications"), "new build")
+			f := &menubarFake{running: false}
+			ops := f.ops()
+			ops.Wanted = func() bool { return tc.wanted }
+			res := refreshMenubarAt(shipped, installed, ops, discardLogger())
+			if res.Refreshed || res.Relaunched != (tc.wantOpened > 0) || f.opened != tc.wantOpened || f.copied != 0 || f.quits != 0 {
+				t.Fatalf("%+v opened=%d copied=%d quits=%d", res, f.opened, f.copied, f.quits)
+			}
+		})
+	}
+}
+
+// An upgrade of an app the person quit installs the new copy and does not
+// open it.
+func TestMenubarRefreshAtStartLeavesADisabledAppClosedOnUpgrade(t *testing.T) {
+	root := t.TempDir()
+	shipped := writeApp(t, filepath.Join(root, "shipped"), "new build")
+	installed := writeApp(t, filepath.Join(root, "Applications"), "old build")
+	f := &menubarFake{running: false}
+	ops := f.ops()
+	ops.Wanted = func() bool { return false }
+	res := refreshMenubarAt(shipped, installed, ops, discardLogger())
+	if !res.Refreshed || res.Relaunched || f.copied != 1 || f.opened != 0 {
+		t.Fatalf("disabled app: %+v copied=%d opened=%d", res, f.copied, f.opened)
+	}
+}

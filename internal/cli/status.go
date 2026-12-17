@@ -74,7 +74,7 @@ func newStatusCmd(rf *rootFlags) *cobra.Command {
 				// daemon. The offline path can't open the store, so it
 				// omits warnings.
 				return writeOfflineStatus(cmd.OutOrStdout(), base, cfg, cfgErr, jsonOut, classifyProbe(res),
-					brewStuckWarnings(cmd.Context(), listProcesses))
+					append(brewStuckWarnings(cmd.Context(), listProcesses), menubarWarnings(statusMenubar)...))
 			}
 			res.Reachability = &reachability{Reachable: true, Class: daemonreach.Reachable}
 			// Runtime ingestion staleness mirrors the MCP tokenops_status
@@ -92,6 +92,7 @@ func newStatusCmd(rf *rootFlags) *cobra.Command {
 				res.Warnings = append(res.Warnings, w)
 			}
 			res.Warnings = append(res.Warnings, brewStuckWarnings(cmd.Context(), listProcesses)...)
+			res.Warnings = append(res.Warnings, menubarWarnings(statusMenubar)...)
 			// Only the configured daemon is ever reconciled: --addr can
 			// name a daemon this machine does not supervise.
 			if addr == "" && cfgErr == nil && cfg.Daemon.AutoReconcile {

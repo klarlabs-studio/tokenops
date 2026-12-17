@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"go.klarlabs.de/tokenops/internal/claudehome"
+	"go.klarlabs.de/tokenops/internal/infra/menubarapp"
 	"go.klarlabs.de/tokenops/internal/infra/presence/presencetest"
 	"go.klarlabs.de/tokenops/internal/infra/sourceprobe"
 )
@@ -60,6 +61,10 @@ func TestMain(m *testing.M) {
 	// status reads them too: point it at an empty fixture so no test sees
 	// this machine's managed policy.
 	claudehome.ManagedDir = filepath.Join(sandbox, "managed")
+
+	// Status reads the menu bar app's state from the machine: no test
+	// sees this machine's app or its process.
+	statusMenubar = func() menubarapp.State { return menubarapp.State{} }
 
 	code := m.Run()
 	_ = os.RemoveAll(sandbox)

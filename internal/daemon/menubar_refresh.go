@@ -11,8 +11,11 @@ import (
 )
 
 // startMenubarRefresh refreshes the installed menu bar app to the one shipped
-// beside this binary. It runs as a supervised task, off the start-up path,
-// and never fails the daemon: a failure is logged and the daemon carries on.
+// beside this binary, and reopens it when the person keeps it in the menu
+// bar and it is not running: every daemon start, whether after an upgrade,
+// a restart or a reboot, ends with the menu bar as the person left it. It
+// runs as a supervised task, off the start-up path, and never fails the
+// daemon: a failure is logged and the daemon carries on.
 func (s *startup) startMenubarRefresh() {
 	if runtime.GOOS != "darwin" {
 		return
@@ -50,6 +53,8 @@ func refreshMenubarAt(src, dst string, ops menubarapp.Ops, logger *slog.Logger) 
 		logger.Warn("menu bar app refresh failed; the daemon is unaffected", "app", dst, "reopened_old", res.Relaunched, "err", err)
 	case res.Refreshed:
 		logger.Info("menu bar app refreshed to this version", "app", dst, "relaunched", res.Relaunched)
+	case res.Relaunched:
+		logger.Info("menu bar app reopened: it is kept in the menu bar and was not running", "app", dst)
 	}
 	return res
 }

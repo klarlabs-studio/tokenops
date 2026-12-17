@@ -463,3 +463,116 @@ func TestStopWaitsForTheAppToExit(t *testing.T) {
 		})
 	}
 }
+
+// #1094: after an upgrade the menu bar stayed empty although the person
+// kept the app there. The installed copy was already the new one (another
+// refresh got there first), so the daemon's start-up refresh returned
+// without looking at the app at all. Every start now ends with the app the
+// person keeps in the menu bar running, and leaves one they quit closed,
+// whether or not the copy changed. Nothing is copied or quit for a copy
+// that is already current.
+func TestRefreshOfCurrentAppEnsuresWhatThePersonKeepsIsRunning(t *testing.T) {
+	tests := []struct {
+		name         string
+		running      bool
+		wanted       bool
+		wantOpened   int
+		wantReopened bool
+	}{
+		{"enabled, not running: reopened", false, true, 1, true},
+		{"disabled, not running: stays closed", false, false, 0, false},
+		{"enabled, running: left alone", true, true, 0, false},
+		{"disabled, running: left alone", true, false, 0, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			shipped := bundle(t, filepath.Join(root, "s"), "0.67.0", "1", "same")
+			installed := bundle(t, filepath.Join(root, "Applications"), "0.67.0", "1", "same")
+			f := &fakeOps{running: tc.running}
+			ops := f.ops()
+			ops.Wanted = func() bool { return tc.wanted }
+			res, err := Refresh(shipped, installed, ops)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Refreshed || res.Relaunched != tc.wantReopened || f.quits != 0 || len(f.copies) != 0 || len(f.opened) != tc.wantOpened {
+				t.Errorf("result=%+v quits=%d copies=%v opened=%v", res, f.quits, f.copies, f.opened)
+			}
+			if tc.wantOpened > 0 && f.opened[0] != installed {
+				t.Errorf("opened %v, want the installed app %s", f.opened, installed)
+			}
+		})
+	}
+}
+
+// A reopen that fails is reported, so the daemon logs it.
+func TestRefreshOfCurrentAppReportsAFailedReopen(t *testing.T) {
+	root := t.TempDir()
+	shipped := bundle(t, filepath.Join(root, "s"), "0.67.0", "1", "same")
+	installed := bundle(t, filepath.Join(root, "Applications"), "0.67.0", "1", "same")
+	f := &fakeOps{}
+	ops := f.ops()
+	ops.Wanted = func() bool { return true }
+	ops.Open = func(string) error { return errNotStarted }
+	res, err := Refresh(shipped, installed, ops)
+	if !errors.Is(err, errNotStarted) || res.Relaunched {
+		t.Fatalf("result=%+v err=%v, want the failed open reported", res, err)
+	}
+}
+
+// A source build ships no app beside its binary: its daemon, and every
+// test that starts one, never opens the installed app.
+func TestRefreshWithoutShippedBundleNeverOpensTheApp(t *testing.T) {
+	root := t.TempDir()
+	installed := bundle(t, filepath.Join(root, "Applications"), "0.67.0", "1", "same")
+	f := &fakeOps{running: false}
+	ops := f.ops()
+	ops.Wanted = func() bool { return true }
+	res, err := Refresh("", installed, ops)
+	if err != nil || res.Relaunched || len(f.opened) != 0 {
+		t.Fatalf("source build opened the app: result=%+v err=%v opened=%v", res, err, f.opened)
+	}
+}
+
+// Status reads the app's state without acting on it, and only says
+// "enabled but not running" for an installed app the person keeps in the
+// menu bar.
+func TestInspectReportsEnabledButNotRunning(t *testing.T) {
+	tests := []struct {
+		name      string
+		installed bool
+		running   bool
+		wanted    bool
+		want      bool
+	}{
+		{"enabled, not running", true, false, true, true},
+		{"enabled, running", true, true, true, false},
+		{"disabled, not running", true, false, false, false},
+		{"not installed, intent left behind", false, false, true, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dst := filepath.Join(root, "Applications", AppName)
+			if tc.installed {
+				dst = bundle(t, filepath.Join(root, "Applications"), "0.67.0", "1", "x")
+			}
+			asked := false
+			ops := Ops{
+				Running: func() bool { asked = true; return tc.running },
+				Wanted:  func() bool { asked = true; return tc.wanted },
+				Quit:    func() { t.Error("inspect quit the app") },
+				Replace: func(string, string) error { t.Error("inspect copied the app"); return nil },
+				Open:    func(string) error { t.Error("inspect opened the app"); return nil },
+			}
+			st := Inspect(dst, ops)
+			if st.EnabledNotRunning() != tc.want {
+				t.Errorf("state=%+v EnabledNotRunning=%v, want %v", st, st.EnabledNotRunning(), tc.want)
+			}
+			if !tc.installed && asked {
+				t.Error("asked about an app that is not installed")
+			}
+		})
+	}
+}

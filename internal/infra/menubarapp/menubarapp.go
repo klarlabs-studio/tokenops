@@ -183,12 +183,17 @@ func ShippedBeside(exe string) string {
 }
 
 // Refresh replaces the installed app at dst with the shipped one at src
-// when they differ. It never installs an app that is not already there.
+// when they differ, and ends with the app running when the person keeps it
+// in the menu bar. It never installs an app that is not already there.
 // It reopens dst when it was running, or when the person keeps it in the
 // menu bar: a refresh runs when the new daemon starts, and by then the app
 // may not be running for reasons that are not the person's choice (it
-// exited, or macOS did not start it after a restart). Nothing shipped, or
-// nothing installed, is a no-op, not an error.
+// exited, an upgrade stopped it, or macOS did not start it after a
+// restart). That holds when the installed copy is already current too:
+// another refresh may have replaced it first, or the daemon restarted
+// with nothing new shipped, and the app is still gone from the menu bar.
+// An app the person quit stays closed. Nothing shipped, or nothing
+// installed, is a no-op, not an error.
 func Refresh(src, dst string, ops Ops) (Result, error) {
 	if src == "" {
 		return Result{}, nil
@@ -201,10 +206,10 @@ func Refresh(src, dst string, ops Ops) (Result, error) {
 		return Result{}, err
 	}
 	if !differs {
-		return Result{}, nil
+		return ensureOpen(dst, ops)
 	}
 	running := ops.Running()
-	reopen := running || (ops.Wanted != nil && ops.Wanted())
+	reopen := running || wanted(ops)
 	if running {
 		ops.Quit()
 	}
@@ -233,6 +238,48 @@ func Refresh(src, dst string, ops Ops) (Result, error) {
 	}
 	res.Relaunched = true
 	return res, nil
+}
+
+// ensureOpen opens the current app at dst when the person keeps it in the
+// menu bar and it is not running. A running app is left as it is.
+func ensureOpen(dst string, ops Ops) (Result, error) {
+	if ops.Running() || !wanted(ops) {
+		return Result{}, nil
+	}
+	if err := ops.Open(dst); err != nil {
+		return Result{}, fmt.Errorf("open %s: %w", dst, err)
+	}
+	return Result{Relaunched: true}, nil
+}
+
+// wanted is ops.Wanted, with nil read as no.
+func wanted(ops Ops) bool { return ops.Wanted != nil && ops.Wanted() }
+
+// State is what status reports of the installed app.
+type State struct {
+	// Installed is an app at the installed path.
+	Installed bool `json:"installed"`
+	// Enabled is the person keeping it in the menu bar (see Wanted).
+	Enabled bool `json:"enabled"`
+	// Running is the app's own process running.
+	Running bool `json:"running"`
+}
+
+// EnabledNotRunning is an installed app the person keeps in the menu bar
+// that is not running: the menu bar is empty although they asked for it.
+func (s State) EnabledNotRunning() bool { return s.Installed && s.Enabled && !s.Running }
+
+// Inspect reads the state of the app installed at dst. It only looks: it
+// never opens, quits or copies anything. An app that is not installed is
+// not asked about further.
+func Inspect(dst string, ops Ops) State {
+	if dst == "" {
+		return State{}
+	}
+	if st, err := os.Stat(dst); err != nil || !st.IsDir() {
+		return State{}
+	}
+	return State{Installed: true, Enabled: wanted(ops), Running: ops.Running()}
 }
 
 // Install is `tokenops menubar`: it puts the shipped app at dst when dst
