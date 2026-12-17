@@ -298,8 +298,14 @@ boundary is waiting on are listed in the panel: Deny answers at once, and
 with a presence key enrolled Approve shows the Touch ID dialog and answers
 inline (without one it opens a terminal running `tokenops approve`).
 Upgrades refresh the installed copy and reopen it when it was running or
-you keep it in the menu bar (you did not quit it from its menu, or Launch at
-Login is on). Without `--refresh` the command always ends with the app open,
+you keep it in the menu bar: it was open and you did not quit it from its
+menu. An app you quit stays closed, even with Launch at Login on, which
+only has macOS start it at your next login; with an app too old to record
+either, Launch at Login decides. Every daemon start does the same when the
+copy is already current, so an upgrade, a restart or `tokenops daemon
+reconcile` brings back an app you keep there. `tokenops status` notes "the
+menu bar app is enabled but not running" until it runs; the note does not
+make the daemon's status degraded, and `status --addr` leaves it out. Without `--refresh` the command always ends with the app open,
 and it replaces the copy only when it differs. `--refresh` stops only the app itself,
 never the presence helper inside it, so a dialog you are answering is not
 cut off.
@@ -2151,12 +2157,13 @@ turned on without asking; what is listed needs you.
 
 | Tool | Found by | Command | Needs |
 |---|---|---|---|
-| Cursor | `Cursor.app`, `~/.cursor`, `cursor-agent` | `TOKENOPS_CURSOR_COOKIE=… tokenops vendor-usage enable cursor` | your cursor.com session: signed in at cursor.com, developer tools → Application → Cookies → `WorkosCursorSessionToken`; the user ID is read from its start |
+| Cursor (Grok Build, Grok Bot) | `Cursor.app`, `Grok Build.app`, `Grok Bot.app`, `~/.cursor`, `cursor-agent` | `TOKENOPS_CURSOR_COOKIE=… tokenops vendor-usage enable cursor`, or `tokenops vendor-usage setup cursor --use-app-login` where Cursor's or Grok Build's app sign-in is on the machine | your cursor.com session: signed in at cursor.com, developer tools → Application → Cookies → `WorkosCursorSessionToken`; the user ID is read from its start. Grok Build and Grok Bot sign in with that account, so a machine with only them is listed as "Grok Build (Cursor account)" or "Grok Bot (Cursor account)"; Grok Bot's weekly allowance is read with Cursor's plan; on The X Subscription cursor.com reports it as the unified weekly pool (`isUnified`). Grok Bot's own sign-in is not read. A machine that also has Cursor itself (`Cursor.app`, `~/.cursor`, `cursor-agent`) is listed as Cursor |
 | Claude | `~/.claude`, `claude`, `Claude.app` | `tokenops statusline install` | nothing secret: Claude Code hands its status line the plan's windows |
 | Copilot | `~/.copilot`, `$XDG_CONFIG_HOME/github-copilot` | `tokenops vendor-usage enable github-copilot` | nothing to paste: the sign-in the Copilot IDE plugin or CLI keeps |
 | Fireworks | `~/.nexus` | `tokenops vendor-usage enable fireworks` | Nexus CLI's sign-in, or `FIREWORKS_API_KEY` for the daemon |
 | Antigravity, Kiro | their apps, `kiro-cli` | `tokenops vendor-usage setup <id> --use-app-login` | your yes to read the app's own sign-in; setup shows exactly what first |
-| Windsurf, Augment, Amp, Factory, Codebuff, Kilo, ClinePass, Grok, Muse Code, Nous Portal | their apps, directories or CLIs | `tokenops vendor-usage setup <id>` | the key or browser session `setup` asks for |
+| Grok | `Grok.app`, `~/.grok` | `tokenops vendor-usage setup grok` | your grok.com browser session: sign in at grok.com in a browser, the same account and credit window as the Grok app, whose own sign-in is not read; or a token in `GROK_OAUTH_TOKEN`; with the Grok CLI signed in (`~/.grok/auth.json`), its token instead |
+| Windsurf, Augment, Amp, Factory, Codebuff, Kilo, ClinePass, Muse Code, Nous Portal | their apps, directories or CLIs | `tokenops vendor-usage setup <id>` | the key or browser session `setup` asks for |
 | Every other provider in [the registry](../providers.md) | requests in the event log | `tokenops vendor-usage setup <id>` | an API key, a browser session or your cloud credentials, as `setup` says |
 
 Where the tool's own sign-in is what connects it (Cursor's desktop app,

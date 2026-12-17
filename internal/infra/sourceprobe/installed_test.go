@@ -61,3 +61,97 @@ func TestInstalledToolsWithoutHome(t *testing.T) {
 		t.Errorf("InstalledTools = %v, want nothing", got)
 	}
 }
+
+// The Grok app on a Mac (an App Store install of xAI's app, bundle
+// ai.x.GrokApp, lands in /Applications as Grok.app) is Grok on this
+// machine, as the Grok CLI's ~/.grok is; with neither, Grok is not found
+// (issue #1093).
+func TestInstalledGrokDesktopApp(t *testing.T) {
+	tests := []struct {
+		name string
+		app  bool
+		want []string
+	}{
+		{name: "app present", app: true, want: []string{"Grok.app"}},
+		{name: "app absent"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := isolateHome(t)
+			apps := t.TempDir()
+			if tt.app {
+				if err := os.MkdirAll(filepath.Join(apps, "Grok.app", "Contents"), 0o750); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m := Machine{Home: home, Getenv: os.Getenv, AppDirs: []string{apps},
+				LookPath: func(string) (string, error) { return "", errors.New("not found") }}
+			var want []string
+			for _, w := range tt.want {
+				want = append(want, filepath.Join(apps, w))
+			}
+			if got := InstalledTools(m)["grok"]; !reflect.DeepEqual(got, want) {
+				t.Errorf("InstalledTools[grok] = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// Grok Build.app (Cursor renamed) and Grok Bot.app are Cursor's: both
+// sign in with the cursor.com account Cursor's readers read (#1093).
+func TestInstalledGrokBotAndGrokBuild(t *testing.T) {
+	tests := []struct {
+		name string
+		apps []string
+	}{
+		{name: "Grok Bot", apps: []string{"Grok Bot.app"}},
+		{name: "Grok Build and Grok Bot", apps: []string{"Grok Build.app", "Grok Bot.app"}},
+		{name: "neither"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := isolateHome(t)
+			dir := t.TempDir()
+			var want []string
+			for _, a := range tt.apps {
+				if err := os.MkdirAll(filepath.Join(dir, a, "Contents"), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				want = append(want, filepath.Join(dir, a))
+			}
+			m := Machine{Home: home, Getenv: os.Getenv, AppDirs: []string{dir},
+				LookPath: func(string) (string, error) { return "", errors.New("not found") }}
+			got := InstalledTools(m)
+			if !reflect.DeepEqual(got["cursor"], want) {
+				t.Errorf("InstalledTools[cursor] = %v, want %v", got["cursor"], want)
+			}
+			if len(got["grok"]) != 0 {
+				t.Errorf("InstalledTools[grok] = %v, want nothing: Grok Bot is not a grok.com account", got["grok"])
+			}
+		})
+	}
+}
+
+// The Grok CLI's directory is Grok on the machine, but its sign-in is
+// only auth.json: ~/.grok alone is no sign-in, so the hint is grok.com.
+func TestGrokDirWithoutAuthIsNoSignIn(t *testing.T) {
+	for _, withAuth := range []bool{false, true} {
+		home := isolateHome(t)
+		t.Setenv("GROK_HOME", "")
+		if err := os.MkdirAll(filepath.Join(home, ".grok"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if withAuth {
+			if err := os.WriteFile(filepath.Join(home, ".grok", "auth.json"), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m := Machine{Home: home, Getenv: os.Getenv}
+		if got := InstalledTools(m)["grok"]; !reflect.DeepEqual(got, []string{"~/.grok"}) {
+			t.Errorf("auth.json %v: InstalledTools[grok] = %v, want ~/.grok", withAuth, got)
+		}
+		if got := SignIns(m)["grok"]; got != withAuth {
+			t.Errorf("auth.json %v: SignIns[grok] = %v", withAuth, got)
+		}
+	}
+}

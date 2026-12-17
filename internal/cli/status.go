@@ -74,7 +74,7 @@ func newStatusCmd(rf *rootFlags) *cobra.Command {
 				// daemon. The offline path can't open the store, so it
 				// omits warnings.
 				return writeOfflineStatus(cmd.OutOrStdout(), base, cfg, cfgErr, jsonOut, classifyProbe(res),
-					brewStuckWarnings(cmd.Context(), listProcesses))
+					brewStuckWarnings(cmd.Context(), listProcesses), localMenubarNotes(cmd.Context(), addr))
 			}
 			res.Reachability = &reachability{Reachable: true, Class: daemonreach.Reachable}
 			// Runtime ingestion staleness mirrors the MCP tokenops_status
@@ -92,6 +92,7 @@ func newStatusCmd(rf *rootFlags) *cobra.Command {
 				res.Warnings = append(res.Warnings, w)
 			}
 			res.Warnings = append(res.Warnings, brewStuckWarnings(cmd.Context(), listProcesses)...)
+			res.Notes = append(res.Notes, localMenubarNotes(cmd.Context(), addr)...)
 			// Only the configured daemon is ever reconciled: --addr can
 			// name a daemon this machine does not supervise.
 			if addr == "" && cfgErr == nil && cfg.Daemon.AutoReconcile {
@@ -297,7 +298,7 @@ func (s *supervisorEvidence) String() string {
 // daemon's state unknown from here, because the client's own access — a
 // sandbox denying loopback, a wrong address — may be what failed.
 func writeOfflineStatus(w io.Writer, base string, cfg config.Config, cfgErr error, jsonOut bool, reach reachability,
-	warnings []string) error {
+	warnings, notes []string) error {
 	supervised := daemonSupervised()
 	down := reach.Class.ImpliesDown()
 	stateName, health := "unknown", "unknown"
@@ -328,6 +329,9 @@ func writeOfflineStatus(w io.Writer, base string, cfg config.Config, cfgErr erro
 	if len(warnings) > 0 {
 		payload["warnings"] = warnings
 	}
+	if len(notes) > 0 {
+		payload["notes"] = notes
+	}
 	if cfgErr == nil {
 		blockers := cfg.Blockers()
 		payload["blockers"] = blockers
@@ -341,6 +345,9 @@ func writeOfflineStatus(w io.Writer, base string, cfg config.Config, cfgErr erro
 	writeOfflineText(w, base, insight, reach, sup, cfg, cfgErr)
 	for _, warn := range warnings {
 		fmt.Fprintln(w, "  ! "+warn)
+	}
+	for _, note := range notes {
+		fmt.Fprintln(w, "  · "+note)
 	}
 	return nil
 }

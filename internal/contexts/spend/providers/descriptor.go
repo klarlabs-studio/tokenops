@@ -248,6 +248,13 @@ type Source struct {
 	// APIKey source's credential is more than one key, e.g.
 	// "TEAM_ID:MANAGEMENT_KEY". Empty asks for the API key.
 	KeyFormat string
+	// KeyFromAppLogin marks an APIKey source whose key no vendor console
+	// mints: it is the token one of AppLogins holds (the Grok CLI's
+	// GROK_OAUTH_TOKEN). An operator without that application has none to
+	// type, so while its sign-in is not on this machine the connection
+	// hint points at the provider's next way in, as for an AppLogin
+	// source.
+	KeyFromAppLogin bool
 	// EnvVars are the environment variables holding this source's own
 	// credential when it is not the provider's API key (an organisation
 	// admin key, OPENAI_ADMIN_KEY). A key found there is sent only to this
