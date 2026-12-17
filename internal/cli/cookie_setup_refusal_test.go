@@ -164,6 +164,10 @@ func TestRefusalAdviceNamesTheBrowser(t *testing.T) {
 				"In Chrome's developer tools", "Copy as cURL", "run it in this same terminal",
 				"If curl is refused too, it is the network", "--paste-request"},
 			absent: []string{"missing or expired"}},
+		{name: "clearance withheld", err: usagemeter.ErrChallengeNoClearance,
+			session: browserSession{key: refusalTestKey, browser: "Arc", clearanceWithheld: "cannot tell the User-Agent: Arc: no ArcCore.framework"},
+			want:    []string{"Arc's cf_clearance was not sent", "no ArcCore.framework", "--paste-request", "Copy as cURL"},
+			absent:  []string{"open https://claude.ai", "renews"}},
 		{name: "blocked", err: usagemeter.ErrCloudflareBlocked, session: chrome,
 			want: []string{"firewall"}, absent: []string{"open https://claude.ai"}},
 		{name: "other", err: fmt.Errorf("%w (/api/organizations): status 403", usagemeter.ErrForbidden), session: chrome,
@@ -221,6 +225,16 @@ func TestSentReportShowsNoSecret(t *testing.T) {
 			want: []string{"User-Agent:   unrecognised (from Arc)"}},
 		{name: "pasted key", session: browserSession{key: refusalTestKey},
 			want: []string{"cf_clearance: none", "a pasted session key carries none", "TokenOps' built-in agent (Chrome 124)"}},
+		// #1099: a browser whose agent TokenOps cannot tell keeps its
+		// clearance, and the report says why rather than "not found".
+		{name: "agent unknown", session: browserSession{key: refusalTestKey, browser: "Arc",
+			clearanceWithheld: "browsercookie: cannot tell the User-Agent this browser sends: Arc: no ArcCore.framework"},
+			want: []string{"cf_clearance: found in Arc, not sent", "no ArcCore.framework", "refuses it under any other",
+				"TokenOps' built-in agent (Chrome 124)"}},
+		// A copied request without its User-Agent header: the client
+		// sends no clearance beside the built-in agent.
+		{name: "copied without agent", session: browserSession{key: refusalTestKey, clearance: refusalTestClearance, copied: true},
+			want: []string{"cf_clearance: found in the copied request, not sent", "no User-Agent"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

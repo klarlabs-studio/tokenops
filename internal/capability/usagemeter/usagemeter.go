@@ -39,6 +39,11 @@ type Session struct {
 	// its cookie store records that; zero otherwise. Not a secret: setup
 	// reports it so a stale clearance can be told from a refused one.
 	ClearanceUpdated time.Time
+	// ClearanceWithheld says why the browser's clearance is not sent,
+	// empty when it is (or there was none): TokenOps could not tell the
+	// User-Agent that browser sends, and Cloudflare refuses a clearance
+	// under any other.
+	ClearanceWithheld string
 }
 
 // Connection is a session Anthropic accepted and the organization it
@@ -81,7 +86,17 @@ func FromBrowser(ctx context.Context, only string, keychainWait time.Duration, k
 	if err != nil {
 		return Session{}, err
 	}
-	s := Session{UserAgent: found.Browser.UserAgent(), Browser: found.Browser.Name}
+	ua, uaErr := found.Browser.UserAgent()
+	return sessionFrom(found, ua, uaErr), nil
+}
+
+// sessionFrom is the session found holds, sent with ua. A clearance is
+// bound to the agent of the browser it came from: when that agent is
+// unknown (uaErr), the clearance is withheld rather than sent beside the
+// client's built-in agent, which Cloudflare would refuse it under, and
+// ClearanceWithheld says why.
+func sessionFrom(found browsercookie.Found, ua string, uaErr error) Session {
+	s := Session{UserAgent: ua, Browser: found.Browser.Name}
 	for _, c := range found.Cookies {
 		switch c.Name {
 		case "sessionKey":
@@ -90,7 +105,14 @@ func FromBrowser(ctx context.Context, only string, keychainWait time.Duration, k
 			s.Clearance, s.ClearanceUpdated = strings.TrimSpace(c.Value), c.Updated
 		}
 	}
-	return s, nil
+	if uaErr != nil {
+		s.UserAgent = ""
+		if s.Clearance != "" {
+			s.Clearance, s.ClearanceUpdated = "", time.Time{}
+			s.ClearanceWithheld = uaErr.Error()
+		}
+	}
+	return s
 }
 
 // Verify asks Anthropic whether s works and which organization it

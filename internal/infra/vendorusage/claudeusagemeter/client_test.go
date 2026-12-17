@@ -154,3 +154,30 @@ func TestClientWithoutClearanceStillSendsTheSession(t *testing.T) {
 		t.Errorf("cookie = %q agent = %q", strings.ReplaceAll(gotCookie, "sk-ant-sid-y", "<key>"), gotUA)
 	}
 }
+
+// A clearance is bound to the agent of the browser it came from. Without
+// that agent the client sends its built-in Chrome one, under which
+// Cloudflare refuses any other browser's clearance: the clearance stays
+// home, and a challenge is reported as one that got no clearance (#1099).
+func TestClientNeverSendsAClearanceWithTheBuiltInAgent(t *testing.T) {
+	var gotCookie, gotUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCookie, gotUA = r.Header.Get("Cookie"), r.Header.Get("User-Agent")
+		w.Header().Set("cf-mitigated", "challenge")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("<title>Just a moment...</title>"))
+	}))
+	defer srv.Close()
+	c := NewClient("sk-ant-sid-z")
+	c.BaseURL, c.Clearance = srv.URL, "firefox-clearance"
+	_, err := c.Usage(context.Background(), "org-1")
+	if strings.Contains(gotCookie, "cf_clearance") {
+		t.Errorf("clearance sent with the built-in agent %q", gotUA)
+	}
+	if !strings.Contains(gotCookie, "sessionKey=") || gotUA == "" {
+		t.Errorf("cookie = %q agent = %q, want the session with the built-in agent", strings.ReplaceAll(gotCookie, "sk-ant-sid-z", "<key>"), gotUA)
+	}
+	if !errors.Is(err, usage.ErrChallengeNoClearance) || errors.Is(err, usage.ErrClearanceRefused) {
+		t.Errorf("err = %v, want a challenge that got no clearance", err)
+	}
+}

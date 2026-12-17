@@ -1619,6 +1619,16 @@ treated as a credential and redacted from CLI, MCP, and API configuration views.
 The clearance is short-lived, so repeat setup if source health later reports
 that Claude's bot check refused it.
 
+A `cf_clearance` is sent only with the User-Agent of the browser it came
+from, since Cloudflare refuses it under any other. For a Chromium browser
+(Chrome, Arc, Brave, Edge, Chromium) TokenOps builds that agent from the
+browser's bundled Chromium framework version, not the app's own version (Arc's
+app is 1.x; its engine is a current Chromium), with Edge's `Edg/` token; for
+Firefox, from Firefox's version. It reads the app in `/Applications`. When it
+cannot tell a browser's agent, it does not send that browser's clearance with
+its built-in Chrome agent: setup says the clearance was found but not sent and
+why, and `--paste-request` carries the browser's own agent instead.
+
 Before it checks the session, setup prints what it sends besides the key,
 without any value: whether a `cf_clearance` cookie was found and where (the
 browser, or the copied request), when the browser last set it (Chromium

@@ -69,6 +69,10 @@ type Session struct {
 	UserAgent string
 	// Browser names where it came from, for logs.
 	Browser string
+	// ClearanceWithheld says why the browser's clearance is not sent,
+	// empty when it is: TokenOps could not tell the User-Agent that
+	// browser sends, and Cloudflare refuses a clearance under any other.
+	ClearanceWithheld string
 }
 
 // Poller wraps the cookie-auth claude.ai client with a tick loop and
@@ -98,6 +102,10 @@ type Poller struct {
 	// expiredLogged holds the expiry warning to one line until a reading
 	// succeeds or the browser's cookie store changes.
 	expiredLogged bool
+	// withheld is why the last session read from the browser went without
+	// its clearance, and withheldFrom the browser; empty when it went with
+	// it.
+	withheld, withheldFrom string
 }
 
 func NewPoller(bus events.Bus, opts PollerOptions) *Poller {
@@ -182,6 +190,10 @@ func (p *Poller) refreshCookies(ctx context.Context) bool {
 		p.staleStamp = stamp
 		return false
 	}
+	p.withheld, p.withheldFrom = s.ClearanceWithheld, s.Browser
+	if s.ClearanceWithheld != "" {
+		p.opts.Logger.Warn(withheldMessage(s.Browser), "reason", s.ClearanceWithheld)
+	}
 	cur := p.client.Session()
 	changed := s.Key != cur.Key || s.Clearance != cur.Clearance
 	p.client.SetSession(s)
@@ -226,6 +238,30 @@ func (p *Poller) expiredMessage() string {
 // refusedRequest reports whether err is the kind a fresh cookie fixes.
 func refusedRequest(err error) bool {
 	return errors.Is(err, ErrBotCheck) || errors.Is(err, ErrUnauthorized)
+}
+
+// withheldMessage says that browser's clearance is held back, and what
+// sends it with the browser's own agent instead.
+func withheldMessage(browser string) string {
+	if browser == "" {
+		browser = "the browser"
+	} else {
+		browser += "'s"
+	}
+	return "claude-usage-meter: not sending " + browser + " cf_clearance: TokenOps cannot tell the User-Agent it was issued to, " +
+		"and Cloudflare refuses it under any other; run `tokenops vendor-usage setup claude-subscription --paste-request` " +
+		"(Copy as cURL), which carries the browser's own"
+}
+
+// refusal words a 403 for the daemon log: a challenge that got no
+// clearance because the browser's was withheld says so, not "open
+// claude.ai", which would set a clearance that is withheld again.
+func (p *Poller) refusal(err error) string {
+	if p.withheld != "" && errors.Is(err, ErrChallengeNoClearance) {
+		return "claude-usage-meter: Cloudflare's bot check refused the request; " +
+			strings.TrimPrefix(withheldMessage(p.withheldFrom), "claude-usage-meter: ")
+	}
+	return refusalMessage(err)
 }
 
 // refusalMessage words a 403 for the daemon log by what refused it, or
@@ -277,7 +313,7 @@ func (p *Poller) scan(ctx context.Context) {
 				p.logExpired(err)
 				return
 			}
-			if msg := refusalMessage(err); msg != "" {
+			if msg := p.refusal(err); msg != "" {
 				p.opts.Logger.Warn(msg, "err", err)
 				return
 			}
@@ -294,7 +330,7 @@ func (p *Poller) scan(ctx context.Context) {
 	}
 	if err != nil {
 		p.recordErr(err)
-		if msg := refusalMessage(err); msg != "" {
+		if msg := p.refusal(err); msg != "" {
 			p.opts.Logger.Warn(msg, "err", err)
 			return
 		}

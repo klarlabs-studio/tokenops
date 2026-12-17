@@ -96,6 +96,10 @@ func TestClientClassifiesA403(t *testing.T) {
 			defer srv.Close()
 			c := NewClient("sk-ant-sid-secret")
 			c.BaseURL, c.Clearance = srv.URL, tc.clearance
+			if tc.clearance != "" {
+				// A clearance is only sent with its browser's agent.
+				c.UserAgent = "Mozilla/5.0 Chrome/159.0.0.0"
+			}
 
 			_, err := c.Usage(context.Background(), "org-1")
 			if !errors.Is(err, tc.want) {
