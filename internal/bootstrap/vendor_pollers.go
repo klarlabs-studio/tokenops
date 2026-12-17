@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/capability/usagemeter"
 	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/accounts"
@@ -259,22 +260,17 @@ func browserSessionSource(cfg config.ClaudeUsageMeterConfig, keychainDisabled bo
 	if !cfg.FromBrowser || strings.EqualFold(cfg.Browser, config.BrowserNone) {
 		return nil
 	}
-	secret := browsercookie.QuietSecret()
-	if keychainDisabled {
-		secret = browsercookie.DisabledSecret()
-	}
 	return func(ctx context.Context) (claudeusagemeter.Session, error) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return claudeusagemeter.Session{}, err
-		}
-		cookies, browser, err := browsercookie.FindMany(ctx, home, "claude.ai", []string{"sessionKey", "cf_clearance"}, cfg.Browser, secret)
+		// A zero wait reads quietly, as setup's own read does when nobody
+		// is there to answer a prompt; the clearance travels only with the
+		// agent of the browser it came from.
+		s, err := usagemeter.FromBrowser(ctx, cfg.Browser, 0, keychainDisabled)
 		if err != nil {
 			return claudeusagemeter.Session{}, err
 		}
 		return claudeusagemeter.Session{
-			Key: cookies["sessionKey"], Clearance: cookies["cf_clearance"],
-			UserAgent: browser.UserAgent(), Browser: browser.Name,
+			Key: s.Key, Clearance: s.Clearance, UserAgent: s.UserAgent, Browser: s.Browser,
+			ClearanceWithheld: s.ClearanceWithheld,
 		}, nil
 	}
 }

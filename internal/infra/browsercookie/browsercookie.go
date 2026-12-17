@@ -28,7 +28,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -63,20 +62,33 @@ type Browser struct {
 	keychainService string
 	keychainAccount string
 	// app is the application bundle, read for the browser's version so a
-	// request can carry its User-Agent. Empty for Firefox.
+	// request can carry its User-Agent.
 	app string
+	// framework is the Chromium framework under Contents/Frameworks whose
+	// version is the engine's, which the agent names: an app's own version
+	// can follow another scheme (Arc's is 1.x). Empty reads the app's own
+	// version (Firefox).
+	framework string
+	// agent is the shape of the User-Agent the browser sends.
+	agent agentKind
 	// firefox selects the Firefox profile layout and schema.
 	firefox bool
 }
 
 // Known browsers, in the order they are tried.
 var known = []Browser{
-	{Name: "Chrome", dir: "Library/Application Support/Google/Chrome", keychainService: "Chrome Safe Storage", keychainAccount: "Chrome", app: "/Applications/Google Chrome.app"},
-	{Name: "Arc", dir: "Library/Application Support/Arc/User Data", keychainService: "Arc Safe Storage", keychainAccount: "Arc", app: "/Applications/Arc.app"},
-	{Name: "Brave", dir: "Library/Application Support/BraveSoftware/Brave-Browser", keychainService: "Brave Safe Storage", keychainAccount: "Brave", app: "/Applications/Brave Browser.app"},
-	{Name: "Edge", dir: "Library/Application Support/Microsoft Edge", keychainService: "Microsoft Edge Safe Storage", keychainAccount: "Microsoft Edge", app: "/Applications/Microsoft Edge.app"},
-	{Name: "Chromium", dir: "Library/Application Support/Chromium", keychainService: "Chromium Safe Storage", keychainAccount: "Chromium", app: "/Applications/Chromium.app"},
-	{Name: "Firefox", dir: "Library/Application Support/Firefox/Profiles", firefox: true},
+	{Name: "Chrome", dir: "Library/Application Support/Google/Chrome", keychainService: "Chrome Safe Storage", keychainAccount: "Chrome",
+		app: "/Applications/Google Chrome.app", framework: "Google Chrome Framework.framework"},
+	{Name: "Arc", dir: "Library/Application Support/Arc/User Data", keychainService: "Arc Safe Storage", keychainAccount: "Arc",
+		app: "/Applications/Arc.app", framework: "ArcCore.framework"},
+	{Name: "Brave", dir: "Library/Application Support/BraveSoftware/Brave-Browser", keychainService: "Brave Safe Storage", keychainAccount: "Brave",
+		app: "/Applications/Brave Browser.app", framework: "Brave Browser Framework.framework"},
+	{Name: "Edge", dir: "Library/Application Support/Microsoft Edge", keychainService: "Microsoft Edge Safe Storage", keychainAccount: "Microsoft Edge",
+		app: "/Applications/Microsoft Edge.app", framework: "Microsoft Edge Framework.framework", agent: agentEdge},
+	{Name: "Chromium", dir: "Library/Application Support/Chromium", keychainService: "Chromium Safe Storage", keychainAccount: "Chromium",
+		app: "/Applications/Chromium.app", framework: "Chromium Framework.framework"},
+	{Name: "Firefox", dir: "Library/Application Support/Firefox/Profiles", firefox: true,
+		app: "/Applications/Firefox.app", agent: agentFirefox},
 }
 
 // Names lists the browsers this package can read, for help text.
@@ -161,35 +173,6 @@ func Header(cookies map[string]string, names []string) string {
 		}
 	}
 	return strings.Join(parts, "; ")
-}
-
-// UserAgent is the User-Agent this browser sends, or "" when it cannot be
-// determined. Cloudflare binds its clearance cookie to the agent string it
-// was issued to, so a request carrying that cookie has to match.
-func (b Browser) UserAgent() string {
-	if b.firefox || b.app == "" {
-		return ""
-	}
-	out, err := exec.Command("plutil", "-extract", "CFBundleShortVersionString", "raw", "-o", "-", //nolint:gosec // fixed argv, app path from the table above
-		filepath.Join(b.app, "Contents", "Info.plist")).Output()
-	if err != nil {
-		return ""
-	}
-	return chromiumUserAgent(strings.TrimSpace(string(out)))
-}
-
-// chromiumUserAgent renders the agent string Chromium browsers send: the
-// major version only, with the rest zeroed, as Chrome does.
-func chromiumUserAgent(version string) string {
-	major := version
-	if i := strings.Index(version, "."); i > 0 {
-		major = version[:i]
-	}
-	if major == "" {
-		return ""
-	}
-	return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
-		"Chrome/" + major + ".0.0.0 Safari/537.36"
 }
 
 // Find returns the named cookie for host from the first browser that has

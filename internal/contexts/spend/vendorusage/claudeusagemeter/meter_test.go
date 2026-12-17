@@ -644,3 +644,35 @@ func TestUsageKeepsReadableLimitsBesideMalformedOnes(t *testing.T) {
 		t.Errorf("unrecognised %v, want the null, string and boolean entries", u.Unrecognised)
 	}
 }
+
+// A browser whose User-Agent TokenOps cannot tell has its clearance held
+// back, since Cloudflare refuses it under any other agent. The log says so
+// and why, rather than telling the operator to load claude.ai for a
+// clearance the browser already has (#1099).
+func TestPollerSaysWhyABrowsersClearanceIsWithheld(t *testing.T) {
+	server := &fakeMeter{orgs: sampleOrgs, usage: map[string]string{"org-abc": windowedUsage}, want: "never-supplied"}
+	var logs strings.Builder
+	p := NewPoller(&captureBus{}, PollerOptions{
+		SessionKey: "sk-ant-sid-old",
+		OrgID:      "org-abc",
+		NewClient:  server.client,
+		Interval:   time.Hour,
+		Logger:     slog.New(slog.NewTextHandler(&logs, nil)),
+		Cookies: func(context.Context) (Session, error) {
+			return Session{Key: "sk-ant-sid-new", Browser: "Arc",
+				ClearanceWithheld: "cannot tell the User-Agent this browser sends: Arc: no ArcCore.framework"}, nil
+		},
+	})
+	if err := p.ensureClient(); err != nil {
+		t.Fatal(err)
+	}
+	p.scan(context.Background())
+	for _, w := range []string{"not sending Arc's cf_clearance", "no ArcCore.framework", "--paste-request"} {
+		if !strings.Contains(logs.String(), w) {
+			t.Errorf("log omits %q:\n%s", w, logs.String())
+		}
+	}
+	if strings.Contains(logs.String(), "open claude.ai once") {
+		t.Errorf("log sends the operator to renew a clearance that was withheld:\n%s", logs.String())
+	}
+}

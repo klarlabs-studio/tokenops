@@ -348,6 +348,9 @@ type browserSession struct {
 	// clearanceUpdated is when the browser last wrote the clearance,
 	// where its store records that; zero otherwise.
 	clearanceUpdated time.Time
+	// clearanceWithheld says why the browser's clearance is not sent:
+	// TokenOps could not tell the User-Agent it is bound to.
+	clearanceWithheld string
 }
 
 // cookieSetupKey gets the session key without making the operator handle it
@@ -378,7 +381,7 @@ func cookieSetupKey(cmd *cobra.Command, opts cookieSetupOptions) (browserSession
 			switch {
 			case err == nil:
 				return browserSession{key: s.Key, clearance: s.Clearance, userAgent: s.UserAgent, browser: s.Browser,
-					clearanceUpdated: s.ClearanceUpdated}, nil
+					clearanceUpdated: s.ClearanceUpdated, clearanceWithheld: s.ClearanceWithheld}, nil
 			case errors.Is(err, usagemeter.ErrNotFound):
 				fmt.Fprintln(out, "No claude.ai session found in a local browser — sign in there, or paste the key below.")
 			default:
@@ -506,6 +509,13 @@ func tellApart(s browserSession, where string) string {
 
 func noClearanceAdvice(s browserSession, where string) string {
 	switch {
+	case s.clearanceWithheld != "":
+		return where + "'s cf_clearance was not sent: " + s.clearanceWithheld + ".\n  " +
+			"Cloudflare binds it to that browser's User-Agent and refuses it under any other, so loading claude.ai would not help. " +
+			"Run this again with --paste-request (Copy as cURL from claude.ai in " + where + "'s developer tools), which carries the browser's own"
+	case s.clearance != "" && s.userAgent == "":
+		return "the copied request's cf_clearance was not sent: it carried no User-Agent header, and Cloudflare refuses a clearance under any agent " +
+			"but its browser's; copy the request again with all its headers, then run this again"
 	case s.browser != "":
 		return "open https://claude.ai in " + where + " — one page load renews its clearance — then run this again"
 	case s.copied:
@@ -539,6 +549,13 @@ func sentReport(s browserSession, now time.Time) string {
 	var b strings.Builder
 	b.WriteString("Sending claude.ai the session key with (values not shown):\n")
 	switch {
+	case s.clearanceWithheld != "":
+		fmt.Fprintf(&b, "  cf_clearance: found in %s, not sent: %s; Cloudflare binds it to that browser's User-Agent and refuses it under any other\n",
+			sourceName(s), s.clearanceWithheld)
+	case s.clearance != "" && s.userAgent == "":
+		// The client sends no clearance beside its built-in agent.
+		fmt.Fprintf(&b, "  cf_clearance: found in %s, not sent: there is no User-Agent from %s to send it with, and Cloudflare refuses it under any other\n",
+			sourceName(s), sourceName(s))
 	case s.clearance != "" && !s.clearanceUpdated.IsZero():
 		fmt.Fprintf(&b, "  cf_clearance: found in %s, last set %s ago\n", sourceName(s), agoWords(now.Sub(s.clearanceUpdated)))
 	case s.clearance != "":

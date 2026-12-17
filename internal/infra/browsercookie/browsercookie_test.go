@@ -319,20 +319,6 @@ func addChromiumCookie(t *testing.T, path, secret, host, name, value string) {
 	}
 }
 
-// The clearance cookie is bound to the User-Agent it was issued to, so the
-// request has to carry that browser's own.
-func TestUserAgentNamesTheBrowser(t *testing.T) {
-	ua := chromiumUserAgent("141.0.7390.55")
-	for _, want := range []string{"Mozilla/5.0", "Chrome/141.0.0.0", "Safari/537.36"} {
-		if !strings.Contains(ua, want) {
-			t.Errorf("user agent %q missing %q", ua, want)
-		}
-	}
-	if strings.Contains(ua, "7390") {
-		t.Errorf("user agent leaks the build number, which Chrome does not send: %q", ua)
-	}
-}
-
 // An operator who just typed the setup command needs time to find the
 // dialog: fifteen seconds sent a working setup down the paste path.
 // Nothing unattended waits at all; it reads quietly.

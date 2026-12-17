@@ -31,7 +31,8 @@ type Client struct {
 	Clearance string
 	// UserAgent is that browser's own agent string. Empty falls back to a
 	// plain Chrome string, which passes on its own only when the bot
-	// check is not asking.
+	// check is not asking, and Clearance is then not sent: Cloudflare
+	// refuses it under any agent but its browser's.
 	UserAgent string
 	// BrowserHeaders contains only the non-secret client-hint and fetch
 	// metadata allowlisted by the copied-request importer.
@@ -98,8 +99,9 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		return nil, fmt.Errorf("claude-usage-meter: build request: %w", err)
 	}
 	req.AddCookie(&http.Cookie{Name: "sessionKey", Value: c.SessionKey})
-	if c.Clearance != "" {
-		req.AddCookie(&http.Cookie{Name: "cf_clearance", Value: c.Clearance})
+	clearance := c.sentClearance()
+	if clearance != "" {
+		req.AddCookie(&http.Cookie{Name: "cf_clearance", Value: clearance})
 	}
 	for name, value := range c.BrowserCookies {
 		if allowedBrowserCookie(name) && value != "" {
@@ -131,7 +133,7 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		snippet := errbody.Read(resp.Body)
 		if resp.StatusCode == http.StatusForbidden {
-			return nil, forbidden(path, resp.Header, snippet, c.Clearance != "")
+			return nil, forbidden(path, resp.Header, snippet, clearance != "")
 		}
 		return nil, fmt.Errorf("claude-usage-meter: %s: %s", path, errbody.Status(resp.StatusCode, snippet))
 	}
@@ -207,6 +209,17 @@ func isFirewallBlock(body []byte) bool {
 	return strings.Contains(b, "sorry, you have been blocked") ||
 		strings.Contains(b, "<title>attention required") ||
 		strings.Contains(b, "used cloudflare to restrict access")
+}
+
+// sentClearance is the clearance the request carries: none without the
+// agent of the browser it came from. Cloudflare binds a clearance to that
+// agent, so beside the built-in one it is refused, and the refusal would
+// read as a stale clearance rather than a missing agent (#1099).
+func (c *Client) sentClearance() string {
+	if c.UserAgent == "" {
+		return ""
+	}
+	return c.Clearance
 }
 
 // Session implements usage.SessionClient.

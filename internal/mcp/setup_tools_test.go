@@ -216,7 +216,8 @@ func TestMeterSetupToolNamesEachRefusal(t *testing.T) {
 		{name: "challenge without clearance", body: challenge, code: "bot_check",
 			header: map[string]string{"Cf-Mitigated": "challenge"},
 			hint:   []string{"no cf_clearance", "vendor-usage setup claude-subscription"}},
-		{name: "clearance refused", config: "    clearance: cf-stored-secret\n", body: challenge, code: "clearance_refused",
+		{name: "clearance refused", config: "    clearance: cf-stored-secret\n    user_agent: Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36\n",
+			body: challenge, code: "clearance_refused",
 			header: map[string]string{"Cf-Mitigated": "challenge"},
 			hint:   []string{"stale", "load claude.ai once", "If that does not help", "for this client or network", "VPN or proxy", "TLS fingerprint", "--paste-request"},
 			absent: []string{"missing or expired", "cf-stored-secret"}},
@@ -260,9 +261,11 @@ func TestMeterSetupToolNamesEachRefusal(t *testing.T) {
 }
 
 // Running setup again on a meter connected from a browser keeps it that
-// way: the stored clearance and browser go with the stored key.
+// way: the stored clearance, its agent and browser go with the stored key.
+// A clearance is sent only with its browser's agent (#1099).
 func TestMeterSetupToolRerunKeepsTheBrowserSession(t *testing.T) {
-	f := newSetupFixture(t, "vendor_usage:\n  claude_usage_meter:\n    session_key: sk-ant-sid-stored\n    clearance: cf-stored\n    from_browser: true\n    browser: Arc\n")
+	f := newSetupFixture(t, "vendor_usage:\n  claude_usage_meter:\n    session_key: sk-ant-sid-stored\n    clearance: cf-stored\n"+
+		"    user_agent: Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36\n    from_browser: true\n    browser: Arc\n")
 	f.baseURL = meterStubSeeing(t, http.StatusOK, &f.cookies)
 	callTool(t, f.server(), "tokenops_vendor_usage_setup", map[string]any{})
 	m := f.config().VendorUsage.ClaudeUsageMeter
