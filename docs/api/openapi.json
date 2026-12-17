@@ -5083,6 +5083,7 @@
                                 "type": "object"
                               },
                               "spend_pct": {
+                                "description": "Percent of spend_limit_usd spent. Present whenever spend_limit_usd \u003e 0 (0 included); otherwise sent only when not 0.",
                                 "type": "number"
                               },
                               "spend_read_at": {
@@ -6410,6 +6411,7 @@
                             "type": "object"
                           },
                           "spend_pct": {
+                            "description": "Percent of spend_limit_usd spent. Present whenever spend_limit_usd \u003e 0 (0 included); otherwise sent only when not 0.",
                             "type": "number"
                           },
                           "spend_read_at": {

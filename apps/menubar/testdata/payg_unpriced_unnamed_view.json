@@ -1,0 +1,22 @@
+{
+ "glance": {
+  "plan_headroom": {
+   "reports": [
+    {
+     "plan_name": "pay-as-you-go",
+     "provider": "fireworks",
+     "spend_is_plan": true,
+     "spend_source": "vendor",
+     "spend_limit_usd": 100,
+     "spend_pct": 0
+    }
+   ]
+  }
+ },
+ "costs": {
+  "fireworks": {
+   "today": {"tokens": 7000000, "cost_usd": 0, "api_equivalent_usd": 0, "requests": 120, "unpriced_requests": 120},
+   "last_30_days": {"tokens": 7500000, "cost_usd": 0, "api_equivalent_usd": 0, "requests": 130, "unpriced_requests": 130}
+  }
+ }
+}

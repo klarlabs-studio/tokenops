@@ -1,0 +1,87 @@
+{
+ "glance": {
+  "plan_headroom": {
+   "reports": [
+    {
+     "plan_name": "pay-as-you-go",
+     "display": "Pay as you go (spend limit)",
+     "provider": "fireworks",
+     "overage_risk": "low",
+     "signal_quality": {
+      "level": "high",
+      "source": "fireworks_api"
+     },
+     "spend_is_plan": true,
+     "spend_source": "vendor",
+     "spend_scope": "user",
+     "spend_limit_usd": 100,
+     "spend_pct": 0,
+     "spend_resets_at": "2027-01-01T00:00:00Z"
+    }
+   ]
+  }
+ },
+ "costs": {
+  "fireworks": {
+   "today": {
+    "tokens": 7000000,
+    "cost_usd": 0,
+    "api_equivalent_usd": 0,
+    "requests": 120,
+    "unpriced_requests": 120,
+    "unpriced_models": [
+     {
+      "model": "accounts/fireworks/models/m1",
+      "requests": 49
+     },
+     {
+      "model": "accounts/fireworks/models/m2",
+      "requests": 48
+     },
+     {
+      "model": "accounts/fireworks/models/m3",
+      "requests": 47
+     },
+     {
+      "model": "accounts/fireworks/models/m4",
+      "requests": 46
+     },
+     {
+      "model": "accounts/fireworks/models/m5",
+      "requests": 45
+     }
+    ]
+   },
+   "last_30_days": {
+    "tokens": 7500000,
+    "cost_usd": 0,
+    "api_equivalent_usd": 0,
+    "requests": 130,
+    "unpriced_requests": 130,
+    "unpriced_models": [
+     {
+      "model": "accounts/fireworks/models/m1",
+      "requests": 49
+     },
+     {
+      "model": "accounts/fireworks/models/m2",
+      "requests": 48
+     },
+     {
+      "model": "accounts/fireworks/models/m3",
+      "requests": 47
+     },
+     {
+      "model": "accounts/fireworks/models/m4",
+      "requests": 46
+     },
+     {
+      "model": "accounts/fireworks/models/m5",
+      "requests": 45
+     }
+    ]
+   },
+   "top_model": "accounts/fireworks/models/qwen9-coder"
+  }
+ }
+}
