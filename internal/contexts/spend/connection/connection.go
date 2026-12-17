@@ -85,8 +85,8 @@ type Inputs struct {
 	Installed map[string][]string
 	// SignIns is, per provider, whether another application's sign-in its
 	// descriptor reads is on this machine, found without reading it. An
-	// app-login source is offered only when it is; otherwise the next way
-	// in is.
+	// app-login source, or a key only that sign-in holds, is offered only
+	// when it is; otherwise the next way in is.
 	SignIns map[string]bool
 	// Sources are the plan sources' states, by tag; a source absent is
 	// off with nothing known.
@@ -251,7 +251,8 @@ func classifyOne(d providers.Descriptor, in Inputs, sources map[string]Source) (
 		c.Summary = d.DisplayName + " — connected, waiting for the first reading"
 	default:
 		a, ok := d.ConnectActionIf(func(src providers.Source) bool {
-			return src.Credential != providers.AppLogin || in.SignIns[id]
+			needsSignIn := src.Credential == providers.AppLogin || src.KeyFromAppLogin
+			return !needsSignIn || in.SignIns[id]
 		})
 		if !ok {
 			// Nothing else connects it: say the app login, as before.

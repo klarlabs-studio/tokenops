@@ -2136,7 +2136,8 @@ turned on without asking; what is listed needs you.
 | Copilot | `~/.copilot`, `$XDG_CONFIG_HOME/github-copilot` | `tokenops vendor-usage enable github-copilot` | nothing to paste: the sign-in the Copilot IDE plugin or CLI keeps |
 | Fireworks | `~/.nexus` | `tokenops vendor-usage enable fireworks` | Nexus CLI's sign-in, or `FIREWORKS_API_KEY` for the daemon |
 | Antigravity, Kiro | their apps, `kiro-cli` | `tokenops vendor-usage setup <id> --use-app-login` | your yes to read the app's own sign-in; setup shows exactly what first |
-| Windsurf, Augment, Amp, Factory, Codebuff, Kilo, ClinePass, Grok, Muse Code, Nous Portal | their apps, directories or CLIs | `tokenops vendor-usage setup <id>` | the key or browser session `setup` asks for |
+| Grok | `Grok.app`, `~/.grok` | `tokenops vendor-usage setup grok` | your grok.com browser session: sign in at grok.com in a browser, the same account and credit window as the Grok app, whose own sign-in is not read; with the Grok CLI signed in, its token instead |
+| Windsurf, Augment, Amp, Factory, Codebuff, Kilo, ClinePass, Muse Code, Nous Portal | their apps, directories or CLIs | `tokenops vendor-usage setup <id>` | the key or browser session `setup` asks for |
 | Every other provider in [the registry](../providers.md) | requests in the event log | `tokenops vendor-usage setup <id>` | an API key, a browser session or your cloud credentials, as `setup` says |
 
 Where the tool's own sign-in is what connects it (Cursor's desktop app,

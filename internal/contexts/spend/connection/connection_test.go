@@ -2,6 +2,7 @@ package connection
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -278,4 +279,56 @@ func find(cs []Connection, provider string) (Connection, bool) {
 		}
 	}
 	return Connection{}, false
+}
+
+// The Grok app on a Mac is Grok in use (issue #1093). Its own sign-in is
+// not readable, and the Grok CLI's token is not something its operator
+// has, so the hint is the grok.com browser session; once the CLI's
+// sign-in is on the machine, the CLI's token is offered first again.
+func TestGrokDesktopAppIsSuggested(t *testing.T) {
+	app := map[string][]string{"grok": {"/Applications/Grok.app"}}
+	tests := []struct {
+		name                 string
+		in                   Inputs
+		listed               bool
+		source, needs, where string
+	}{
+		{
+			name: "app installed, no CLI sign-in: the grok.com session", listed: true,
+			in:     Inputs{Installed: app},
+			source: "grok-web", needs: "your browser session on grok.com", where: "sign in there in your browser first",
+		},
+		{
+			name: "app installed and the CLI signed in: the CLI's token", listed: true,
+			in:     Inputs{Installed: app, SignIns: map[string]bool{"grok": true}},
+			source: "grok-account", needs: "the Grok CLI's sign-in token",
+		},
+		{name: "no app, no use: not listed", in: Inputs{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.in.Now = now
+			got, ok := find(Classify(tt.in), "grok")
+			if !tt.listed {
+				if ok {
+					t.Fatalf("listed as %+v, want not listed", got)
+				}
+				return
+			}
+			if !ok || got.State != NotConnected || got.Action == nil {
+				t.Fatalf("got %+v (listed %v), want not connected with an action", got, ok)
+			}
+			a := got.Action
+			if a.Source != tt.source || a.Command != "tokenops vendor-usage setup grok" ||
+				!strings.Contains(a.Needs, tt.needs) || !strings.Contains(a.Where, tt.where) || a.Grant {
+				t.Errorf("action = %+v, want source %s, setup grok, needs ~%q, where ~%q", a, tt.source, tt.needs, tt.where)
+			}
+			if got.Summary != "Grok — installed, plan not read" {
+				t.Errorf("summary = %q", got.Summary)
+			}
+			if d := Detected([]Connection{got}); len(d) != 1 {
+				t.Errorf("Detected = %v, want Grok under Also in use", d)
+			}
+		})
+	}
 }

@@ -89,3 +89,16 @@ func TestPresenceProbesAreCheap(t *testing.T) {
 		}
 	}
 }
+
+// A key only another application's sign-in holds is an API key read with
+// that sign-in: the source lists the sign-in it comes from.
+func TestKeyFromAppLoginNamesItsSignIn(t *testing.T) {
+	for _, d := range All() {
+		for _, s := range d.Sources {
+			if s.KeyFromAppLogin && (s.Credential != APIKey || len(s.AppLogins) == 0) {
+				t.Errorf("%s/%s: KeyFromAppLogin on a %v source with %d app logins, want an API key read with an app login",
+					d.ID, s.Tag, s.Credential, len(s.AppLogins))
+			}
+		}
+	}
+}
