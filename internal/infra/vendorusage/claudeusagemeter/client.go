@@ -130,11 +130,8 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		snippet := errbody.Read(resp.Body)
-		if resp.StatusCode == http.StatusForbidden && isBotCheck(snippet) {
-			return nil, fmt.Errorf("%w (%s)", usage.ErrBotCheck, path)
-		}
-		if resp.StatusCode == http.StatusForbidden && isExpiredSession(snippet) {
-			return nil, usage.ErrUnauthorized
+		if resp.StatusCode == http.StatusForbidden {
+			return nil, forbidden(path, resp.Header, snippet, c.Clearance != "")
 		}
 		return nil, fmt.Errorf("claude-usage-meter: %s: %s", path, errbody.Status(resp.StatusCode, snippet))
 	}
@@ -166,12 +163,50 @@ func isExpiredSession(body []byte) bool {
 	return strings.Contains(string(body), `"account_session_invalid"`)
 }
 
-// isBotCheck recognises Cloudflare's interstitial, which arrives as a 403
-// carrying an HTML challenge page rather than an API error.
-func isBotCheck(body []byte) bool {
+// forbidden classifies a 403 by what refused it, each with its own fix:
+// Cloudflare's challenge (split by whether a cf_clearance cookie was sent),
+// Cloudflare's firewall, an expired session, or anything else. A bare
+// mention of Cloudflare classifies nothing: every response through it says
+// so, including claude.ai's own API errors.
+func forbidden(path string, header http.Header, body []byte, clearanceSent bool) error {
+	switch {
+	case isChallenge(header, nil):
+		return challengeRefusal(path, clearanceSent)
+	case isExpiredSession(body):
+		return usage.ErrUnauthorized
+	case isFirewallBlock(body):
+		return fmt.Errorf("%w (%s)", usage.ErrCloudflareBlocked, path)
+	case isChallenge(nil, body):
+		return challengeRefusal(path, clearanceSent)
+	}
+	return fmt.Errorf("%w (%s): %s", usage.ErrForbidden, path, errbody.Status(http.StatusForbidden, body))
+}
+
+func challengeRefusal(path string, clearanceSent bool) error {
+	if clearanceSent {
+		return fmt.Errorf("%w (%s)", usage.ErrClearanceRefused, path)
+	}
+	return fmt.Errorf("%w (%s)", usage.ErrChallengeNoClearance, path)
+}
+
+// isChallenge recognises Cloudflare's challenge: the cf-mitigated header it
+// sets on a challenge response, or the "Just a moment..." interstitial.
+func isChallenge(header http.Header, body []byte) bool {
+	if strings.EqualFold(strings.TrimSpace(header.Get("Cf-Mitigated")), "challenge") {
+		return true
+	}
 	b := strings.ToLower(string(body))
-	return strings.Contains(b, "just a moment") || strings.Contains(b, "cf-browser-verification") ||
-		strings.Contains(b, "cloudflare")
+	return strings.Contains(b, "just a moment...") || strings.Contains(b, "cf-browser-verification")
+}
+
+// isFirewallBlock recognises Cloudflare's block pages: the WAF's "Sorry, you
+// have been blocked" (titled "Attention Required! | Cloudflare") and the
+// error 1020 page of a firewall rule.
+func isFirewallBlock(body []byte) bool {
+	b := strings.ToLower(string(body))
+	return strings.Contains(b, "sorry, you have been blocked") ||
+		strings.Contains(b, "<title>attention required") ||
+		strings.Contains(b, "used cloudflare to restrict access")
 }
 
 // Session implements usage.SessionClient.

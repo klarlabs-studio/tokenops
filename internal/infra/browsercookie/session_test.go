@@ -2,11 +2,13 @@ package browsercookie
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // chromeHome makes a fake home with one Chrome profile whose cookie store
@@ -151,5 +153,62 @@ func TestFindSessionThatDoesNotDecryptSaysSo(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "Chrome") {
 		t.Errorf("err %q does not name the browser", err)
+	}
+}
+
+// A Chromium store records when each cookie was last written; the session
+// carries it so setup can say how old the clearance is. A store without the
+// column (older Chromium) leaves it unknown rather than guessed.
+func TestFindSessionReportsWhenACookieWasLastWritten(t *testing.T) {
+	const secret = "keychain-secret"
+	written := time.Date(2026, 12, 17, 13, 40, 0, 0, time.UTC)
+	cases := []struct {
+		name   string
+		column bool
+		want   time.Time
+	}{
+		{name: "recorded", column: true, want: written},
+		{name: "not recorded", column: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := chromeHome(t, secret, [][3]string{
+				{".claude.ai", "sessionKey", "sk"},
+				{".claude.ai", "cf_clearance", "clearance"},
+			})
+			if tc.column {
+				store := filepath.Join(home, "Library/Application Support/Google/Chrome/Default/Cookies")
+				db, err := sql.Open("sqlite", "file:"+store)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = db.Close() }()
+				if _, err := db.Exec(`ALTER TABLE cookies ADD COLUMN last_update_utc INTEGER NOT NULL DEFAULT 0`); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.Exec(`UPDATE cookies SET last_update_utc = ? WHERE name = 'cf_clearance'`,
+					written.UnixMicro()+chromiumEpochOffset); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := FindSession(context.Background(), home, Session{
+				Hosts: []string{"claude.ai"}, Names: []string{"sessionKey", "cf_clearance"},
+			}, "", countingSecret(secret, new(int)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range got.Cookies {
+				switch c.Name {
+				case "cf_clearance":
+					if !c.Updated.Equal(tc.want) {
+						t.Errorf("cf_clearance updated = %v, want %v", c.Updated, tc.want)
+					}
+				case "sessionKey":
+					if !c.Updated.IsZero() {
+						t.Errorf("sessionKey updated = %v, want unknown (0 in the store)", c.Updated)
+					}
+				}
+			}
+		})
 	}
 }

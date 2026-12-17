@@ -228,6 +228,29 @@ func refusedRequest(err error) bool {
 	return errors.Is(err, ErrBotCheck) || errors.Is(err, ErrUnauthorized)
 }
 
+// refusalMessage words a 403 for the daemon log by what refused it, or
+// returns "" for an error that is no 403 refusal. Each class has its own
+// fix, and only a challenge without a clearance is fixed by a page load.
+func refusalMessage(err error) string {
+	switch {
+	case errors.Is(err, ErrChallengeNoClearance):
+		return "claude-usage-meter: Cloudflare's bot check refused the request, and no cf_clearance cookie was sent; open claude.ai once in the browser the session comes from, which sets one"
+	case errors.Is(err, ErrClearanceRefused):
+		return "claude-usage-meter: Cloudflare's bot check refused the cf_clearance cookie that was sent; " +
+			"it refuses one it considers stale while the browser still keeps it, which one load of claude.ai in the browser renews; " +
+			"if that does not help, it is refusing it for this client or network: a clearance is bound to the browser and connection that solved the challenge " +
+			"(a VPN or proxy only the browser uses, or this client's TLS fingerprint); " +
+			"run `tokenops vendor-usage setup claude-subscription --paste-request` (Copy as cURL) to tell the causes apart"
+	case errors.Is(err, ErrBotCheck):
+		return "claude-usage-meter: Cloudflare's bot check refused the request"
+	case errors.Is(err, ErrCloudflareBlocked):
+		return "claude-usage-meter: Cloudflare's firewall blocked the request; no cookie or page load clears that — it is this network or request, not the session"
+	case errors.Is(err, ErrForbidden):
+		return "claude-usage-meter: claude.ai refused the request (403), not as a Cloudflare challenge or block and not as an expired session"
+	}
+	return ""
+}
+
 func (p *Poller) scan(ctx context.Context) {
 	if p.client == nil {
 		if err := p.ensureClient(); err != nil {
@@ -254,6 +277,10 @@ func (p *Poller) scan(ctx context.Context) {
 				p.logExpired(err)
 				return
 			}
+			if msg := refusalMessage(err); msg != "" {
+				p.opts.Logger.Warn(msg, "err", err)
+				return
+			}
 			p.opts.Logger.Warn("claude-usage-meter: organizations lookup failed", "err", err)
 			return
 		}
@@ -267,8 +294,8 @@ func (p *Poller) scan(ctx context.Context) {
 	}
 	if err != nil {
 		p.recordErr(err)
-		if errors.Is(err, ErrBotCheck) {
-			p.opts.Logger.Warn("claude-usage-meter: bot check refused the request; open claude.ai in your browser once to renew it", "err", err)
+		if msg := refusalMessage(err); msg != "" {
+			p.opts.Logger.Warn(msg, "err", err)
 			return
 		}
 		if errors.Is(err, ErrUnauthorized) {
