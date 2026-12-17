@@ -31,6 +31,8 @@ type fakeSpendDaemon struct {
 	events []usageEvent
 	// queries are the since/until pairs asked for, in order.
 	queries []string
+	// failSpans fails every bounded read shorter than a day.
+	failSpans bool
 }
 
 func (f *fakeSpendDaemon) add(e usageEvent) {
@@ -60,6 +62,10 @@ func (f *fakeSpendDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.queries = append(f.queries, q.Get("since")+".."+q.Get("until"))
+	if f.failSpans && !until.IsZero() && until.Sub(since) < 24*time.Hour {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	var (
 		requests, tokens int64
 		unpriced         = map[string]int64{}
@@ -197,5 +203,56 @@ func TestLeftIsAlwaysAShare(t *testing.T) {
 		if got := left(used); got != want {
 			t.Errorf("left(%v) = %v, want %v", used, got, want)
 		}
+	}
+}
+
+// While the days before today are kept, the span between the instant they
+// end and the start of today's 24 hours is read on its own: a request in
+// it is in neither the kept days nor today, and was dropped from the 30
+// days for up to monthEvery after each read of them.
+func TestCostsKeepTheSpanBetweenTheKeptDaysAndToday(t *testing.T) {
+	at := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	f := &fakeSpendDaemon{}
+	f.add(usageEvent{at: at.Add(-24*time.Hour + 5*time.Minute), tokens: 5_000_000})
+	f.add(usageEvent{at: at.Add(-time.Hour), tokens: 1000})
+	m := menubarOver(t, f)
+	g := json.RawMessage(fireworksGlance)
+	first := m.costsAt(context.Background(), g, at)["fireworks"]
+	if first.Last30.Tokens != 5_001_000 {
+		t.Fatalf("at the read: 30 days = %d, want 5001000", first.Last30.Tokens)
+	}
+	later := m.costsAt(context.Background(), g, at.Add(9*time.Minute))["fireworks"]
+	if later.Today.Tokens != 1000 {
+		t.Fatalf("nine minutes on: today = %d, want 1000", later.Today.Tokens)
+	}
+	if later.Last30.Tokens != 5_001_000 || later.Last30Unread {
+		t.Errorf("nine minutes on: 30 days = %d (unread %v), want 5001000", later.Last30.Tokens, later.Last30Unread)
+	}
+	f.mu.Lock()
+	queries := strings.Join(f.queries, " ")
+	f.mu.Unlock()
+	want := at.Add(-24*time.Hour).Format(time.RFC3339Nano) + ".." + at.Add(9*time.Minute-24*time.Hour).Format(time.RFC3339Nano)
+	if !strings.Contains(queries, want) {
+		t.Errorf("the span %q was not read; read %q", want, queries)
+	}
+}
+
+// When the span cannot be read, the 30 days are marked unread rather than
+// shown short of it.
+func TestCostsMarkThe30DaysUnreadWhenTheSpanFails(t *testing.T) {
+	at := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	f := &fakeSpendDaemon{}
+	f.add(usageEvent{at: at.Add(-time.Hour), tokens: 1000})
+	m := menubarOver(t, f)
+	g := json.RawMessage(fireworksGlance)
+	if c := m.costsAt(context.Background(), g, at)["fireworks"]; c.Last30Unread {
+		t.Fatalf("first read unread: %+v", c)
+	}
+	f.mu.Lock()
+	f.failSpans = true
+	f.mu.Unlock()
+	c := m.costsAt(context.Background(), g, at.Add(9*time.Minute))["fireworks"]
+	if !c.Last30Unread || c.Last30.Tokens != 0 || c.Today.Tokens != 1000 {
+		t.Errorf("cost = %+v, want today and the 30 days marked unread", c)
 	}
 }

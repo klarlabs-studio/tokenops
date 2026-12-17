@@ -288,7 +288,7 @@
     if (share(s30) > 0.02) {
       var named = (s30.unpriced_models || []).map(function (u) { return u.model; }).filter(Boolean);
       notes.push(Math.round(share(s30) * 100) + "% of requests use models without a list price yet" +
-        (named.length ? " (" + named.join(", ") + ")" : "") +
+        (named.length ? " (" + named.slice(0, 3).join(", ") + (named.length > 3 ? " and " + (named.length - 3) + " more" : "") + ")" : "") +
         (share(s30) > 0.5 ? (billed ? "; " + name(r.provider) + "'s own bill above is what they cost." : ".") : ", left out of the $ figures."));
     }
     box.appendChild(el("div", "note", notes.join(" ")));

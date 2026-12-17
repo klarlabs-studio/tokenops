@@ -167,11 +167,13 @@ type menubar struct {
 	connects map[string]connectState
 }
 
-// monthCosts is a provider's 30 days before today, and when they were
-// read: earlier is the usage from 30 days before then up to 24 hours
-// before then, to which each refresh adds today's.
+// monthCosts is a provider's days before today as last read: earlier is
+// the usage from 30 days before at up to cutoff, 24 hours before at.
+// Each refresh adds the span from cutoff to the start of its own today,
+// and today.
 type monthCosts struct {
 	at       time.Time
+	cutoff   time.Time
 	earlier  spend
 	daily    []day
 	topModel string
@@ -611,12 +613,14 @@ func (m *menubar) costs(ctx context.Context, g json.RawMessage) map[string]costs
 	return m.costsAt(ctx, g, time.Now())
 }
 
-// costsAt is costs as of now. Today is the 24 hours to now, and the 30
-// days are the days before it up to that same instant plus today: both
-// tiles come from one summary at one boundary, so the 30 days always hold
-// today. Today is read on every refresh; the days before it, the heavier
-// read, are kept for monthEvery, which only leaves out up to monthEvery of
-// requests from 30 days ago, never today's.
+// costsAt is costs as of now. Today is the 24 hours to now. The 30 days
+// are three reads that meet exactly: the days before today as last read
+// (kept for monthEvery, the heavier read), the span from where those end
+// to the start of today (at most monthEvery long, read on every refresh)
+// and today. So the 30 days always hold today and every request since the
+// days before were read; they start up to monthEvery more than 30 days
+// back. When the span cannot be read the 30 days are marked unread rather
+// than shown short of it.
 func (m *menubar) costsAt(ctx context.Context, g json.RawMessage, now time.Time) map[string]costs {
 	var gv glanceView
 	if json.Unmarshal(g, &gv) != nil {
@@ -638,11 +642,17 @@ func (m *menubar) costsAt(ctx context.Context, g json.RawMessage, now time.Time)
 			}
 			c := costs{Today: today}
 			mc, ok := m.monthOf(provider, now)
-			if !ok {
+			var span spend
+			if ok && mc.cutoff.Before(dayStart) {
+				if span, err = m.daemon.spendIn(ctx, provider, mc.cutoff, dayStart); err != nil {
+					c.Last30Unread, ok = true, false
+					c.Daily, c.TopModel = mc.daily, mc.topModel
+				}
+			} else if !ok {
 				// The 30 days are the heavier read; when they fail, today
 				// is still worth showing.
 				earlier, err := m.daemon.spendIn(ctx, provider, now.Add(-30*24*time.Hour), dayStart)
-				mc = monthCosts{at: now, earlier: earlier}
+				mc = monthCosts{at: now, cutoff: dayStart, earlier: earlier}
 				// The chart and the top model are extras: a daemon without
 				// the series still shows the figures.
 				mc.daily, _ = m.daemon.daily(ctx, provider)
@@ -656,7 +666,7 @@ func (m *menubar) costsAt(ctx context.Context, g json.RawMessage, now time.Time)
 				}
 			}
 			if ok {
-				c.Last30, c.Daily, c.TopModel = mc.earlier.plus(today), mc.daily, mc.topModel
+				c.Last30, c.Daily, c.TopModel = mc.earlier.plus(span).plus(today), mc.daily, mc.topModel
 			}
 			mu.Lock()
 			out[provider] = c

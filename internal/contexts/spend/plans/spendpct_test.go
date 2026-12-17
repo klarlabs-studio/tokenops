@@ -3,6 +3,7 @@ package plans
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 // A known spend limit always carries its share, 0 included: spend_pct
@@ -63,6 +64,48 @@ func TestNothingSpentAgainstALimitIsLowRisk(t *testing.T) {
 		}
 		if report.OverageRisk != RiskLow {
 			t.Errorf("%s: risk %q, want %q", name, report.OverageRisk, RiskLow)
+		}
+	}
+}
+
+// A stale prepaid balance may be empty by now: nothing spent against the
+// configured limit then leaves the risk unknown, not low.
+func TestNothingSpentOnAStaleBalanceIsUnknownRisk(t *testing.T) {
+	in := HeadroomInputs{
+		SpendLimitUSD: 100, Now: spNow,
+		VendorSpend: &VendorSpend{HasBalance: true, BalanceUSD: 5, Stale: true, At: spNow.Add(-48 * time.Hour), UsedUnknown: true},
+	}
+	report, err := ComputeHeadroom(PayAsYouGo, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.SpendStale || report.OverageRisk != RiskUnknown {
+		t.Errorf("stale %v, risk %q; want stale and %q", report.SpendStale, report.OverageRisk, RiskUnknown)
+	}
+}
+
+// A report built by hand with a share and no limit keeps its share on the
+// wire; one with neither sends none.
+func TestAHandBuiltShareIsNeverLost(t *testing.T) {
+	for _, tt := range []struct {
+		report HeadroomReport
+		want   bool
+	}{
+		{HeadroomReport{SpendPct: 42}, true},
+		{HeadroomReport{SpendLimitUSD: -1, SpendPct: 7}, true},
+		{HeadroomReport{}, false},
+		{HeadroomReport{SpendLimitUSD: -1}, false},
+	} {
+		b, err := json.Marshal(tt.report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire map[string]any
+		if err := json.Unmarshal(b, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if pct, ok := wire["spend_pct"]; ok != tt.want || (ok && pct != tt.report.SpendPct) {
+			t.Errorf("%+v: spend_pct %v sent %v, want sent %v", tt.report.SpendPct, pct, ok, tt.want)
 		}
 	}
 }

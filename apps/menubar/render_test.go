@@ -227,3 +227,16 @@ func TestPanelNamesTheModelWithoutAPrice(t *testing.T) {
 		t.Errorf("unpriced usage from a daemon that names no model:\n%s", unnamed)
 	}
 }
+
+// The note names at most three unpriced models and counts the rest, so a
+// long list does not swamp the pane.
+func TestPanelCapsTheUnpricedModelNote(t *testing.T) {
+	got := renderPanel(t, "payg_unpriced_many_view")
+	want := "(accounts/fireworks/models/m1, accounts/fireworks/models/m2, accounts/fireworks/models/m3 and 2 more)"
+	if !strings.Contains(got, want) {
+		t.Errorf("pane lacks %q:\n%s", want, got)
+	}
+	if strings.Contains(got, "models/m4") {
+		t.Errorf("the note lists a fourth model:\n%s", got)
+	}
+}

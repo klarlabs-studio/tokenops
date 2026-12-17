@@ -346,10 +346,16 @@ func TestCostsKeepTodayWhenThe30DaysFail(t *testing.T) {
 func TestCostsReadThe30DaysEveryTenMinutes(t *testing.T) {
 	var today, month int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		since, _ := time.Parse(time.RFC3339Nano, q.Get("since"))
+		until, _ := time.Parse(time.RFC3339Nano, q.Get("until"))
 		switch {
-		case r.URL.Path == "/api/spend/summary" && r.URL.Query().Get("until") == "":
+		case r.URL.Path == "/api/spend/summary" && q.Get("until") == "":
 			today++
 			_, _ = w.Write([]byte(`{"summary":{"Requests":4,"TotalTokens":1000}}`))
+		case r.URL.Path == "/api/spend/summary" && until.Sub(since) < 24*time.Hour:
+			// The span between the kept days and today: nothing in it.
+			_, _ = w.Write([]byte(`{"summary":{}}`))
 		case r.URL.Path == "/api/spend/summary":
 			month++
 			_, _ = w.Write([]byte(`{"summary":{"Requests":36,"TotalTokens":29000}}`))

@@ -52,9 +52,9 @@ type HeadroomReport struct {
 	SpendLimitUnknown bool    `json:"spend_limit_unknown,omitempty"`
 	SpendUSD          float64 `json:"spend_usd,omitempty"`
 	// SpendPct is SpendUSD's share of SpendLimitUSD. It is sent whenever
-	// the limit is known, 0 included (MarshalJSON), and left out when there
-	// is no limit to take a share of.
-	SpendPct float64 `json:"spend_pct,omitempty"`
+	// the limit is known, 0 included, or when it is not 0 (MarshalJSON);
+	// left out, there is no limit to take a share of.
+	SpendPct float64 `json:"spend_pct,omitempty" jsonschema:"description=Percent of spend_limit_usd spent. Present whenever spend_limit_usd > 0 (0 included); otherwise sent only when not 0."`
 	// SpendIsPlan is a spend limit that is the plan's whole allowance: a
 	// spend-denominated plan (usage-based Enterprise, pay as you go), where
 	// usage within the limit is the plan's own. Unset, a spend limit is
@@ -620,8 +620,10 @@ func spendFigures(p Plan, in HeadroomInputs) HeadroomReport {
 			report.SpendStale, report.SpendReadAt = true, &at
 			report.Note = staleSpendNote("prepaid balance", "left", v.At, in.Now)
 			if in.SpendLimitUSD > 0 {
+				// The balance may be empty by now, so nothing spent says
+				// nothing about the risk: it stays unknown.
 				report.SpendPct = math.Round(spend/in.SpendLimitUSD*10000) / 100
-				report.OverageRisk = classifySpendRisk(report.SpendPct)
+				report.OverageRisk = classifyWindowRisk(report.SpendPct)
 			}
 			return report
 		case v.LimitReached || v.BalanceUSD <= 0:
@@ -727,14 +729,16 @@ func setEstimatedReset(r *HeadroomReport, started time.Time, window time.Duratio
 
 // MarshalJSON is the report's wire shape, with spend_pct sent whenever a
 // spend limit is known: a share of 0 is a measurement, and left out it
-// read as no share at all (the menu bar drew "NaN% left", #1100).
+// read as no share at all (the menu bar drew "NaN% left", #1100). A
+// non-zero share is sent whatever the limit, so a report built by hand
+// never loses one.
 func (r HeadroomReport) MarshalJSON() ([]byte, error) {
 	type wire HeadroomReport
 	out := struct {
 		wire
 		SpendPct *float64 `json:"spend_pct,omitempty"`
 	}{wire: wire(r)}
-	if r.SpendLimitUSD > 0 {
+	if r.SpendLimitUSD > 0 || r.SpendPct != 0 {
 		out.SpendPct = &r.SpendPct
 	}
 	return json.Marshal(out)
