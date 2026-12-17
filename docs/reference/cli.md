@@ -298,8 +298,14 @@ boundary is waiting on are listed in the panel: Deny answers at once, and
 with a presence key enrolled Approve shows the Touch ID dialog and answers
 inline (without one it opens a terminal running `tokenops approve`).
 Upgrades refresh the installed copy and reopen it when it was running or
-you keep it in the menu bar (you did not quit it from its menu, or Launch at
-Login is on). Without `--refresh` the command always ends with the app open,
+you keep it in the menu bar: it was open and you did not quit it from its
+menu. An app you quit stays closed, even with Launch at Login on, which
+only has macOS start it at your next login; with an app too old to record
+either, Launch at Login decides. Every daemon start does the same when the
+copy is already current, so an upgrade, a restart or `tokenops daemon
+reconcile` brings back an app you keep there. `tokenops status` notes "the
+menu bar app is enabled but not running" until it runs; the note does not
+make the daemon's status degraded, and `status --addr` leaves it out. Without `--refresh` the command always ends with the app open,
 and it replaces the copy only when it differs. `--refresh` stops only the app itself,
 never the presence helper inside it, so a dialog you are answering is not
 cut off.
@@ -1613,6 +1619,26 @@ treated as a credential and redacted from CLI, MCP, and API configuration views.
 The clearance is short-lived, so repeat setup if source health later reports
 that Claude's bot check refused it.
 
+Before it checks the session, setup prints what it sends besides the key,
+without any value: whether a `cf_clearance` cookie was found and where (the
+browser, or the copied request), when the browser last set it (Chromium
+browsers that record it; Firefox and a copied request do not), and the
+User-Agent's browser and major version. A 403 from claude.ai is reported by its cause, and setup, MCP
+`tokenops_vendor_usage_setup` and the daemon's log each give that cause's
+fix:
+
+| Cause | How it is recognised | What fixes it |
+|---|---|---|
+| Bot check, no clearance sent | `cf-mitigated: challenge`, or the "Just a moment..." page, on a request without `cf_clearance` | one page load of claude.ai in that browser, or `--paste-request` |
+| Bot check, clearance refused | the same, on a request that carried a `cf_clearance` | first one page load of claude.ai in that browser, since Cloudflare refuses a clearance it considers stale while the browser still keeps it. If that does not help, Cloudflare is refusing it for this client or network: it binds a clearance to the browser and connection that solved its challenge, so it is refused through another connection (a VPN or proxy only the browser uses) or from a client it tells apart by its TLS fingerprint. Run the browser's request, copied as cURL, in the same terminal: if curl is refused too, it is the network; if curl gets an answer and TokenOps does not, it is TokenOps' client. `--paste-request` imports that copied request |
+| Firewall block | "Sorry, you have been blocked", "Attention Required!", or error 1020 | no cookie: another network, or without the VPN or proxy |
+| Any other 403 | none of the above, and not an expired session | depends on the account; `--org` picks another organization |
+
+An organization that reports no 5-hour or 7-day windows, only usage billing
+(Claude Enterprise, for one), is named as such, and TokenOps meters its spend
+against the monthly limit. A plan that reports windows beside extra usage, or
+whose windows could not be read, does not get that note.
+
 With no browser session found it falls back to explaining where the cookie
 is and reading it without echoing it into your scrollback. Either way it
 **verifies the key against Anthropic**, prints your real percentages, and
@@ -2131,12 +2157,13 @@ turned on without asking; what is listed needs you.
 
 | Tool | Found by | Command | Needs |
 |---|---|---|---|
-| Cursor | `Cursor.app`, `~/.cursor`, `cursor-agent` | `TOKENOPS_CURSOR_COOKIE=… tokenops vendor-usage enable cursor` | your cursor.com session: signed in at cursor.com, developer tools → Application → Cookies → `WorkosCursorSessionToken`; the user ID is read from its start |
+| Cursor (Grok Build, Grok Bot) | `Cursor.app`, `Grok Build.app`, `Grok Bot.app`, `~/.cursor`, `cursor-agent` | `TOKENOPS_CURSOR_COOKIE=… tokenops vendor-usage enable cursor`, or `tokenops vendor-usage setup cursor --use-app-login` where Cursor's or Grok Build's app sign-in is on the machine | your cursor.com session: signed in at cursor.com, developer tools → Application → Cookies → `WorkosCursorSessionToken`; the user ID is read from its start. Grok Build and Grok Bot sign in with that account, so a machine with only them is listed as "Grok Build (Cursor account)" or "Grok Bot (Cursor account)"; Grok Bot's weekly allowance is read with Cursor's plan; on The X Subscription cursor.com reports it as the unified weekly pool (`isUnified`). Grok Bot's own sign-in is not read. A machine that also has Cursor itself (`Cursor.app`, `~/.cursor`, `cursor-agent`) is listed as Cursor |
 | Claude | `~/.claude`, `claude`, `Claude.app` | `tokenops statusline install` | nothing secret: Claude Code hands its status line the plan's windows |
 | Copilot | `~/.copilot`, `$XDG_CONFIG_HOME/github-copilot` | `tokenops vendor-usage enable github-copilot` | nothing to paste: the sign-in the Copilot IDE plugin or CLI keeps |
 | Fireworks | `~/.nexus` | `tokenops vendor-usage enable fireworks` | Nexus CLI's sign-in, or `FIREWORKS_API_KEY` for the daemon |
 | Antigravity, Kiro | their apps, `kiro-cli` | `tokenops vendor-usage setup <id> --use-app-login` | your yes to read the app's own sign-in; setup shows exactly what first |
-| Windsurf, Augment, Amp, Factory, Codebuff, Kilo, ClinePass, Grok, Muse Code, Nous Portal | their apps, directories or CLIs | `tokenops vendor-usage setup <id>` | the key or browser session `setup` asks for |
+| Grok | `Grok.app`, `~/.grok` | `tokenops vendor-usage setup grok` | your grok.com browser session: sign in at grok.com in a browser, the same account and credit window as the Grok app, whose own sign-in is not read; or a token in `GROK_OAUTH_TOKEN`; with the Grok CLI signed in (`~/.grok/auth.json`), its token instead |
+| Windsurf, Augment, Amp, Factory, Codebuff, Kilo, ClinePass, Muse Code, Nous Portal | their apps, directories or CLIs | `tokenops vendor-usage setup <id>` | the key or browser session `setup` asks for |
 | Every other provider in [the registry](../providers.md) | requests in the event log | `tokenops vendor-usage setup <id>` | an API key, a browser session or your cloud credentials, as `setup` says |
 
 Where the tool's own sign-in is what connects it (Cursor's desktop app,

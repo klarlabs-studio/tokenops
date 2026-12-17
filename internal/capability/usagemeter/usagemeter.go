@@ -35,6 +35,10 @@ type Session struct {
 	Browser string
 	// OrgID is the organization a copied request named.
 	OrgID string
+	// ClearanceUpdated is when the browser last wrote Clearance, where
+	// its cookie store records that; zero otherwise. Not a secret: setup
+	// reports it so a stale clearance can be told from a refused one.
+	ClearanceUpdated time.Time
 }
 
 // Connection is a session Anthropic accepted and the organization it
@@ -43,10 +47,14 @@ type Connection = claudeusagemeter.Connection
 
 // Errors a caller can explain.
 var (
-	ErrBotCheck       = claudeusagemeter.ErrBotCheck
-	ErrUnauthorized   = claudeusagemeter.ErrUnauthorized
-	ErrNothingToMeter = claudeusagemeter.ErrNothingToMeter
-	ErrNotFound       = browsercookie.ErrNotFound
+	ErrBotCheck             = claudeusagemeter.ErrBotCheck
+	ErrChallengeNoClearance = claudeusagemeter.ErrChallengeNoClearance
+	ErrClearanceRefused     = claudeusagemeter.ErrClearanceRefused
+	ErrCloudflareBlocked    = claudeusagemeter.ErrCloudflareBlocked
+	ErrForbidden            = claudeusagemeter.ErrForbidden
+	ErrUnauthorized         = claudeusagemeter.ErrUnauthorized
+	ErrNothingToMeter       = claudeusagemeter.ErrNothingToMeter
+	ErrNotFound             = browsercookie.ErrNotFound
 )
 
 // FromBrowser reads the claude.ai session, with its clearance and the
@@ -67,16 +75,22 @@ func FromBrowser(ctx context.Context, only string, keychainWait time.Duration, k
 	case keychainWait > 0:
 		secret = browsercookie.KeychainSecret(keychainWait)
 	}
-	cookies, b, err := browsercookie.FindMany(ctx, home, "claude.ai", []string{"sessionKey", "cf_clearance"}, only, secret)
+	found, err := browsercookie.FindSession(ctx, home, browsercookie.Session{
+		Hosts: []string{"claude.ai"}, Names: []string{"sessionKey", "cf_clearance"},
+	}, only, secret)
 	if err != nil {
 		return Session{}, err
 	}
-	return Session{
-		Key:       strings.TrimSpace(cookies["sessionKey"]),
-		Clearance: strings.TrimSpace(cookies["cf_clearance"]),
-		UserAgent: b.UserAgent(),
-		Browser:   b.Name,
-	}, nil
+	s := Session{UserAgent: found.Browser.UserAgent(), Browser: found.Browser.Name}
+	for _, c := range found.Cookies {
+		switch c.Name {
+		case "sessionKey":
+			s.Key = strings.TrimSpace(c.Value)
+		case "cf_clearance":
+			s.Clearance, s.ClearanceUpdated = strings.TrimSpace(c.Value), c.Updated
+		}
+	}
+	return s, nil
 }
 
 // Verify asks Anthropic whether s works and which organization it

@@ -2,6 +2,7 @@ package connection
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -278,4 +279,122 @@ func find(cs []Connection, provider string) (Connection, bool) {
 		}
 	}
 	return Connection{}, false
+}
+
+// The Grok app on a Mac is Grok in use (issue #1093). Its own sign-in is
+// not readable, and the Grok CLI's token is not something its operator
+// has, so the hint is the grok.com browser session; once the CLI's
+// sign-in is on the machine, the CLI's token is offered first again.
+func TestGrokDesktopAppIsSuggested(t *testing.T) {
+	app := map[string][]string{"grok": {"/Applications/Grok.app"}}
+	tests := []struct {
+		name                 string
+		in                   Inputs
+		listed               bool
+		source, needs, where string
+	}{
+		{
+			name: "app installed, no CLI sign-in: the grok.com session", listed: true,
+			in:     Inputs{Installed: app},
+			source: "grok-web", needs: "your browser session on grok.com", where: "sign in there in your browser first",
+		},
+		{
+			// The CLI's directory without its sign-in file is no sign-in.
+			name: "~/.grok without auth.json: the grok.com session", listed: true,
+			in:     Inputs{Installed: map[string][]string{"grok": {"~/.grok"}}},
+			source: "grok-web", needs: "your browser session on grok.com", where: "sign in there in your browser first",
+		},
+		{
+			// A token held in GROK_OAUTH_TOKEN, with no auth.json, is still
+			// a way in, said beside the browser session.
+			name: "app installed, no CLI sign-in: the token variable is still offered", listed: true,
+			in:     Inputs{Installed: app},
+			source: "grok-web", needs: "your browser session on grok.com", where: "or set GROK_OAUTH_TOKEN where your harness runs",
+		},
+		{
+			name: "app installed and the CLI signed in: the CLI's token", listed: true,
+			in:     Inputs{Installed: app, SignIns: map[string]bool{"grok": true}},
+			source: "grok-account", needs: "the Grok CLI's sign-in token",
+		},
+		{name: "no app, no use: not listed", in: Inputs{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.in.Now = now
+			got, ok := find(Classify(tt.in), "grok")
+			if !tt.listed {
+				if ok {
+					t.Fatalf("listed as %+v, want not listed", got)
+				}
+				return
+			}
+			if !ok || got.State != NotConnected || got.Action == nil {
+				t.Fatalf("got %+v (listed %v), want not connected with an action", got, ok)
+			}
+			a := got.Action
+			if a.Source != tt.source || a.Command != "tokenops vendor-usage setup grok" ||
+				!strings.Contains(a.Needs, tt.needs) || !strings.Contains(a.Where, tt.where) || a.Grant {
+				t.Errorf("action = %+v, want source %s, setup grok, needs ~%q, where ~%q", a, tt.source, tt.needs, tt.where)
+			}
+			if got.Summary != "Grok — installed, plan not read" {
+				t.Errorf("summary = %q", got.Summary)
+			}
+			if d := Detected([]Connection{got}); len(d) != 1 {
+				t.Errorf("Detected = %v, want Grok under Also in use", d)
+			}
+		})
+	}
+}
+
+// Grok Bot on a Mac is the operator's Cursor account in use (#1093): it is
+// said as Grok Bot, with the account its usage is read from and the
+// command that connects that account.
+func TestGrokBotIsSuggestedAsItsCursorAccount(t *testing.T) {
+	bot := map[string][]string{"cursor": {"/Applications/Grok Bot.app"}}
+	tests := []struct {
+		name            string
+		in              Inputs
+		source, command string
+	}{
+		{name: "Grok Bot only: the cursor.com session", in: Inputs{Installed: bot},
+			source: "cursor-web", command: "TOKENOPS_CURSOR_COOKIE=… tokenops vendor-usage enable cursor"},
+		{name: "Cursor's sign-in on the machine too: the app login",
+			in:     Inputs{Installed: bot, SignIns: map[string]bool{"cursor": true}},
+			source: "cursor-app", command: "tokenops vendor-usage setup cursor --use-app-login"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.in.Now = now
+			got, ok := find(Classify(tt.in), "cursor")
+			if !ok || got.State != NotConnected || got.Action == nil {
+				t.Fatalf("got %+v (listed %v), want not connected with an action", got, ok)
+			}
+			if got.Display != "Grok Bot (Cursor account)" || got.Summary != "Grok Bot (Cursor account) — installed, plan not read" {
+				t.Errorf("display %q, summary %q", got.Display, got.Summary)
+			}
+			if got.Action.Source != tt.source || got.Action.Command != tt.command {
+				t.Errorf("action = %+v, want %s: %q", got.Action, tt.source, tt.command)
+			}
+		})
+	}
+}
+
+// A Cursor user who also has Grok Bot keeps their plan's name: the label
+// is for a machine where Grok Bot or Grok Build is all that was found.
+func TestGrokBotBesideCursorIsCursor(t *testing.T) {
+	in := Inputs{Now: now,
+		Installed: map[string][]string{"cursor": {"/Applications/Cursor.app", "/Applications/Grok Bot.app", "~/.cursor"}},
+		Sources:   []Source{{Tag: "cursor-web", Switched: true, Health: "healthy", LastEventAt: now.Add(-time.Minute)}}}
+	got, ok := find(Classify(in), "cursor")
+	if !ok || got.State != Reading {
+		t.Fatalf("got %+v (listed %v), want reading", got, ok)
+	}
+	if got.Display != "Cursor" || got.Summary != "Cursor — plan read" {
+		t.Errorf("display %q, summary %q; want Cursor", got.Display, got.Summary)
+	}
+	// Grok Bot alone, read: said as Grok Bot in every state.
+	in.Installed = map[string][]string{"cursor": {"/Applications/Grok Bot.app"}}
+	if got, _ := find(Classify(in), "cursor"); got.Summary != "Grok Bot (Cursor account) — plan read" {
+		t.Errorf("summary %q, want Grok Bot (Cursor account) — plan read", got.Summary)
+	}
 }

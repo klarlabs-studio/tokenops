@@ -57,8 +57,23 @@ func providerCursor() Descriptor {
 					Where:   "signed in at cursor.com: developer tools → Application → Cookies → WorkosCursorSessionToken",
 				}},
 		},
-		Presence: []Presence{{App: "Cursor.app"}, {Dir: "~/.cursor"}, {Binary: "cursor-agent"}},
-		Docs:     Docs{Setup: "`tokenops hooks install --client cursor --coach` records turns; `vendor_usage.cursor` takes the cursor.com session"},
+		// Cursor is now Grok Build: a fresh install is Grok Build.app, with
+		// Cursor's bundle ID (com.todesktop.230313mzl4w4u92) and its local
+		// data, so cursor_app reads it as it reads Cursor.app (Homebrew
+		// cask grok-build-app; CodexBar docs/cursor.md, after Grok Build's
+		// deployment guide). Grok Bot.app (com.anysphere.sand, cask
+		// grok-bot) signs in with the same cursor.com account, and its
+		// weekly allowance is get-sand-usage-status, which both cursor
+		// sources read (docs.grok.com/grok-bot/faq: "Grok Bot signs in with your
+		// Grok Build account"). On The X Subscription, get-sand-usage-status
+		// reports the subscription's unified weekly pool (isUnified, CodexBar
+		// docs/cursor.md); whether that is the same pool as Grok's grok_web
+		// credit window is not established. Its own sign-in is not read: where the app
+		// keeps it is not documented, and CodexBar reads only Cursor's
+		// state.vscdb.
+		Presence: []Presence{{App: "Cursor.app"}, {App: "Grok Build.app", Label: "Grok Build"},
+			{App: "Grok Bot.app", Label: "Grok Bot"}, {Dir: "~/.cursor"}, {Binary: "cursor-agent"}},
+		Docs: Docs{Setup: "`tokenops hooks install --client cursor --coach` records turns; `vendor_usage.cursor` takes the cursor.com session"},
 		// The plans Cursor sells, read on cursor.com/pricing and
 		// cursor.com/docs/account/pricing on 2026-10-27: a weekly pool
 		// shared across Cursor and Grok, given as multiples of Plus, with

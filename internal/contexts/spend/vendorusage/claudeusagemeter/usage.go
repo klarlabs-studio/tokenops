@@ -344,6 +344,14 @@ func (u *UsageResponse) HasSignal() bool {
 	return len(u.Windows) > 0 || u.ExtraUsage != nil
 }
 
+// UsageBilledOnly reports whether the organization reports usage billing
+// and no windows at all. Pro and Max can turn extra usage on beside their
+// windows, so empty windows count only when nothing was left unread:
+// windows that failed to decode are not windows that do not exist.
+func (u *UsageResponse) UsageBilledOnly() bool {
+	return len(u.Windows) == 0 && u.ExtraUsage != nil && len(u.Unrecognised) == 0
+}
+
 // windowLeft words a window's utilization as the share left, or "used up":
 // plan windows count down everywhere TokenOps shows them.
 func windowLeft(utilization float64) string {
@@ -404,15 +412,39 @@ func (u *UsageResponse) dropUnreadable() {
 // stays idle and the CLI hint surfaces the fix.
 var ErrMissingCookie = errors.New("claude-usage-meter: session_key required (paste from claude.ai devtools → Application → Cookies → sessionKey)")
 
+// ErrBotCheck means Cloudflare's challenge in front of claude.ai refused the
+// request: a 403 carrying the cf-mitigated: challenge header or the "Just a
+// moment..." interstitial. It is not a bad session. A refusal the client
+// can tell apart is one of the two errors below, which wrap it; the poller
+// re-reads the browser's cookies for any of them.
+var ErrBotCheck = errors.New("claude-usage-meter: claude.ai's Cloudflare bot check refused this request")
+
+// ErrChallengeNoClearance is the challenge answering a request that carried
+// no cf_clearance cookie: the browser has not passed the challenge yet, or
+// its clearance could not be read. A page load in that browser sets one.
+var ErrChallengeNoClearance = fmt.Errorf("%w — no cf_clearance cookie was sent with it", ErrBotCheck)
+
+// ErrClearanceRefused is the challenge answering a request that did carry a
+// cf_clearance cookie. Cloudflare binds a clearance to the browser and the
+// connection that solved the challenge, so a fresh one is refused from a
+// client or network it was not issued to: a VPN or proxy only the browser
+// uses, or a client Cloudflare tells apart from the browser. A page load does
+// not fix that, so this error never says the cookie is missing or expired.
+var ErrClearanceRefused = fmt.Errorf("%w — it refused the cf_clearance cookie that was sent, for this client or network", ErrBotCheck)
+
+// ErrCloudflareBlocked is Cloudflare's firewall refusing the request
+// outright ("Sorry, you have been blocked", "Attention Required!", error
+// 1020). It is not the bot check: no cookie or page load clears it.
+var ErrCloudflareBlocked = errors.New("claude-usage-meter: Cloudflare's firewall blocked this request — not the bot check, so no cookie or page load clears it")
+
+// ErrForbidden is any other 403 from claude.ai: neither a Cloudflare
+// challenge or block, nor an expired session.
+var ErrForbidden = errors.New("claude-usage-meter: claude.ai refused this request (403 Forbidden) — not a Cloudflare challenge or block, and not an expired session")
+
 // ErrUnauthorized indicates the cookie has expired or is invalid.
 // Surfaced separately so the daemon can log a distinct WARN telling
 // the operator to re-paste rather than burying the 401 in generic
 // http error noise.
-// ErrBotCheck means claude.ai's bot check refused the request. It is not a
-// bad session: the browser's cf_clearance cookie is missing or has expired,
-// and re-reading it from the browser is what fixes it.
-var ErrBotCheck = errors.New("claude-usage-meter: claude.ai's bot check refused this request — the browser's cf_clearance cookie is missing or expired")
-
 var ErrUnauthorized = errors.New("claude-usage-meter: claude.ai refused the session — it has expired; sign in to claude.ai in your browser, or run `tokenops vendor-usage setup claude-subscription`")
 
 // ParseUsage reads a usage snapshot in the shape claude.ai's /usage and
