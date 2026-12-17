@@ -298,11 +298,14 @@ boundary is waiting on are listed in the panel: Deny answers at once, and
 with a presence key enrolled Approve shows the Touch ID dialog and answers
 inline (without one it opens a terminal running `tokenops approve`).
 Upgrades refresh the installed copy and reopen it when it was running or
-you keep it in the menu bar (you did not quit it from its menu, or Launch at
-Login is on). Every daemon start does the same when the copy is already
-current, so an upgrade, a restart or `tokenops daemon reconcile` brings back
-an app you keep there and leaves one you quit closed; `tokenops status` warns
-"the menu bar app is enabled but not running" until it runs. Without `--refresh` the command always ends with the app open,
+you keep it in the menu bar: it was open and you did not quit it from its
+menu. An app you quit stays closed, even with Launch at Login on, which
+only has macOS start it at your next login; with an app too old to record
+either, Launch at Login decides. Every daemon start does the same when the
+copy is already current, so an upgrade, a restart or `tokenops daemon
+reconcile` brings back an app you keep there. `tokenops status` notes "the
+menu bar app is enabled but not running" until it runs; the note does not
+make the daemon's status degraded, and `status --addr` leaves it out. Without `--refresh` the command always ends with the app open,
 and it replaces the copy only when it differs. `--refresh` stops only the app itself,
 never the presence helper inside it, so a dialog you are answering is not
 cut off.

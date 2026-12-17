@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -60,13 +61,16 @@ session inside, each filled to the share left, and, when you click it, a
 panel with every plan's windows, pace, usage and the coach's findings.
 It alerts when a window drops to 20% left, to 5%, and when it is used up,
 saying when it resets and, while it is still running, when it runs out at
-this pace; a window that alerted says so again when it resets. Right-click it for Launch at Login and Alerts.
+this pace; a window that alerted says so again when it resets. Right-click
+it for Launch at Login and Alerts.
 
 The app ships with the Homebrew install on macOS. Upgrades refresh the
 installed copy and reopen it when it was running or you keep it in the menu
-bar (you did not quit it, or Launch at Login is on), and every daemon start
-reopens it then even when the copy is already current; --refresh does the
-same by hand. tokenops status warns when it is enabled but not running. Without --refresh the command always ends with the app open.`,
+bar: it was open and you did not quit it (an app you quit stays closed,
+whatever Launch at Login says). Every daemon start reopens it then even
+when the copy is already current; --refresh does the same by hand.
+tokenops status notes when it is enabled but not running. Without
+--refresh the command always ends with the app open.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if runtime.GOOS != "darwin" {
@@ -77,7 +81,7 @@ same by hand. tokenops status warns when it is enabled but not running. Without 
 			if err != nil {
 				return err
 			}
-			return installMenubar(cmd.OutOrStdout(), src, dst, refresh, menubarapp.System())
+			return installMenubar(cmd.Context(), cmd.OutOrStdout(), src, dst, refresh, menubarapp.System(cmd.Context()))
 		},
 	}
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "replace the installed copy with this version's; reopen it only if it was running or is kept in the menu bar (what an upgrade does)")
@@ -87,9 +91,9 @@ same by hand. tokenops status warns when it is enabled but not running. Without 
 // installMenubar puts the app at dst and opens it. With refresh it does
 // what an upgrade does: nothing unless dst is installed, and a reopen only
 // when the app was running or the person keeps it in the menu bar.
-func installMenubar(out io.Writer, src, dst string, refresh bool, ops menubarapp.Ops) error {
+func installMenubar(ctx context.Context, out io.Writer, src, dst string, refresh bool, ops menubarapp.Ops) error {
 	if refresh {
-		_, err := menubarapp.Refresh(src, dst, ops)
+		_, err := menubarapp.Refresh(ctx, src, dst, ops)
 		return err
 	}
 	res, err := menubarapp.Install(src, dst, ops)

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,7 +48,7 @@ func TestMenubarRefreshAtStartIsNoOpWhenIdentical(t *testing.T) {
 	shipped := writeApp(t, filepath.Join(root, "shipped"), "same")
 	installed := writeApp(t, filepath.Join(root, "Applications"), "same")
 	f := &menubarFake{running: true}
-	res := refreshMenubarAt(shipped, installed, f.ops(), discardLogger())
+	res := refreshMenubarAt(context.Background(), shipped, installed, f.ops(), discardLogger())
 	if res.Refreshed || f.quits != 0 || f.copied != 0 || f.opened != 0 {
 		t.Fatalf("identical app touched: %+v quits=%d copied=%d opened=%d", res, f.quits, f.copied, f.opened)
 	}
@@ -60,7 +61,7 @@ func TestMenubarRefreshAtStartReplacesStaleAppAndReopensIt(t *testing.T) {
 	shipped := writeApp(t, filepath.Join(root, "shipped"), "new build")
 	installed := writeApp(t, filepath.Join(root, "Applications"), "old build")
 	f := &menubarFake{running: true}
-	res := refreshMenubarAt(shipped, installed, f.ops(), discardLogger())
+	res := refreshMenubarAt(context.Background(), shipped, installed, f.ops(), discardLogger())
 	if !res.Refreshed || !res.Relaunched || f.copied != 1 || f.opened != 1 {
 		t.Fatalf("stale app: %+v copied=%d opened=%d", res, f.copied, f.opened)
 	}
@@ -72,7 +73,7 @@ func TestMenubarRefreshAtStartNeverInstalls(t *testing.T) {
 	shipped := writeApp(t, filepath.Join(root, "shipped"), "new build")
 	absent := filepath.Join(root, "Applications", menubarapp.AppName)
 	f := &menubarFake{running: true}
-	res := refreshMenubarAt(shipped, absent, f.ops(), discardLogger())
+	res := refreshMenubarAt(context.Background(), shipped, absent, f.ops(), discardLogger())
 	if res.Refreshed || f.copied != 0 {
 		t.Fatalf("absent app installed: %+v copied=%d", res, f.copied)
 	}
@@ -91,7 +92,7 @@ func TestMenubarRefreshAtStartReopensAnAppThePersonKeeps(t *testing.T) {
 	f := &menubarFake{running: false}
 	ops := f.ops()
 	ops.Wanted = func() bool { return true }
-	res := refreshMenubarAt(shipped, installed, ops, discardLogger())
+	res := refreshMenubarAt(context.Background(), shipped, installed, ops, discardLogger())
 	if !res.Refreshed || !res.Relaunched || f.quits != 0 || f.opened != 1 {
 		t.Fatalf("kept app: %+v quits=%d opened=%d", res, f.quits, f.opened)
 	}
@@ -118,7 +119,7 @@ func TestMenubarRefreshAtStartBringsBackAnEnabledApp(t *testing.T) {
 			f := &menubarFake{running: false}
 			ops := f.ops()
 			ops.Wanted = func() bool { return tc.wanted }
-			res := refreshMenubarAt(shipped, installed, ops, discardLogger())
+			res := refreshMenubarAt(context.Background(), shipped, installed, ops, discardLogger())
 			if res.Refreshed || res.Relaunched != (tc.wantOpened > 0) || f.opened != tc.wantOpened || f.copied != 0 || f.quits != 0 {
 				t.Fatalf("%+v opened=%d copied=%d quits=%d", res, f.opened, f.copied, f.quits)
 			}
@@ -135,7 +136,7 @@ func TestMenubarRefreshAtStartLeavesADisabledAppClosedOnUpgrade(t *testing.T) {
 	f := &menubarFake{running: false}
 	ops := f.ops()
 	ops.Wanted = func() bool { return false }
-	res := refreshMenubarAt(shipped, installed, ops, discardLogger())
+	res := refreshMenubarAt(context.Background(), shipped, installed, ops, discardLogger())
 	if !res.Refreshed || res.Relaunched || f.copied != 1 || f.opened != 0 {
 		t.Fatalf("disabled app: %+v copied=%d opened=%d", res, f.copied, f.opened)
 	}

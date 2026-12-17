@@ -1,6 +1,7 @@
 package menubarapp
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -122,7 +123,7 @@ func TestRefreshReplacesDifferingAppAndRelaunchesWhenRunning(t *testing.T) {
 	shipped := bundle(t, filepath.Join(root, "s"), "0.66.0", "1", "new")
 	installed := bundle(t, filepath.Join(root, "Applications"), "0.65.0", "1", "old")
 	f := &fakeOps{running: true}
-	res, err := Refresh(shipped, installed, f.ops())
+	res, err := Refresh(context.Background(), shipped, installed, f.ops())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestRefreshDoesNotLaunchAppThatWasNotRunning(t *testing.T) {
 	shipped := bundle(t, filepath.Join(root, "s"), "0.66.0", "1", "new")
 	installed := bundle(t, filepath.Join(root, "Applications"), "0.65.0", "1", "old")
 	f := &fakeOps{running: false}
-	res, err := Refresh(shipped, installed, f.ops())
+	res, err := Refresh(context.Background(), shipped, installed, f.ops())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +161,7 @@ func TestRefreshIsNoOpWhenShippedEqualsInstalled(t *testing.T) {
 	shipped := bundle(t, filepath.Join(root, "s"), "0.66.0", "1", "same")
 	installed := bundle(t, filepath.Join(root, "Applications"), "0.66.0", "1", "same")
 	f := &fakeOps{running: true}
-	res, err := Refresh(shipped, installed, f.ops())
+	res, err := Refresh(context.Background(), shipped, installed, f.ops())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +176,7 @@ func TestRefreshNeverInstallsAnAbsentApp(t *testing.T) {
 	shipped := bundle(t, filepath.Join(root, "s"), "0.66.0", "1", "new")
 	absent := filepath.Join(root, "Applications", AppName)
 	f := &fakeOps{running: true}
-	res, err := Refresh(shipped, absent, f.ops())
+	res, err := Refresh(context.Background(), shipped, absent, f.ops())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +193,7 @@ func TestRefreshWithoutShippedBundleIsNoOp(t *testing.T) {
 	root := t.TempDir()
 	installed := bundle(t, filepath.Join(root, "Applications"), "0.65.0", "1", "old")
 	f := &fakeOps{running: true}
-	res, err := Refresh("", installed, f.ops())
+	res, err := Refresh(context.Background(), "", installed, f.ops())
 	if err != nil || res.Refreshed || len(f.copies) != 0 {
 		t.Fatalf("no shipped app: result=%+v err=%v copies=%v", res, err, f.copies)
 	}
@@ -206,7 +207,7 @@ func TestRefreshCopyFailureReopensTheOldAppAndIsReported(t *testing.T) {
 	shipped := bundle(t, filepath.Join(root, "s"), "0.66.0", "1", "new")
 	installed := bundle(t, filepath.Join(root, "Applications"), "0.65.0", "1", "old")
 	f := &fakeOps{running: true, copyErr: os.ErrPermission}
-	res, err := Refresh(shipped, installed, f.ops())
+	res, err := Refresh(context.Background(), shipped, installed, f.ops())
 	if err == nil {
 		t.Fatal("copy failure not reported")
 	}
@@ -226,7 +227,7 @@ func TestRefreshCopyFailureWithAppGoneOpensNothing(t *testing.T) {
 		_ = os.RemoveAll(dst)
 		return os.ErrPermission
 	}
-	res, err := Refresh(shipped, installed, ops)
+	res, err := Refresh(context.Background(), shipped, installed, ops)
 	if err == nil || res.Refreshed || res.Relaunched || len(f.opened) != 0 {
 		t.Errorf("result=%+v err=%v opened=%v, want error and nothing opened", res, err, f.opened)
 	}
@@ -280,8 +281,12 @@ func TestWantedReadsTheAppsIntent(t *testing.T) {
 	}{
 		{"left open", `{"open":true}`, true},
 		{"quit from its menu", `{"open":false}`, false},
-		{"quit, but launch at login on", `{"open":false,"launch_at_login":true}`, true},
-		{"launch at login on, open unknown", `{"launch_at_login":true}`, true},
+		// Quit is the person's word: Launch at Login only asks macOS to
+		// start the app at the next login, never a daemon to reopen it
+		// (#1094; #1026 had counted it as kept).
+		{"quit, but launch at login on", `{"open":false,"launch_at_login":true}`, false},
+		{"open, launch at login off", `{"open":true,"launch_at_login":false}`, true},
+		{"launch at login on, open unknown (an older app)", `{"launch_at_login":true}`, true},
 		{"an older app that records neither", `{"ring":"anthropic"}`, false},
 		{"garbage", `not json`, false},
 	}
@@ -324,7 +329,7 @@ func TestRefreshReopensWhatThePersonKeepsInTheMenuBar(t *testing.T) {
 			f := &fakeOps{running: tc.running}
 			ops := f.ops()
 			ops.Wanted = func() bool { return tc.wanted }
-			res, err := Refresh(shipped, installed, ops)
+			res, err := Refresh(context.Background(), shipped, installed, ops)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -421,7 +426,7 @@ func TestLaunchConfirmsTheAppRuns(t *testing.T) {
 			err := launch(
 				func() error { opens++; return tc.openErr },
 				func() bool { checks++; return tc.upAfter >= 0 && checks > tc.upAfter },
-				func(time.Duration) {},
+				func(time.Duration) bool { return true },
 			)
 			if (err != nil) != tc.wantErr || opens != tc.wantOpens {
 				t.Errorf("err=%v opens=%d", err, opens)
@@ -455,7 +460,7 @@ func TestStopWaitsForTheAppToExit(t *testing.T) {
 					}
 					return tc.goneAfter < 0 || checks <= tc.goneAfter
 				},
-				func(time.Duration) {},
+				func(time.Duration) bool { return true },
 			)
 			if hard != tc.wantHard {
 				t.Errorf("hard stop = %v, want %v", hard, tc.wantHard)
@@ -492,7 +497,7 @@ func TestRefreshOfCurrentAppEnsuresWhatThePersonKeepsIsRunning(t *testing.T) {
 			f := &fakeOps{running: tc.running}
 			ops := f.ops()
 			ops.Wanted = func() bool { return tc.wanted }
-			res, err := Refresh(shipped, installed, ops)
+			res, err := Refresh(context.Background(), shipped, installed, ops)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -515,7 +520,7 @@ func TestRefreshOfCurrentAppReportsAFailedReopen(t *testing.T) {
 	ops := f.ops()
 	ops.Wanted = func() bool { return true }
 	ops.Open = func(string) error { return errNotStarted }
-	res, err := Refresh(shipped, installed, ops)
+	res, err := Refresh(context.Background(), shipped, installed, ops)
 	if !errors.Is(err, errNotStarted) || res.Relaunched {
 		t.Fatalf("result=%+v err=%v, want the failed open reported", res, err)
 	}
@@ -529,7 +534,7 @@ func TestRefreshWithoutShippedBundleNeverOpensTheApp(t *testing.T) {
 	f := &fakeOps{running: false}
 	ops := f.ops()
 	ops.Wanted = func() bool { return true }
-	res, err := Refresh("", installed, ops)
+	res, err := Refresh(context.Background(), "", installed, ops)
 	if err != nil || res.Relaunched || len(f.opened) != 0 {
 		t.Fatalf("source build opened the app: result=%+v err=%v opened=%v", res, err, f.opened)
 	}
@@ -574,5 +579,122 @@ func TestInspectReportsEnabledButNotRunning(t *testing.T) {
 				t.Error("asked about an app that is not installed")
 			}
 		})
+	}
+}
+
+// The review's case for #1094: an app quit with Launch at Login on was
+// reopened on every daemon start and reported as enabled but not running
+// for ever. The real preferences file decides, through the real Wanted,
+// for a current copy (restart), a stale copy (upgrade) and status.
+func TestRecordedIntentDecidesRestartUpgradeAndStatus(t *testing.T) {
+	tests := []struct {
+		name string
+		body string // "" writes no preferences file
+		want bool
+	}{
+		{"open", `{"ring":"anthropic","open":true}`, true},
+		{"open, launch at login on", `{"open":true,"launch_at_login":true}`, true},
+		{"quit", `{"open":false}`, false},
+		{"quit, launch at login on", `{"open":false,"launch_at_login":true}`, false},
+		{"older app, launch at login on", `{"launch_at_login":true}`, true},
+		{"older app, neither recorded", `{"ring":"anthropic"}`, false},
+		{"no preferences", "", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			intentPath := filepath.Join(t.TempDir(), "absent.json")
+			if tc.body != "" {
+				intentPath = writeIntent(t, tc.body)
+			}
+			for _, copyState := range []string{"current", "stale"} {
+				root := t.TempDir()
+				shipped := bundle(t, filepath.Join(root, "s"), "0.67.0", "1", "new")
+				installedBytes, installedVersion := "new", "0.67.0"
+				if copyState == "stale" {
+					installedBytes, installedVersion = "old", "0.66.0"
+				}
+				installed := bundle(t, filepath.Join(root, "Applications"), installedVersion, "1", installedBytes)
+				f := &fakeOps{running: false}
+				ops := f.ops()
+				ops.Wanted = func() bool { return Wanted(intentPath) }
+				res, err := Refresh(context.Background(), shipped, installed, ops)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res.Relaunched != tc.want || (len(f.opened) == 1) != tc.want {
+					t.Errorf("%s copy: result=%+v opened=%v, want reopened %v", copyState, res, f.opened, tc.want)
+				}
+				if st := Inspect(installed, ops); st.EnabledNotRunning() != tc.want {
+					t.Errorf("%s copy: Inspect=%+v, want enabled-not-running %v", copyState, st, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// A daemon shutting down is not held by a refresh: a done context stops
+// it before it quits, copies or opens anything.
+func TestRefreshStopsWhenTheContextIsDone(t *testing.T) {
+	for _, copyState := range []string{"current", "stale"} {
+		t.Run(copyState, func(t *testing.T) {
+			root := t.TempDir()
+			shipped := bundle(t, filepath.Join(root, "s"), "0.67.0", "1", "new")
+			v, b := "0.67.0", "new"
+			if copyState == "stale" {
+				v, b = "0.66.0", "old"
+			}
+			installed := bundle(t, filepath.Join(root, "Applications"), v, "1", b)
+			f := &fakeOps{running: false}
+			ops := f.ops()
+			ops.Wanted = func() bool { return true }
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			res, err := Refresh(ctx, shipped, installed, ops)
+			if !errors.Is(err, context.Canceled) || res.Relaunched || len(f.opened) != 0 || len(f.copies) != 0 || f.quits != 0 {
+				t.Errorf("result=%+v err=%v opened=%v copies=%v quits=%d", res, err, f.opened, f.copies, f.quits)
+			}
+		})
+	}
+}
+
+// A launch or a stop whose wait is cut short returns at once instead of
+// polling for its full ten seconds.
+func TestLaunchAndStopEndWhenTheWaitIsCut(t *testing.T) {
+	checks := 0
+	err := launch(func() error { return nil }, func() bool { checks++; return false }, func(time.Duration) bool { return false })
+	if !errors.Is(err, errCancelled) || checks != 1 {
+		t.Errorf("launch: err=%v checks=%d, want errCancelled after one check", err, checks)
+	}
+	kills, checks := 0, 0
+	stop(func(bool) { kills++ }, func() bool { checks++; return true }, func(time.Duration) bool { return false })
+	if kills != 1 || checks != 1 {
+		t.Errorf("stop: kills=%d checks=%d, want one ask and one check", kills, checks)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	if waitFor(ctx)(time.Hour) || time.Since(start) > time.Second {
+		t.Error("waitFor did not end with its context")
+	}
+	if !waitFor(context.Background())(time.Millisecond) {
+		t.Error("waitFor reported a full wait as cut")
+	}
+}
+
+// pgrep and pkill look only at this user's processes: another account's
+// TokenOps on the same Mac is never found or stopped.
+func TestProcessLookupsAreScopedToTheUser(t *testing.T) {
+	for name, args := range map[string][]string{
+		"pgrep":      pgrepArgs(501),
+		"pkill":      pkillArgs(501, false),
+		"pkill hard": pkillArgs(501, true),
+	} {
+		joined := strings.Join(args, " ")
+		if !strings.Contains(joined, "-U 501 -f "+ProcessPattern) {
+			t.Errorf("%s args %q are not scoped to uid 501", name, joined)
+		}
+	}
+	if pkillArgs(501, true)[0] != "-KILL" || pkillArgs(501, false)[0] == "-KILL" {
+		t.Error("force decides -KILL")
 	}
 }

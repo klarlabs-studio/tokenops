@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,13 +22,13 @@ func TestInstallMenubarRefreshAndMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := installMenubar(&out, src, dst, true, inertOps(t)); err != nil {
+	if err := installMenubar(context.Background(), &out, src, dst, true, inertOps(t)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {
 		t.Error("refresh installed an app that was never installed")
 	}
-	err := installMenubar(&out, "", dst, false, inertOps(t))
+	err := installMenubar(context.Background(), &out, "", dst, false, inertOps(t))
 	if err == nil || !strings.Contains(err.Error(), "Homebrew") {
 		t.Errorf("missing app: %v", err)
 	}
@@ -90,7 +91,7 @@ func TestInstallMenubarOpensAnInstalledAppThatIsNotRunning(t *testing.T) {
 	ops := inertOps(t)
 	ops.Open = func(string) error { opened++; return nil }
 	var out bytes.Buffer
-	if err := installMenubar(&out, src, dst, false, ops); err != nil {
+	if err := installMenubar(context.Background(), &out, src, dst, false, ops); err != nil {
 		t.Fatal(err)
 	}
 	if opened != 1 || strings.Contains(out.String(), "Installed") {

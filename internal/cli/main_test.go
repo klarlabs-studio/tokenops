@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -64,7 +65,7 @@ func TestMain(m *testing.M) {
 
 	// Status reads the menu bar app's state from the machine: no test
 	// sees this machine's app or its process.
-	statusMenubar = func() menubarapp.State { return menubarapp.State{} }
+	statusMenubar = func(context.Context) menubarapp.State { return menubarapp.State{} }
 
 	code := m.Run()
 	_ = os.RemoveAll(sandbox)
