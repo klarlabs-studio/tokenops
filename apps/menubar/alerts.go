@@ -210,9 +210,10 @@ type settings struct {
 	// tightest plan across every one.
 	Ring string `json:"ring,omitempty"`
 	// Open is true while the app runs and false once the person quits it
-	// from its menu; nil from an app that did not record it. An upgrade
-	// reads it (with LaunchAtLogin) to reopen the app on the new version
-	// (internal/infra/menubarapp.Wanted reads the same keys).
+	// from its menu; nil from an app that did not record it. Every daemon
+	// start reads it to reopen the app (internal/infra/menubarapp.Wanted
+	// reads the same keys): when recorded it decides alone, and only when
+	// it is nil does LaunchAtLogin.
 	Open *bool `json:"open,omitempty"`
 	// LaunchAtLogin mirrors the Launch at Login item.
 	LaunchAtLogin bool `json:"launch_at_login,omitempty"`

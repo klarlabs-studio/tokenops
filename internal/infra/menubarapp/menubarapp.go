@@ -9,6 +9,7 @@
 package menubarapp
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -59,25 +61,56 @@ type Ops struct {
 
 // System returns the operations that act on the real app: pgrep, pkill,
 // ditto, and open. A quit waits for the app to exit and an open waits for
-// it to run, so a reopen right after a quit is not lost.
-func System() Ops {
-	running := func() bool { return exec.Command("pgrep", "-f", ProcessPattern).Run() == nil }
+// it to run, so a reopen right after a quit is not lost. Both waits end
+// when ctx is done, so a daemon shutting down is not held by them. Only
+// this user's app is looked for or stopped: another account's TokenOps on
+// the same Mac is never touched.
+func System(ctx context.Context) Ops {
+	uid := os.Getuid()
+	wait := waitFor(ctx)
+	running := func() bool { return exec.CommandContext(ctx, "pgrep", pgrepArgs(uid)...).Run() == nil }
 	return Ops{
 		Running: running,
 		Wanted:  func() bool { return Wanted(IntentPath()) },
 		Quit: func() {
 			stop(func(force bool) {
-				args := []string{"-f", ProcessPattern}
-				if force {
-					args = append([]string{"-KILL"}, args...)
-				}
-				_ = exec.Command("pkill", args...).Run()
-			}, running, time.Sleep)
+				_ = exec.CommandContext(ctx, "pkill", pkillArgs(uid, force)...).Run()
+			}, running, wait)
 		},
 		Replace: copyApp,
 		Open: func(dst string) error {
-			return launch(func() error { return exec.Command("open", dst).Run() }, running, time.Sleep)
+			return launch(func() error { return exec.CommandContext(ctx, "open", dst).Run() }, running, wait)
 		},
+	}
+}
+
+// pgrepArgs finds the app's own process among this user's processes.
+func pgrepArgs(uid int) []string {
+	return []string{"-U", strconv.Itoa(uid), "-f", ProcessPattern}
+}
+
+// pkillArgs stops the app's own process among this user's processes;
+// force stops it hard.
+func pkillArgs(uid int, force bool) []string {
+	args := []string{"-U", strconv.Itoa(uid), "-f", ProcessPattern}
+	if force {
+		args = append([]string{"-KILL"}, args...)
+	}
+	return args
+}
+
+// waitFor sleeps for d, or less when ctx is done first; it reports
+// whether the wait ran its course.
+func waitFor(ctx context.Context) func(time.Duration) bool {
+	return func(d time.Duration) bool {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			return true
+		}
 	}
 }
 
@@ -95,7 +128,9 @@ var errNotStarted = errors.New("the app did not start")
 // Launch Services took the request, which it may hand to an instance that
 // is still exiting; so an app not seen running is opened once more before
 // the launch fails.
-func launch(open func() error, running func() bool, sleep func(time.Duration)) error {
+// A wait that is cut short (the caller is shutting down) ends the launch
+// with errCancelled.
+func launch(open func() error, running func() bool, wait func(time.Duration) bool) error {
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := open(); err != nil {
 			return err
@@ -104,28 +139,31 @@ func launch(open func() error, running func() bool, sleep func(time.Duration)) e
 			if running() {
 				return nil
 			}
-			sleep(launchEvery)
+			if !wait(launchEvery) {
+				return errCancelled
+			}
 		}
 	}
 	return errNotStarted
 }
 
+// errCancelled is a launch or a stop cut short by its caller.
+var errCancelled = errors.New("cancelled before the app was seen running")
+
 // stop asks the app to exit and waits until it has; one still running
 // after launchChecks is stopped hard. kill(false) asks, kill(true) forces.
-func stop(kill func(force bool), running func() bool, sleep func(time.Duration)) {
-	kill(false)
-	for range launchChecks {
-		if !running() {
-			return
+// A wait cut short ends the stop where it is.
+func stop(kill func(force bool), running func() bool, wait func(time.Duration) bool) {
+	for _, force := range []bool{false, true} {
+		kill(force)
+		for range launchChecks {
+			if !running() {
+				return
+			}
+			if !wait(launchEvery) {
+				return
+			}
 		}
-		sleep(launchEvery)
-	}
-	kill(true)
-	for range launchChecks {
-		if !running() {
-			return
-		}
-		sleep(launchEvery)
 	}
 }
 
@@ -150,9 +188,12 @@ func IntentPath() string {
 }
 
 // Wanted reports whether the app's preferences at path say the person
-// keeps it in the menu bar: it was open and they did not quit it, or
-// Launch at Login is on. A missing or unreadable file, or one from an app
-// that records neither, is no.
+// keeps it in the menu bar. What the app recorded of its own state decides
+// whenever it recorded it: open (it ran and they did not quit it) is yes,
+// and quit is no even with Launch at Login on, which only asks macOS to
+// start it at the next login. Only an app that predates that record falls
+// back to Launch at Login. A missing or unreadable file, or one that
+// records neither, is no.
 func Wanted(path string) bool {
 	if path == "" {
 		return false
@@ -165,7 +206,10 @@ func Wanted(path string) bool {
 	if json.Unmarshal(b, &in) != nil {
 		return false
 	}
-	return (in.Open != nil && *in.Open) || in.LaunchAtLogin
+	if in.Open != nil {
+		return *in.Open
+	}
+	return in.LaunchAtLogin
 }
 
 // ShippedBeside is the app beside the binary at exe, following symlinks:
@@ -183,15 +227,24 @@ func ShippedBeside(exe string) string {
 }
 
 // Refresh replaces the installed app at dst with the shipped one at src
-// when they differ. It never installs an app that is not already there.
+// when they differ, and ends with the app running when the person keeps it
+// in the menu bar. It never installs an app that is not already there.
 // It reopens dst when it was running, or when the person keeps it in the
 // menu bar: a refresh runs when the new daemon starts, and by then the app
 // may not be running for reasons that are not the person's choice (it
-// exited, or macOS did not start it after a restart). Nothing shipped, or
-// nothing installed, is a no-op, not an error.
-func Refresh(src, dst string, ops Ops) (Result, error) {
+// exited, an upgrade stopped it, or macOS did not start it after a
+// restart). That holds when the installed copy is already current too:
+// another refresh may have replaced it first, or the daemon restarted
+// with nothing new shipped, and the app is still gone from the menu bar.
+// An app the person quit stays closed. Nothing shipped, or nothing
+// installed, is a no-op, not an error. A done ctx stops the refresh before
+// its next step and is returned.
+func Refresh(ctx context.Context, src, dst string, ops Ops) (Result, error) {
 	if src == "" {
 		return Result{}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
 	}
 	if _, err := os.Stat(dst); err != nil {
 		return Result{}, nil
@@ -201,12 +254,15 @@ func Refresh(src, dst string, ops Ops) (Result, error) {
 		return Result{}, err
 	}
 	if !differs {
-		return Result{}, nil
+		return ensureOpen(ctx, dst, ops)
 	}
 	running := ops.Running()
-	reopen := running || (ops.Wanted != nil && ops.Wanted())
+	reopen := running || wanted(ops)
 	if running {
 		ops.Quit()
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
 	}
 	if err := ops.Replace(src, dst); err != nil {
 		err = fmt.Errorf("install %s: %w", dst, err)
@@ -233,6 +289,51 @@ func Refresh(src, dst string, ops Ops) (Result, error) {
 	}
 	res.Relaunched = true
 	return res, nil
+}
+
+// ensureOpen opens the current app at dst when the person keeps it in the
+// menu bar and it is not running. A running app is left as it is.
+func ensureOpen(ctx context.Context, dst string, ops Ops) (Result, error) {
+	if ops.Running() || !wanted(ops) {
+		return Result{}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if err := ops.Open(dst); err != nil {
+		return Result{}, fmt.Errorf("open %s: %w", dst, err)
+	}
+	return Result{Relaunched: true}, nil
+}
+
+// wanted is ops.Wanted, with nil read as no.
+func wanted(ops Ops) bool { return ops.Wanted != nil && ops.Wanted() }
+
+// State is what status reports of the installed app.
+type State struct {
+	// Installed is an app at the installed path.
+	Installed bool `json:"installed"`
+	// Enabled is the person keeping it in the menu bar (see Wanted).
+	Enabled bool `json:"enabled"`
+	// Running is the app's own process running.
+	Running bool `json:"running"`
+}
+
+// EnabledNotRunning is an installed app the person keeps in the menu bar
+// that is not running: the menu bar is empty although they asked for it.
+func (s State) EnabledNotRunning() bool { return s.Installed && s.Enabled && !s.Running }
+
+// Inspect reads the state of the app installed at dst. It only looks: it
+// never opens, quits or copies anything. An app that is not installed is
+// not asked about further.
+func Inspect(dst string, ops Ops) State {
+	if dst == "" {
+		return State{}
+	}
+	if st, err := os.Stat(dst); err != nil || !st.IsDir() {
+		return State{}
+	}
+	return State{Installed: true, Enabled: wanted(ops), Running: ops.Running()}
 }
 
 // Install is `tokenops menubar`: it puts the shipped app at dst when dst
