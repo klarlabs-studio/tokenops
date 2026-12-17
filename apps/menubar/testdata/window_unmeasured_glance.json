@@ -1,0 +1,27 @@
+{
+ "plan_headroom": {
+  "reports": [
+   {
+    "plan_name": "claude-max-20x",
+    "display": "Claude Max 20x",
+    "provider": "anthropic",
+    "overage_risk": "low",
+    "signal_quality": {
+     "level": "high",
+     "source": "claude_usage_meter"
+    },
+    "windows": [
+     {"name": "5h", "used_pct": null, "resets_in": "4h25m0s", "pace": {"status": "behind", "delta_pct": null}},
+     {"name": "week", "resets_in": "146h45m0s"}
+    ],
+    "spend_limit_usd": 50,
+    "spend_pct": null,
+    "spend_usd": 0
+   }
+  ]
+ },
+ "spend_budgets": [
+  {"provider": "anthropic", "budget": "team", "window": "weekly", "limit": 0, "used": 3, "basis": "usd"},
+  {"provider": "anthropic", "budget": "daily", "window": "daily", "limit": 20, "used": 0, "basis": "usd"}
+ ]
+}

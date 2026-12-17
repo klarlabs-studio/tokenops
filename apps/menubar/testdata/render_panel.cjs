@@ -4,6 +4,7 @@
 // a whole view (with "glance", "costs", "findings" and so on). With
 // RENDER_JSON=1 it prints what the tests check by structure instead: the
 // stat tiles, the tabs, the pane's role and the reading's age.
+// RENDER_STYLES=1 adds each bar's drawn width and tick to the text;
 // RENDER_AGE_MIN sets how many minutes old the reading is. render_test.go
 // runs it with node; it is not shipped.
 "use strict";
@@ -48,9 +49,15 @@ const document = {
   addEventListener() {},
 };
 
+// stdin is a glance, or a whole view ({"glance": …, "costs": …}) when the
+// pane's usage tiles are under test. RENDER_AGE_MIN sets how many minutes
+// old the reading is.
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
-const view = input.glance ? input : { glance: input };
-view.updated = new Date(Date.now() - (+process.env.RENDER_AGE_MIN || 0) * 60000).toISOString();
+const view = Object.assign({}, input.glance ? input : { glance: input },
+  { updated: new Date(Date.now() - (+process.env.RENDER_AGE_MIN || 0) * 60000).toISOString() });
+// RENDER_STYLES=1 also prints each bar's width and tick position, and the
+// tabs' bars, so a test can see what the meters draw.
+const styles = process.env.RENDER_STYLES === "1";
 const window = {
   TOKENOPS_PROVIDERS: {},
   vitra: {
@@ -74,6 +81,10 @@ function dump(e, depth, out) {
   const leaf = e.children.every((c) => c.tagName === "#text");
   const own = leaf ? e.textContent : e.ownText;
   if (own.trim()) out.push("  ".repeat(depth) + own.trim());
+  if (styles) {
+    const drawn = ["width", "left", "height"].filter((k) => e.style[k] !== undefined).map((k) => k + "=" + e.style[k]);
+    if (drawn.length) out.push("  ".repeat(depth) + "[" + e.className + " " + drawn.join(" ") + "]");
+  }
   if (!leaf) e.children.forEach((c) => dump(c, depth + 1, out));
 }
 
@@ -110,6 +121,7 @@ setImmediate(() => {
     return;
   }
   const out = [];
+  if (styles) document.getElementById("tabs").children.forEach((c) => dump(c, 0, out));
   // The pane's head carries the reading's age, which changes each run.
   document.getElementById("detail").children.filter((c) => c.tagName !== "header").forEach((c) => dump(c, 0, out));
   process.stdout.write(out.join("\n") + "\n", () => process.exit(0));

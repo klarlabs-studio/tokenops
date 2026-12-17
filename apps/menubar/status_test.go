@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -200,11 +201,16 @@ func TestDaemonClient(t *testing.T) {
 	}
 }
 
-// Spend reads one provider's window and counts the requests whose model
-// has no list price, which the money leaves out.
-func TestSpendSince(t *testing.T) {
+// Spend reads one provider's window, between two instants, and counts and
+// names the requests whose model has no list price, which the money
+// leaves out.
+func TestSpendIn(t *testing.T) {
+	since := time.Date(2026, 11, 17, 9, 30, 0, 500, time.UTC)
+	until := since.Add(29 * 24 * time.Hour)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/spend/summary" || r.URL.Query().Get("provider") != "openai" || r.URL.Query().Get("since") != "720h" {
+		q := r.URL.Query()
+		if r.URL.Path != "/api/spend/summary" || q.Get("provider") != "openai" ||
+			q.Get("since") != "2026-11-17T09:30:00.0000005Z" || q.Get("until") != "2026-12-16T09:30:00.0000005Z" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -217,12 +223,13 @@ func TestSpendSince(t *testing.T) {
 	if err := os.WriteFile(d.urlFile, []byte(`{"url":"`+srv.URL+`","dashboard_token":"tok"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := d.spendSince(context.Background(), "openai", "720h")
+	got, err := d.spendIn(context.Background(), "openai", since, until)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := spend{Tokens: 2240000000, APIEquivalent: 5.83, Requests: 10, Unpriced: 8}
-	if got != want {
+	want := spend{Tokens: 2240000000, APIEquivalent: 5.83, Requests: 10, Unpriced: 8,
+		UnpricedModels: []unpricedModel{{"gpt-6.1-sol", 6}, {"codex-auto-review", 2}}}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("spend = %+v, want %+v", got, want)
 	}
 }
@@ -312,7 +319,7 @@ func TestRefreshNote(t *testing.T) {
 // today cost; the 30 days are marked unread rather than shown as zero.
 func TestCostsKeepTodayWhenThe30DaysFail(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/spend/summary" || r.URL.Query().Get("since") != "24h" {
+		if r.URL.Path != "/api/spend/summary" || r.URL.Query().Get("until") != "" {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -330,7 +337,7 @@ func TestCostsKeepTodayWhenThe30DaysFail(t *testing.T) {
 	if !ok {
 		t.Fatalf("costs %+v: today's figure dropped with the 30 days", got)
 	}
-	if c.Today.Tokens != 1000 || c.Today.APIEquivalent != 1.25 || !c.Last30Unread || c.Last30 != (spend{}) {
+	if c.Today.Tokens != 1000 || c.Today.APIEquivalent != 1.25 || !c.Last30Unread || !reflect.DeepEqual(c.Last30, spend{}) {
 		t.Errorf("cost = %+v, want today and the 30 days marked unread", c)
 	}
 }
@@ -339,13 +346,19 @@ func TestCostsKeepTodayWhenThe30DaysFail(t *testing.T) {
 func TestCostsReadThe30DaysEveryTenMinutes(t *testing.T) {
 	var today, month int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		since, _ := time.Parse(time.RFC3339Nano, q.Get("since"))
+		until, _ := time.Parse(time.RFC3339Nano, q.Get("until"))
 		switch {
-		case r.URL.Path == "/api/spend/summary" && r.URL.Query().Get("since") == "24h":
+		case r.URL.Path == "/api/spend/summary" && q.Get("until") == "":
 			today++
 			_, _ = w.Write([]byte(`{"summary":{"Requests":4,"TotalTokens":1000}}`))
+		case r.URL.Path == "/api/spend/summary" && until.Sub(since) < 24*time.Hour:
+			// The span between the kept days and today: nothing in it.
+			_, _ = w.Write([]byte(`{"summary":{}}`))
 		case r.URL.Path == "/api/spend/summary":
 			month++
-			_, _ = w.Write([]byte(`{"summary":{"Requests":40,"TotalTokens":30000}}`))
+			_, _ = w.Write([]byte(`{"summary":{"Requests":36,"TotalTokens":29000}}`))
 		default:
 			_, _ = w.Write([]byte(`{"rows":[]}`))
 		}
@@ -367,7 +380,7 @@ func TestCostsReadThe30DaysEveryTenMinutes(t *testing.T) {
 	if today != 3 || month != 1 {
 		t.Errorf("read today %d times and the 30 days %d times; want 3 and 1", today, month)
 	}
-	m.keepMonth("openai", monthCosts{at: time.Now().Add(-monthEvery), last30: spend{Tokens: 30000}})
+	m.keepMonth("openai", monthCosts{at: time.Now().Add(-monthEvery), earlier: spend{Tokens: 29000}})
 	m.costs(context.Background(), g)
 	if month != 2 {
 		t.Errorf("30 days older than %v were not read again", monthEvery)

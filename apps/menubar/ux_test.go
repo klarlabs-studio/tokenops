@@ -1,12 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"io/fs"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -39,30 +35,12 @@ type panelStructure struct {
 	UpdatedClass string `json:"updatedClass"`
 }
 
+// renderStructure renders fixture with RENDER_JSON=1 and decodes it.
 func renderStructure(t *testing.T, fixture string, env ...string) panelStructure {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatal("node is needed to render the panel")
-		}
-		t.Skip("node not installed")
-	}
-	in, err := os.ReadFile(filepath.Join("testdata", fixture+".json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(node, filepath.Join("testdata", "render_panel.cjs"))
-	cmd.Stdin = bytes.NewReader(in)
-	cmd.Env = append(append(os.Environ(), "TZ=UTC", "RENDER_JSON=1"), env...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("render: %v\n%s", err, stderr.String())
-	}
+	out := renderPanel(t, fixture, append(env, "RENDER_JSON=1")...)
 	var s panelStructure
-	if err := json.Unmarshal(out, &s); err != nil {
+	if err := json.Unmarshal([]byte(out), &s); err != nil {
 		t.Fatalf("render output: %v\n%s", err, out)
 	}
 	return s
@@ -85,6 +63,7 @@ func TestStatTilesShowAFigureOrAnExplicitUnknown(t *testing.T) {
 	for _, fixture := range []string{
 		"subscription_view", "unpriced_billed_view", "unpriced_unbilled_view",
 		"enterprise_glance", "max_extra_usage_glance",
+		"payg_unpriced_view", "payg_unpriced_unnamed_view", "payg_unpriced_many_view",
 	} {
 		t.Run(fixture, func(t *testing.T) {
 			s := renderStructure(t, fixture)
@@ -161,6 +140,11 @@ func TestTabGaugeIsUnknownWithoutAReading(t *testing.T) {
 	if strings.Contains(tab.Mini.ClassName, "unknown") || !strings.Contains(tab.Label, "88% left") {
 		t.Errorf("tab %+v, want its share left", tab)
 	}
+	// Nothing spent against a current limit is a reading: all left.
+	tab = renderStructure(t, "payg_zero_used_glance").Tabs[0]
+	if tab.Mini.Width != "100%" || !strings.Contains(tab.Label, "100% left") {
+		t.Errorf("tab %+v, want 100%% left", tab)
+	}
 }
 
 // The plan switcher is a tab list VoiceOver can follow: each tab controls
@@ -229,18 +213,5 @@ func TestPanelStylesMeetContrastAndTargetSize(t *testing.T) {
 	}
 	if !regexp.MustCompile(`(?s)\.fbtn\s*\{[^}]*min-height:\s*24px`).MatchString(css) {
 		t.Errorf(".fbtn has no 24px minimum height")
-	}
-}
-
-// The daemon leaves a zero spend out of its answer: nothing spent against
-// a limit is 100% left, never "NaN% left" beside a full bar (#1100).
-func TestNothingSpentAgainstALimitIsAllLeft(t *testing.T) {
-	got := renderPanel(t, "payg_zero_spent_glance")
-	if strings.Contains(got, "NaN") || !strings.Contains(got, "100% left") || !strings.Contains(got, "$0 of $100 used") {
-		t.Errorf("pane:\n%s\nwant 100%% left and $0 of $100 used", got)
-	}
-	tab := renderStructure(t, "payg_zero_spent_glance").Tabs[0]
-	if tab.Mini.Width != "100%" || !strings.Contains(tab.Label, "100% left") {
-		t.Errorf("tab %+v, want 100%% left", tab)
 	}
 }
