@@ -85,8 +85,8 @@ type Inputs struct {
 	Installed map[string][]string
 	// SignIns is, per provider, whether another application's sign-in its
 	// descriptor reads is on this machine, found without reading it. An
-	// app-login source is offered only when it is; otherwise the next way
-	// in is.
+	// app-login source, or a key only that sign-in holds, is offered only
+	// when it is; otherwise the next way in is.
 	SignIns map[string]bool
 	// Sources are the plan sources' states, by tag; a source absent is
 	// off with nothing known.
@@ -227,17 +227,22 @@ func classifyOne(d providers.Descriptor, in Inputs, sources map[string]Source) (
 	}
 	id := string(d.ID)
 	c := Connection{Provider: id, Display: d.DisplayName, Evidence: evidenceOf(id, in)}
+	// An app found under another product's name (Grok Bot, on a Cursor
+	// account) is said by that name, so the operator recognises it.
+	if label, ok := d.InstalledLabel(in.Installed[id]); ok {
+		c.Display = label
+	}
 	// A plan report alone does not make the plan read: a plan bound by hand
 	// is reported whether or not its reader reads, so a failing reader is
 	// said first.
 	switch {
 	case ps.isReading || (in.Reported[id] && !ps.isFailing):
 		c.State, c.Source = Reading, ps.reading.Tag
-		c.Summary = d.DisplayName + " — plan read"
+		c.Summary = c.Display + " — plan read"
 	case ps.isFailing:
 		c.State, c.Source = Failing, ps.failing.Tag
 		c.Problem = problemOf(ps.failing, in.Now)
-		c.Summary = d.DisplayName + " — plan not read: " + c.Problem
+		c.Summary = c.Display + " — plan not read: " + c.Problem
 		if a, ok := d.ConnectFor(ps.failing.Tag); ok {
 			c.Action = actionOf(id, a)
 		}
@@ -248,20 +253,35 @@ func classifyOne(d providers.Descriptor, in Inputs, sources map[string]Source) (
 			return Connection{}, false
 		}
 		c.State, c.Source = Connected, ps.switched.Tag
-		c.Summary = d.DisplayName + " — connected, waiting for the first reading"
+		c.Summary = c.Display + " — connected, waiting for the first reading"
 	default:
+		// passedKey is a key source passed over because the sign-in that
+		// holds its key is not here (Grok's GROK_OAUTH_TOKEN).
+		passedKey := ""
 		a, ok := d.ConnectActionIf(func(src providers.Source) bool {
-			return src.Credential != providers.AppLogin || in.SignIns[id]
+			needsSignIn := src.Credential == providers.AppLogin || src.KeyFromAppLogin
+			if needsSignIn && !in.SignIns[id] {
+				if src.KeyFromAppLogin && passedKey == "" {
+					passedKey = src.Tag
+				}
+				return false
+			}
+			return true
 		})
 		if !ok {
 			// Nothing else connects it: say the app login, as before.
 			a, ok = d.ConnectAction()
 		}
+		// A token the operator already holds (in GROK_OAUTH_TOKEN, with no
+		// auth.json) is still a way in: said beside the next one.
+		if k, kok := d.ConnectFor(passedKey); ok && kok && a.Source != passedKey && k.Where != "" {
+			a.Where = strings.TrimSuffix(a.Where, ".") + "; " + k.Where
+		}
 		if !ok || len(c.Evidence) == 0 {
 			return Connection{}, false
 		}
 		c.State, c.Source, c.Action = NotConnected, a.Source, actionOf(id, a)
-		c.Summary = d.DisplayName + " — " + seenWord(c.Evidence) + ", plan not read"
+		c.Summary = c.Display + " — " + seenWord(c.Evidence) + ", plan not read"
 		if in.Dismissed[id] {
 			c.State = Dismissed
 			c.Summary += " (you said not to suggest it)"

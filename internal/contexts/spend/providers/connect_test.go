@@ -80,6 +80,8 @@ func TestPresenceProbesAreCheap(t *testing.T) {
 				t.Errorf("%s: binary %q is a name on PATH", d.ID, p.Binary)
 			case p.Dir != "" && !strings.HasPrefix(p.Dir, "~/") && !strings.HasPrefix(p.Dir, "$XDG_CONFIG_HOME/") && !strings.HasPrefix(p.Dir, "$XDG_DATA_HOME/"):
 				t.Errorf("%s: dir %q starts with ~/, $XDG_CONFIG_HOME/ or $XDG_DATA_HOME/", d.ID, p.Dir)
+			case p.Label != "" && p.App == "":
+				t.Errorf("%s: presence %+v has a label but is no app", d.ID, p)
 			case strings.HasPrefix(p.Dir, "~/Library"):
 				t.Errorf("%s: dir %q is under ~/Library, which macOS may guard behind a prompt", d.ID, p.Dir)
 			}
@@ -87,5 +89,52 @@ func TestPresenceProbesAreCheap(t *testing.T) {
 		if len(d.Presence) > 0 && d.CatalogOnly != "" {
 			t.Errorf("%s: a catalog-only provider has nothing to connect; drop its presence probes", d.ID)
 		}
+	}
+}
+
+// A key only another application's sign-in holds is an API key read with
+// that sign-in: the source lists the sign-in it comes from.
+func TestKeyFromAppLoginNamesItsSignIn(t *testing.T) {
+	for _, d := range All() {
+		for _, s := range d.Sources {
+			if s.KeyFromAppLogin && (s.Credential != APIKey || len(s.AppLogins) == 0) {
+				t.Errorf("%s/%s: KeyFromAppLogin on a %v source with %d app logins, want an API key read with an app login",
+					d.ID, s.Tag, s.Credential, len(s.AppLogins))
+			}
+		}
+	}
+}
+
+// An app found under another product's name is shown by that name, with
+// the account it signs in to (issue #1093): Grok Bot and Grok Build sign
+// in with a cursor.com account.
+func TestInstalledLabel(t *testing.T) {
+	d, ok := Lookup("cursor")
+	if !ok {
+		t.Fatal("no cursor")
+	}
+	tests := []struct {
+		name  string
+		found []string
+		want  string
+	}{
+		{name: "Grok Bot only", found: []string{"/Applications/Grok Bot.app"}, want: "Grok Bot (Cursor account)"},
+		{name: "Grok Build under ~/Applications", found: []string{"~/Applications/Grok Build.app"}, want: "Grok Build (Cursor account)"},
+		{name: "both", found: []string{"/Applications/Grok Build.app", "/Applications/Grok Bot.app"}, want: "Grok Build and Grok Bot (Cursor account)"},
+		{name: "Cursor itself", found: []string{"/Applications/Cursor.app", "cursor-agent on PATH"}},
+		// Cursor in use beside Grok Bot is Cursor: the label never renames
+		// a Cursor user's plan.
+		{name: "Cursor.app and Grok Bot", found: []string{"/Applications/Cursor.app", "/Applications/Grok Bot.app"}},
+		{name: "Grok Bot and ~/.cursor", found: []string{"/Applications/Grok Bot.app", "~/.cursor"}},
+		{name: "Grok Bot and cursor-agent", found: []string{"/Applications/Grok Bot.app", "cursor-agent on PATH"}},
+		{name: "nothing"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := d.InstalledLabel(tt.found)
+			if got != tt.want || ok != (tt.want != "") {
+				t.Errorf("InstalledLabel(%v) = %q, %v; want %q", tt.found, got, ok, tt.want)
+			}
+		})
 	}
 }
