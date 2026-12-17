@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -80,12 +79,26 @@ func (f *fakeSpendDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			unpriced[e.model]++
 		}
 	}
-	var list []string
-	for m, n := range unpriced {
-		list = append(list, fmt.Sprintf(`{"Provider":"fireworks","Model":%q,"Requests":%d}`, m, n))
+	type unpricedModel struct {
+		Provider string
+		Model    string
+		Requests int64
 	}
-	_, _ = fmt.Fprintf(w, `{"summary":{"Requests":%d,"TotalTokens":%d,"CostUSD":0,"APIEquivalentUSD":0,"Unpriced":[%s]}}`,
-		requests, tokens, strings.Join(list, ","))
+	type summary struct {
+		Requests         int64
+		TotalTokens      int64
+		CostUSD          float64
+		APIEquivalentUSD float64
+		Unpriced         []unpricedModel
+	}
+	body := struct {
+		Summary summary `json:"summary"`
+	}{summary{Requests: requests, TotalTokens: tokens, Unpriced: []unpricedModel{}}}
+	for m, n := range unpriced {
+		body.Summary.Unpriced = append(body.Summary.Unpriced, unpricedModel{"fireworks", m, n})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 // windowEdge reads a since parameter as the daemon does.
