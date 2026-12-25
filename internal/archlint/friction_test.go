@@ -13,6 +13,9 @@ import (
 // send are not among them, directly or through another package.
 var frictionReaders = []string{
 	"go.klarlabs.de/tokenops/internal/daemon", // counts them
+	"go.klarlabs.de/tokenops/internal/cli",    // these show them
+	"go.klarlabs.de/tokenops/internal/mcp",
+	"go.klarlabs.de/tokenops/internal/proxy",
 }
 
 const frictionCounts = "go.klarlabs.de/tokenops/internal/capability/friction"

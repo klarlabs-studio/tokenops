@@ -26,6 +26,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/savings"
 	"go.klarlabs.de/tokenops/internal/capability/sessions"
 	"go.klarlabs.de/tokenops/internal/config"
+	"go.klarlabs.de/tokenops/internal/contexts/coaching/friction"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/plans"
 	"go.klarlabs.de/tokenops/internal/infra/coachhook"
 	"go.klarlabs.de/tokenops/internal/infra/readguard"
@@ -49,6 +50,8 @@ const (
 	KindPlan     = "plan"
 	// KindSpend is a day whose spend or usage is unusual.
 	KindSpend = "spend"
+	// KindFriction is a mistake agents repeat across sessions (ADR 0023).
+	KindFriction = "friction"
 )
 
 // Finding is one observation: what was seen, the figures behind it, and
@@ -77,6 +80,9 @@ type Finding struct {
 	// Actions are the operations a surface can run on the finding
 	// itself (POST /api/findings/act), each from a closed allowlist.
 	Actions []FindingAction `json:"actions,omitempty"`
+	// Friction is a friction finding in a form a program can take up, such
+	// as Roady's intake; absent for other kinds.
+	Friction *Friction `json:"friction,omitempty"`
 	// rule is the boundary a promote acts on.
 	rule string
 }
@@ -118,6 +124,10 @@ type Inputs struct {
 	// Context is the volatile-prefix lint of the user's always-loaded
 	// context files and hooks.
 	Context *prefixlint.Report
+	// Friction counts the mistakes agents repeated in the last two weeks.
+	// Gather leaves it out: the counts name repositories and stay on this
+	// machine, so only a local surface adds them (friction.With).
+	Friction *friction.Report
 }
 
 // Compute ranks every finding in, most urgent first.
@@ -142,6 +152,7 @@ func Compute(in Inputs) Report {
 	out = append(out, presenceFindings(in.Presence)...)
 	out = append(out, extraFindings(in.Extras)...)
 	out = append(out, volatileContext(in.Context)...)
+	out = append(out, frictionFinding(in.Friction, friction.Class.Promoted)...)
 	uniqueKeys(out)
 	sort.SliceStable(out, func(i, j int) bool { return urgency[out[i].Level] < urgency[out[j].Level] })
 	r := Report{Findings: out}

@@ -12,6 +12,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/budgets"
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
 	"go.klarlabs.de/tokenops/internal/capability/findings"
+	"go.klarlabs.de/tokenops/internal/capability/friction"
 	"go.klarlabs.de/tokenops/internal/capability/headroom"
 	"go.klarlabs.de/tokenops/internal/capability/spending"
 	"go.klarlabs.de/tokenops/internal/capability/state"
@@ -297,7 +298,7 @@ func (s *Server) computeView(ctx context.Context, now time.Time) (glanceView, er
 			c = &r
 		}
 	}
-	return glanceView{Glance: p, Findings: findings.Compute(findings.Gather(&g, c, d.Config, findings.DefaultDir()))}, nil
+	return glanceView{Glance: p, Findings: findings.Compute(friction.With(findings.Gather(&g, c, d.Config, findings.DefaultDir()), findings.DefaultDir()))}, nil
 }
 
 // computeFigures computes the glance's figures from events for now.

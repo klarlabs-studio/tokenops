@@ -86,7 +86,7 @@ func TestScope(t *testing.T) {
 	if x.Failures != 4 || y.Failures != 8 || y.Calls != 16 || x.Qualifies || y.Qualifies {
 		t.Errorf("per repository = %+v, %+v", x, y)
 	}
-	if m.Key() != "friction:unquoted_option_pattern" || y.Key() != "friction:denied_by_rule:o/y" {
+	if m.Key() != "friction:unquoted_option_pattern" || y.Key() != "friction:denied_by_rule:o:y" {
 		t.Errorf("keys = %q, %q", m.Key(), y.Key())
 	}
 	// A denial in no known repository has nowhere to go.

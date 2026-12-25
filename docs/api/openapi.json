@@ -4170,6 +4170,81 @@
                           "evidence": {
                             "type": "string"
                           },
+                          "friction": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "calls": {
+                                "type": "integer"
+                              },
+                              "class": {
+                                "type": "string"
+                              },
+                              "client": {
+                                "type": "string"
+                              },
+                              "days": {
+                                "type": "integer"
+                              },
+                              "failures": {
+                                "type": "integer"
+                              },
+                              "failures_in_unknown_repository": {
+                                "type": "integer"
+                              },
+                              "fix": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "repositories": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "failures": {
+                                      "type": "integer"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "schema": {
+                                "type": "string"
+                              },
+                              "scope": {
+                                "type": "string"
+                              },
+                              "sessions": {
+                                "type": "integer"
+                              },
+                              "window": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "from": {
+                                    "type": "string"
+                                  },
+                                  "to": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "id": {
                             "type": "string"
                           },
@@ -4317,6 +4392,81 @@
                               "evidence": {
                                 "type": "string"
                               },
+                              "friction": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "calls": {
+                                    "type": "integer"
+                                  },
+                                  "class": {
+                                    "type": "string"
+                                  },
+                                  "client": {
+                                    "type": "string"
+                                  },
+                                  "days": {
+                                    "type": "integer"
+                                  },
+                                  "failures": {
+                                    "type": "integer"
+                                  },
+                                  "failures_in_unknown_repository": {
+                                    "type": "integer"
+                                  },
+                                  "fix": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string"
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "repositories": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "failures": {
+                                          "type": "integer"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "schema": {
+                                    "type": "string"
+                                  },
+                                  "scope": {
+                                    "type": "string"
+                                  },
+                                  "sessions": {
+                                    "type": "integer"
+                                  },
+                                  "window": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "from": {
+                                        "type": "string"
+                                      },
+                                      "to": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
+                              },
                               "id": {
                                 "type": "string"
                               },
@@ -4429,6 +4579,81 @@
                               },
                               "evidence": {
                                 "type": "string"
+                              },
+                              "friction": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "calls": {
+                                    "type": "integer"
+                                  },
+                                  "class": {
+                                    "type": "string"
+                                  },
+                                  "client": {
+                                    "type": "string"
+                                  },
+                                  "days": {
+                                    "type": "integer"
+                                  },
+                                  "failures": {
+                                    "type": "integer"
+                                  },
+                                  "failures_in_unknown_repository": {
+                                    "type": "integer"
+                                  },
+                                  "fix": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string"
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "repositories": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "failures": {
+                                          "type": "integer"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "schema": {
+                                    "type": "string"
+                                  },
+                                  "scope": {
+                                    "type": "string"
+                                  },
+                                  "sessions": {
+                                    "type": "integer"
+                                  },
+                                  "window": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "from": {
+                                        "type": "string"
+                                      },
+                                      "to": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "type": "object"
                               },
                               "id": {
                                 "type": "string"

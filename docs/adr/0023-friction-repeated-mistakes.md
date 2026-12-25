@@ -105,3 +105,28 @@ counted once:
 - Some real mistakes land in doubtful, such as a pattern built from a
   variable. An undercount is preferred to a false finding.
 - Rare classes may read "too early" for a long time.
+
+## Execution notes
+
+- **2026-12-25, 70 real cases judged by hand.** Drawn at random within
+  each class from the maintainer's sessions: 12 to 25 December, and 30
+  days for the two rare classes. "Useful" means the class's fix would
+  have prevented the failure.
+
+  | Class | Judged | Class right | Useful | Unclear |
+  |---|---|---|---|---|
+  | unquoted_option_pattern | 10 | 10 | 10 | 0 |
+  | denied_by_rule | 12 | 12 | 10 | 2 |
+  | missing_gnu_tool | 8 | 8 | 8 | 0 |
+  | blocked_wait | 8 | 8 | 8 | 0 |
+  | edit_before_read | 8 | 8 | 5 | 3 |
+  | invalid_tool_arguments | 8 | 8 | 8 | 0 |
+  | unsplit_variable | 3 | 3 | 3 | 0 |
+
+  Of the 13 doubtful cases (all there were), 10 were quoted logs and 3
+  were real errors, 2 of them unquoted patterns inside `"$(…)"`. No
+  quoted text was found among the 57 cases counted as failures.
+
+  No class is promoted by this note: ADR 0005's bar also asks that a
+  finding is acted on, and which classes show is a reviewed change of its
+  own (`promoted` in `fixes.go`).

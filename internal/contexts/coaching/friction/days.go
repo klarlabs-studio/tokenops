@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -181,11 +182,19 @@ type Count struct {
 // shell or the machine.
 func (c Class) PerRepository() bool { return c == DeniedByRule }
 
-// Key names the count across readings. It holds no figure.
+// maxKey is the longest key a finding may have.
+const maxKey = 128
+
+// Key names the count across readings: its class and, for one counted per
+// repository, owner:name. It holds no figure.
 func (c Count) Key() string {
 	k := "friction:" + c.Class.String()
 	if c.Class.PerRepository() {
-		k += ":" + c.Repo
+		k += ":" + strings.ToLower(strings.ReplaceAll(c.Repo, "/", ":"))
+	}
+	if len(k) > maxKey {
+		sum := sha256.Sum256([]byte(k))
+		k = k[:maxKey-9] + "-" + hex.EncodeToString(sum[:4])
 	}
 	return k
 }

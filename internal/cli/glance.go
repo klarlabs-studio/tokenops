@@ -17,6 +17,7 @@ import (
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
 	"go.klarlabs.de/tokenops/internal/capability/connections"
 	"go.klarlabs.de/tokenops/internal/capability/findings"
+	"go.klarlabs.de/tokenops/internal/capability/friction"
 	"go.klarlabs.de/tokenops/internal/capability/headroom"
 	"go.klarlabs.de/tokenops/internal/capability/spending"
 	"go.klarlabs.de/tokenops/internal/capability/state"
@@ -108,7 +109,7 @@ func runGlance(cmd *cobra.Command, rf *rootFlags, dbPath string, view glanceView
 	}
 	out := cmd.OutOrStdout()
 	report := coachcap.Status(cfg, coachLedger(), contextLevers(), now)
-	found := findings.Compute(findings.Gather(&g, &report, &cfg, findings.DefaultDir()))
+	found := findings.Compute(friction.With(findings.Gather(&g, &report, &cfg, findings.DefaultDir()), findings.DefaultDir()))
 	conns := localConnections(ctx, cfg, store, g, now)
 	if view.json {
 		enc := json.NewEncoder(out)

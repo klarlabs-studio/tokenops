@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/capability/findings"
 	"go.klarlabs.de/tokenops/internal/claudehome"
 	domain "go.klarlabs.de/tokenops/internal/contexts/coaching/friction"
 	"go.klarlabs.de/tokenops/internal/contexts/governance/agentdx"
@@ -224,6 +225,15 @@ func Report(dir string, now time.Time) (domain.Report, error) {
 		return domain.Report{}, err
 	}
 	return domain.Compute(days, now), nil
+}
+
+// With is in with the counts under dir, for a surface on this machine.
+// Counts that cannot be read leave the friction finding out.
+func With(in findings.Inputs, dir string) findings.Inputs {
+	if r, err := Report(dir, time.Now()); err == nil {
+		in.Friction = &r
+	}
+	return in
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

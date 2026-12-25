@@ -6,6 +6,7 @@ import (
 
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
 	"go.klarlabs.de/tokenops/internal/capability/findings"
+	"go.klarlabs.de/tokenops/internal/capability/friction"
 	"go.klarlabs.de/tokenops/internal/capability/headroom"
 	"go.klarlabs.de/tokenops/internal/config"
 	"go.klarlabs.de/tokenops/internal/infra/followthrough"
@@ -32,7 +33,7 @@ func RegisterFindingsTool(s *Server, d PlanDeps) error {
 			if err != nil {
 				return findings.Report{}, err
 			}
-			return findings.Compute(findings.Gather(&g, coachReport(now), deps.Config, findings.DefaultDir())), nil
+			return findings.Compute(friction.With(findings.Gather(&g, coachReport(now), deps.Config, findings.DefaultDir()), findings.DefaultDir())), nil
 		})
 	return s.Err()
 }

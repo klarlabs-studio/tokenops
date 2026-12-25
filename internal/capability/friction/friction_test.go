@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/capability/findings"
 	domain "go.klarlabs.de/tokenops/internal/contexts/coaching/friction"
 	"go.klarlabs.de/tokenops/internal/contexts/governance/agentdx"
 	"go.klarlabs.de/tokenops/internal/infra/gitlog"
@@ -193,6 +194,17 @@ func TestAnUnreadSessionKeepsItsCounts(t *testing.T) {
 	// bad 6 and half 3 as before, good 4 as read, new 1.
 	if got := globs(r); got.Failures != 14 || got.Sessions != 4 || got.Calls != 14 {
 		t.Errorf("count = %+v", got)
+	}
+}
+
+func TestWithAddsTheCounts(t *testing.T) {
+	c := counter(t, "o/x")
+	c.Observe(context.Background(), time.Now(), 7, func(int, time.Duration, error) {})(nil, nil)
+	if in := With(findings.Inputs{}, c.dir); in.Friction == nil || len(in.Friction.Counts) != 0 {
+		t.Errorf("friction = %+v", in.Friction)
+	}
+	if in := findings.Gather(nil, nil, nil, c.dir); in.Friction != nil {
+		t.Error("Gather, which the OpenTelemetry export uses, read the counts")
 	}
 }
 
