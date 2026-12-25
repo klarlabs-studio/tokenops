@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/contexts/coaching/friction"
 )
 
 // RecordKind classifies one transcript entry.
@@ -87,6 +89,9 @@ type Record struct {
 	// command that is not read-only.
 	Command string
 	Mutates bool
+	// Failure is how the call failed, for a Claude Code KindToolResult:
+	// a class, never the command or its output (ADR 0023).
+	Failure friction.Class
 	// CallSignature identifies a tool call by name and arguments, so a
 	// call the agent has already made can be recognised. Empty when the
 	// client does not record arguments.

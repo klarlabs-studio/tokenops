@@ -100,7 +100,7 @@ list that recorded them, is empty and may only stay so
 | Prompts          | `pkg/eventschema`, `internal/contexts/prompts/{tokenizer,providers,llm}` | `PromptEvent` | provider, model, prompt, tokens, hash |
 | Workflows        | `internal/contexts/workflows/workflow` | `WorkflowEvent` | workflow, step, agent, cumulative tokens |
 | Optimization     | `internal/contexts/optimization/optimizer` (the router), `eval` (fmt recall), `formatter`, `fmtlearn` | `OptimizationEvent` | optimizer kind, formatter, loss level, critical line |
-| Coaching         | `internal/contexts/coaching/{coaching,efficiency,waste,prompts,replies,tools}` | `CoachingEvent` | recommendation kind, efficiency score |
+| Coaching         | `internal/contexts/coaching/{coaching,efficiency,friction,waste,prompts,replies,tools}` | `CoachingEvent` | recommendation kind, efficiency score |
 | Rule Intelligence| `internal/contexts/rules` | `RuleDocument` | rule source, section, scope, ROI score |
 | Spend            | `internal/contexts/spend/{spend,forecast,plans,pricing,session,vendorusage/*}` | `Engine` (svc) | cost, pricing table, plan, poller |
 | Observability    | `internal/contexts/observability/{analytics,anomaly,observ}` | (svc) | bucket, group, row, summary, anomaly |

@@ -17,6 +17,7 @@ import (
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
 	"go.klarlabs.de/tokenops/internal/capability/connections"
 	"go.klarlabs.de/tokenops/internal/capability/findings"
+	"go.klarlabs.de/tokenops/internal/capability/friction"
 	"go.klarlabs.de/tokenops/internal/capability/headroom"
 	"go.klarlabs.de/tokenops/internal/capability/spending"
 	"go.klarlabs.de/tokenops/internal/capability/state"
@@ -108,7 +109,8 @@ func runGlance(cmd *cobra.Command, rf *rootFlags, dbPath string, view glanceView
 	}
 	out := cmd.OutOrStdout()
 	report := coachcap.Status(cfg, coachLedger(), contextLevers(), now)
-	found := findings.Compute(findings.Gather(&g, &report, &cfg, findings.DefaultDir()))
+	found := findings.Compute(friction.With(findings.Gather(&g, &report, &cfg, findings.DefaultDir()), findings.DefaultDir()))
+	found = forReader(ctx, found)
 	conns := localConnections(ctx, cfg, store, g, now)
 	if view.json {
 		enc := json.NewEncoder(out)
@@ -192,6 +194,7 @@ func glanceFromDaemon(cmd *cobra.Command, ask mcp.DaemonJSON, view glanceView, c
 	if err := ask(ctx, "/api/findings?dismissed=include", &found); err != nil {
 		return false, nil
 	}
+	found = forReader(ctx, found)
 	out := cmd.OutOrStdout()
 	if view.json {
 		enc := json.NewEncoder(out)
@@ -219,6 +222,28 @@ func glanceFromDaemon(cmd *cobra.Command, ask mcp.DaemonJSON, view glanceView, c
 	ds, _ := findings.DefaultDismissals().Load(now)
 	_, err := io.WriteString(out, hiddenNote(found, ds, now))
 	return true, err
+}
+
+// agentEnv are the variables agents set for the commands and hooks they
+// run.
+var agentEnv = []string{"CLAUDECODE", "CODEX_SANDBOX", "CURSOR_AGENT", "OPENCODE"}
+
+// forReader is r as it is for a person at a terminal, and without other
+// repositories' names when an agent or its hook runs the command: a prompt
+// hook that prints the glance puts it into the agent's context, which goes
+// to its model provider.
+func forReader(ctx context.Context, r findings.Report) findings.Report {
+	for _, name := range agentEnv {
+		if os.Getenv(name) == "" {
+			continue
+		}
+		dir, err := os.Getwd()
+		if err != nil {
+			dir = ""
+		}
+		return friction.ForAgent(ctx, r, dir)
+	}
+	return r
 }
 
 // hiddenNote says how many of the findings listed are hidden in the menu

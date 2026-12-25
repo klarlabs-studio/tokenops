@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.klarlabs.de/tokenops/internal/capability/findings"
+	"go.klarlabs.de/tokenops/internal/capability/friction"
 	"go.klarlabs.de/tokenops/internal/capability/sessions"
 	"go.klarlabs.de/tokenops/internal/infra/lifecycle"
 )
@@ -39,9 +40,17 @@ func runSessionFindings(ctx context.Context, dir string, cache *sessions.Transcr
 	if cache == nil {
 		cache = sessions.NewTranscriptCache()
 	}
+	mistakes := friction.NewCounter(dir)
 	analyze := func() {
 		start := time.Now()
-		s, dropped, err := findings.AnalyzeSessions(ctx, dir, start, cache, costs.At(ctx, start))
+		s, dropped, err := findings.AnalyzeSessions(ctx, dir, start, cache, costs.At(ctx, start),
+			mistakes.Observe(ctx, start, findings.SessionDays, func(n int, took time.Duration, err error) {
+				if err != nil {
+					logger.Warn("repeated mistakes not counted", "err", err)
+					return
+				}
+				logger.Info("repeated mistakes counted", "over_threshold", n, "took", took.Round(time.Millisecond))
+			}))
 		if len(dropped) > 0 {
 			logger.Warn("session analysis figures not a number, stored as 0", "fields", dropped)
 		}
