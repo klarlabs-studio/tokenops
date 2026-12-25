@@ -26,13 +26,30 @@ const (
 	ActTipAck      = "tip.ack"
 	ActTipExpected = "tip.expected"
 	ActTipSnooze   = "tip.snooze"
+	// ActTipFixed says a repeated mistake was fixed, so its effect is
+	// measured (`tokenops coach tip fixed`).
+	ActTipFixed = "tip.fixed"
 )
+
+// The answers to a friction finding.
+const (
+	AnswerFixed        = "fixed"
+	AnswerAcknowledged = coach.AnswerAcknowledged
+	AnswerExpected     = coach.AnswerExpected
+	AnswerSnoozed      = coach.AnswerSnoozed
+)
+
+// FrictionAnswers keeps the operator's answers to friction findings.
+type FrictionAnswers interface {
+	Answer(key, answer string, now time.Time, snooze time.Duration) (until time.Time, err error)
+}
 
 // tipAnswers maps each tip action to the answer it records.
 var tipAnswers = map[string]string{
 	ActTipAck:      coach.AnswerAcknowledged,
 	ActTipExpected: coach.AnswerExpected,
 	ActTipSnooze:   coach.AnswerSnoozed,
+	ActTipFixed:    AnswerFixed,
 }
 
 // Allowed reports whether id is an action on the allowlist.
@@ -43,8 +60,8 @@ func Allowed(id string) bool {
 
 // FindingAction is one operation a surface can offer on a finding.
 type FindingAction struct {
-	// ID is from the allowlist: boundary.promote, tip.ack, tip.expected
-	// or tip.snooze.
+	// ID is from the allowlist: boundary.promote, tip.ack, tip.expected,
+	// tip.snooze or tip.fixed.
 	ID string `json:"id"`
 	// Label is the button's text.
 	Label string `json:"label"`
@@ -178,7 +195,9 @@ type ActEnv struct {
 	// Ledger is the coach's follow-through ledger a tip answer is
 	// written to.
 	Ledger coach.Ledger
-	Now    time.Time
+	// Friction keeps the answers to friction findings.
+	Friction FrictionAnswers
+	Now      time.Time
 }
 
 // Acted is what an action did.
@@ -222,6 +241,9 @@ func Act(r Report, key, action string, env ActEnv) (Acted, error) {
 		out.Rule, out.Stage, out.Config, out.Note, out.ConfigChanged = p.Rule, p.Stage, p.Config, p.Note, true
 		return out, nil
 	}
+	if f.Kind == KindFriction {
+		return answerFriction(f, action, env)
+	}
 	a, err := coach.AnswerTip(env.Ledger, env.Now, f.ID, tipAnswers[action], 0)
 	if errors.Is(err, coach.ErrNoTip) {
 		return Acted{}, fmt.Errorf("%w: the coach has no tip you have not answered", ErrStale)
@@ -230,6 +252,22 @@ func Act(r Report, key, action string, env ActEnv) (Acted, error) {
 		return Acted{}, err
 	}
 	out.Tip, out.Answer, out.SnoozedUntil = a.ID, a.Answer, a.SnoozedUntil
+	return out, nil
+}
+
+// answerFriction records an answer to the friction finding f.
+func answerFriction(f Finding, action string, env ActEnv) (Acted, error) {
+	if env.Friction == nil || f.ID == "" {
+		return Acted{}, fmt.Errorf("%w: %q cannot be answered here", ErrStale, f.Key)
+	}
+	out := Acted{Key: f.Key, Action: action, Tip: f.ID, Answer: tipAnswers[action]}
+	until, err := env.Friction.Answer(f.ID, out.Answer, env.Now, 0)
+	if err != nil {
+		return Acted{}, err
+	}
+	if out.Answer == AnswerSnoozed {
+		out.SnoozedUntil = &until
+	}
 	return out, nil
 }
 

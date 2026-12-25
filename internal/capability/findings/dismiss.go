@@ -67,7 +67,12 @@ const dismissedFile = "findings-dismissed.json"
 
 // DefaultDismissals is the store at ~/.tokenops/findings-dismissed.json.
 func DefaultDismissals() Dismissals {
-	return Dismissals{Path: filepath.Join(filepath.Dir(DefaultDir()), dismissedFile)}
+	return DismissalsIn(DefaultDir())
+}
+
+// DismissalsIn is the store that goes with the cache directory dir.
+func DismissalsIn(dir string) Dismissals {
+	return Dismissals{Path: filepath.Join(filepath.Dir(dir), dismissedFile)}
 }
 
 // Dismissals is the file of findings the operator hid. It holds keys,

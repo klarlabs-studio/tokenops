@@ -128,6 +128,9 @@ type Inputs struct {
 	// Gather leaves it out: the counts name repositories and stay on this
 	// machine, so only a local surface adds them (friction.With).
 	Friction *friction.Report
+	// FrictionStates are what the operator answered to friction findings,
+	// by key.
+	FrictionStates map[string]FrictionState
 }
 
 // Compute ranks every finding in, most urgent first.
@@ -152,7 +155,7 @@ func Compute(in Inputs) Report {
 	out = append(out, presenceFindings(in.Presence)...)
 	out = append(out, extraFindings(in.Extras)...)
 	out = append(out, volatileContext(in.Context)...)
-	out = append(out, frictionFinding(in.Friction, friction.Class.Promoted)...)
+	out = append(out, frictionFindings(in.Friction, in.FrictionStates, friction.Class.Promoted)...)
 	uniqueKeys(out)
 	sort.SliceStable(out, func(i, j int) bool { return urgency[out[i].Level] < urgency[out[j].Level] })
 	r := Report{Findings: out}

@@ -24,7 +24,7 @@ func frictionReport() *friction.Report {
 // One at a time: the class with the most failures that passes the
 // threshold and has been promoted.
 func TestTheLargestPromotedFrictionShows(t *testing.T) {
-	fs := frictionFinding(frictionReport(), all)
+	fs := frictionFindings(frictionReport(), nil, all)
 	if len(fs) != 1 {
 		t.Fatalf("findings = %+v", fs)
 	}
@@ -42,12 +42,12 @@ func TestTheLargestPromotedFrictionShows(t *testing.T) {
 			t.Errorf("evidence %q lacks %q", f.Evidence, want)
 		}
 	}
-	if f.Action != friction.UnquotedOptionPattern.Fix().Text {
+	if !strings.HasPrefix(f.Action, friction.UnquotedOptionPattern.Fix().Text) {
 		t.Errorf("action = %q", f.Action)
 	}
 
 	onlyDenied := func(c friction.Class) bool { return c == friction.DeniedByRule }
-	fs = frictionFinding(frictionReport(), onlyDenied)
+	fs = frictionFindings(frictionReport(), nil, onlyDenied)
 	if len(fs) != 1 || fs[0].Key != "friction:denied_by_rule:own:repo" || !strings.Contains(fs[0].Title, "Own/Repo") {
 		t.Fatalf("findings = %+v", fs)
 	}
@@ -68,7 +68,7 @@ func TestFrictionKeysCanBeDismissed(t *testing.T) {
 }
 
 func TestFrictionForPrograms(t *testing.T) {
-	b, err := json.Marshal(frictionFinding(frictionReport(), all)[0].Friction)
+	b, err := json.Marshal(frictionFindings(frictionReport(), nil, all)[0].Friction)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestForAgentNamesNoOtherRepository(t *testing.T) {
 		{"a denial read outside a repository", "", frictionReport(), friction.DeniedByRule, "friction:denied_by_rule", "in one repository", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			before := frictionFinding(tc.report, func(c friction.Class) bool { return c == tc.only })[0]
+			before := frictionFindings(tc.report, nil, func(c friction.Class) bool { return c == tc.only })[0]
 			// As the MCP server gets it from the daemon.
 			b, err := json.Marshal(Report{Findings: []Finding{quota, before}})
 			if err != nil {
@@ -125,7 +125,7 @@ func TestForAgentNamesNoOtherRepository(t *testing.T) {
 			got := r.ForAgent(func() string { return tc.own })
 			f := got.Findings[1]
 			if f.Key != tc.wantKey || !strings.Contains(f.Title, tc.wantTitle) || len(f.Friction.Repositories) != tc.wantNames ||
-				f.Friction.RepositoryCount != before.Friction.RepositoryCount || f.Friction.Failures != before.Friction.Failures || f.Action != before.Action {
+				f.Friction.RepositoryCount != before.Friction.RepositoryCount || f.Friction.Failures != before.Friction.Failures || f.Action != tc.only.Fix().Text || f.ID != "" || len(f.Actions) != 0 {
 				t.Errorf("finding = %+v\n%+v", f, f.Friction)
 			}
 			if got.Findings[0].Title != quota.Title {
@@ -152,14 +152,14 @@ func TestForAgentNamesNoOtherRepository(t *testing.T) {
 }
 
 func TestADenialDidNotRun(t *testing.T) {
-	f := frictionFinding(frictionReport(), func(c friction.Class) bool { return c == friction.DeniedByRule })[0]
+	f := frictionFindings(frictionReport(), nil, func(c friction.Class) bool { return c == friction.DeniedByRule })[0]
 	if !strings.HasPrefix(f.Title, "Agents tried a command that a rule denies in Own/Repo 60 times") {
 		t.Errorf("title = %q", f.Title)
 	}
 }
 
 func TestNoFrictionWithoutCounts(t *testing.T) {
-	if fs := append(frictionFinding(nil, all), frictionFinding(&friction.Report{}, all)...); len(fs) != 0 {
+	if fs := append(frictionFindings(nil, nil, all), frictionFindings(&friction.Report{}, nil, all)...); len(fs) != 0 {
 		t.Errorf("findings = %+v", fs)
 	}
 }

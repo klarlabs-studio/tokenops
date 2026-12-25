@@ -11,6 +11,8 @@ import (
 
 	"go.klarlabs.de/tokenops/internal/capability/anomalies"
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
+	"go.klarlabs.de/tokenops/internal/capability/findings"
+	"go.klarlabs.de/tokenops/internal/capability/friction"
 )
 
 // tipAnswers maps the words the command takes to the answers it records.
@@ -27,7 +29,7 @@ func newCoachTipCmd() *cobra.Command {
 		dur time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "tip ack|expected|snooze",
+		Use:   "tip ack|expected|snooze|fixed",
 		Short: "Answer the coach's newest tip: acknowledge it, call it expected, or snooze it",
 		Long: `tip answers a tip the coach gave, by default the newest one you have not
 answered (--id names another; the ids are in 'tokenops coach --json').
@@ -48,11 +50,30 @@ same way: ack takes it off the findings, expected also stops flagging the
 same pattern (the same pricier model, the same plan billed per token, a
 loop in the same repository), and snooze holds every spend anomaly.
 
+A repeated mistake (its id starts with friction:) is answered the same
+way, and with one word more:
+
+  fixed     you have changed something about it. TokenOps leaves it out,
+            compares the two weeks before today with the two after, and
+            says whether it fell. If it did not, it comes back.
+
+There, ack hides it for two weeks, expected for good, and snooze for a week
+unless --for says otherwise. The next mistake takes its place.
+
 An answered tip counts as neither followed nor ignored. ` + "`tokenops coach`" + ` shows
 how many tips of each kind were answered and how many were snoozed.`,
 		Args:      cobra.ExactArgs(1),
-		ValidArgs: []string{"ack", "expected", "snooze"},
+		ValidArgs: []string{"ack", "expected", "snooze", "fixed"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.HasPrefix(id, findings.KindFriction+":") {
+				if !cmd.Flags().Changed("for") {
+					dur = 0
+				}
+				return answerFriction(cmd.OutOrStdout(), id, args[0], dur)
+			}
+			if args[0] == "fixed" {
+				return errors.New("fixed answers a repeated mistake: name it with --id friction:…, as `tokenops glance --findings` shows it")
+			}
 			answer, ok := tipAnswers[args[0]]
 			if !ok {
 				return fmt.Errorf("unknown answer %q: use ack, expected or snooze", args[0])
@@ -72,6 +93,32 @@ how many tips of each kind were answered and how many were snoozed.`,
 	cmd.Flags().StringVar(&id, "id", "", "answer this tip instead of the newest unanswered one")
 	cmd.Flags().DurationVar(&dur, "for", coachcap.DefaultSnooze, "how long a snooze lasts")
 	return cmd
+}
+
+// answerFriction records an answer to a repeated mistake.
+func answerFriction(out io.Writer, id, word string, snooze time.Duration) error {
+	answer, ok := tipAnswers[word]
+	if word == "fixed" {
+		answer, ok = findings.AnswerFixed, true
+	}
+	if !ok {
+		return fmt.Errorf("unknown answer %q: use ack, expected, snooze or fixed", word)
+	}
+	now := time.Now()
+	until, err := friction.AnswersIn(findings.DefaultDir()).Answer(id, answer, now, snooze)
+	if err != nil {
+		return err
+	}
+	switch answer {
+	case findings.AnswerFixed:
+		fmt.Fprintf(out, "Recorded %s as fixed today. TokenOps says whether it fell after %s, once two weeks have passed and there were enough calls to tell.\n",
+			id, now.AddDate(0, 0, friction.JudgeDays).Format("2 Jan"))
+	case findings.AnswerExpected:
+		fmt.Fprintf(out, "Recorded %s as expected: it is not shown again.\n", id)
+	default:
+		fmt.Fprintf(out, "%s is not shown until %s.\n", id, until.Local().Format("Mon 2 Jan 15:04"))
+	}
+	return nil
 }
 
 func writeTipAnswer(out io.Writer, r coachcap.TipAnswer) {

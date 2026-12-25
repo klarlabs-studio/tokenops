@@ -4206,6 +4206,9 @@
                                 },
                                 "type": "object"
                               },
+                              "fixed_at": {
+                                "type": "string"
+                              },
                               "repositories": {
                                 "items": {
                                   "additionalProperties": false,
@@ -4224,6 +4227,60 @@
                               "repository_count": {
                                 "type": "integer"
                               },
+                              "result": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "after": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "calls": {
+                                        "type": "integer"
+                                      },
+                                      "failures": {
+                                        "type": "integer"
+                                      },
+                                      "from": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "to": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "before": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "calls": {
+                                        "type": "integer"
+                                      },
+                                      "failures": {
+                                        "type": "integer"
+                                      },
+                                      "from": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "to": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "verdict": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
                               "schema": {
                                 "type": "string"
                               },
@@ -4232,6 +4289,9 @@
                               },
                               "sessions": {
                                 "type": "integer"
+                              },
+                              "state": {
+                                "type": "string"
                               },
                               "window": {
                                 "additionalProperties": false,
@@ -4431,6 +4491,9 @@
                                     },
                                     "type": "object"
                                   },
+                                  "fixed_at": {
+                                    "type": "string"
+                                  },
                                   "repositories": {
                                     "items": {
                                       "additionalProperties": false,
@@ -4449,6 +4512,60 @@
                                   "repository_count": {
                                     "type": "integer"
                                   },
+                                  "result": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "after": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "calls": {
+                                            "type": "integer"
+                                          },
+                                          "failures": {
+                                            "type": "integer"
+                                          },
+                                          "from": {
+                                            "type": "string"
+                                          },
+                                          "model": {
+                                            "type": "string"
+                                          },
+                                          "to": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "before": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "calls": {
+                                            "type": "integer"
+                                          },
+                                          "failures": {
+                                            "type": "integer"
+                                          },
+                                          "from": {
+                                            "type": "string"
+                                          },
+                                          "model": {
+                                            "type": "string"
+                                          },
+                                          "to": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "reason": {
+                                        "type": "string"
+                                      },
+                                      "verdict": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
                                   "schema": {
                                     "type": "string"
                                   },
@@ -4457,6 +4574,9 @@
                                   },
                                   "sessions": {
                                     "type": "integer"
+                                  },
+                                  "state": {
+                                    "type": "string"
                                   },
                                   "window": {
                                     "additionalProperties": false,
@@ -4622,6 +4742,9 @@
                                     },
                                     "type": "object"
                                   },
+                                  "fixed_at": {
+                                    "type": "string"
+                                  },
                                   "repositories": {
                                     "items": {
                                       "additionalProperties": false,
@@ -4640,6 +4763,60 @@
                                   "repository_count": {
                                     "type": "integer"
                                   },
+                                  "result": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "after": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "calls": {
+                                            "type": "integer"
+                                          },
+                                          "failures": {
+                                            "type": "integer"
+                                          },
+                                          "from": {
+                                            "type": "string"
+                                          },
+                                          "model": {
+                                            "type": "string"
+                                          },
+                                          "to": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "before": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "calls": {
+                                            "type": "integer"
+                                          },
+                                          "failures": {
+                                            "type": "integer"
+                                          },
+                                          "from": {
+                                            "type": "string"
+                                          },
+                                          "model": {
+                                            "type": "string"
+                                          },
+                                          "to": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "reason": {
+                                        "type": "string"
+                                      },
+                                      "verdict": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
                                   "schema": {
                                     "type": "string"
                                   },
@@ -4648,6 +4825,9 @@
                                   },
                                   "sessions": {
                                     "type": "integer"
+                                  },
+                                  "state": {
+                                    "type": "string"
                                   },
                                   "window": {
                                     "additionalProperties": false,
