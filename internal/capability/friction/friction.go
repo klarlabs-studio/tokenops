@@ -83,6 +83,7 @@ func (c *Counter) count(ctx context.Context, recs []agentdx.Record, unread []str
 	// The read begins within a day, whose rows would hold a part of it.
 	from := domain.DateOf(now.AddDate(0, 0, 1-readDays))
 	fresh := domain.Days(c.seen(ctx, recs, from, days))
+	addModels(fresh, recs)
 	keepUnread(days, fresh, unread)
 	days = merge(days, fresh, domain.DateOf(now.AddDate(0, 0, -keepDays)))
 	b, err := json.Marshal(stored{Format: format, Days: days})
@@ -137,6 +138,32 @@ func (c *Counter) seen(ctx context.Context, recs []agentdx.Record, from string, 
 			Tool: domain.ToolOf(r.ToolName), Class: failures[r.CallID]})
 	}
 	return out
+}
+
+// addModels counts the days' model turns, so a result can name a change of
+// model.
+func addModels(days []domain.Day, recs []agentdx.Record) {
+	at := map[string]int{}
+	for i := range days {
+		at[days[i].Date] = i
+	}
+	counted := map[string]bool{}
+	for _, r := range recs {
+		if r.Harness != agentdx.SourceClaudeCode || r.Kind != agentdx.KindAssistantTurn || r.Model == "" || counted[r.RequestID] {
+			continue
+		}
+		if r.RequestID != "" {
+			counted[r.RequestID] = true
+		}
+		i, ok := at[domain.DateOf(r.At)]
+		if !ok {
+			continue
+		}
+		if days[i].Models == nil {
+			days[i].Models = map[string]int{}
+		}
+		days[i].Models[r.Model]++
+	}
 }
 
 // keepUnread puts back into fresh the old rows of the sessions with a
@@ -225,15 +252,6 @@ func Report(dir string, now time.Time) (domain.Report, error) {
 		return domain.Report{}, err
 	}
 	return domain.Compute(days, now), nil
-}
-
-// With is in with the counts under dir, for a surface on this machine.
-// Counts that cannot be read leave the friction finding out.
-func With(in findings.Inputs, dir string) findings.Inputs {
-	if r, err := Report(dir, time.Now()); err == nil {
-		in.Friction = &r
-	}
-	return in
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

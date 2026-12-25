@@ -20,6 +20,16 @@ const (
 	MinDays           = 3
 )
 
+// ParseClass is the class named name.
+func ParseClass(name string) (Class, bool) {
+	for c := None + 1; c < numClasses; c++ {
+		if c.String() == name {
+			return c, true
+		}
+	}
+	return None, false
+}
+
 // Tool is the kind of tool a call used, as far as the classes tell them
 // apart. A tool's name is not kept: an MCP server's can be private.
 type Tool uint8
@@ -70,6 +80,8 @@ type Day struct {
 	// Revisions are the classes' revisions when the day was counted.
 	Revisions map[string]int `json:"revisions"`
 	Rows      []Row          `json:"rows"`
+	// Models are the day's model turns by model id.
+	Models map[string]int `json:"models,omitempty"`
 }
 
 // Row is one session's day in one repository.

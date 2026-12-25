@@ -10,6 +10,7 @@ import (
 	"go.klarlabs.de/tokenops/internal/capability/actions"
 	coachcap "go.klarlabs.de/tokenops/internal/capability/coach"
 	"go.klarlabs.de/tokenops/internal/capability/findings"
+	"go.klarlabs.de/tokenops/internal/capability/friction"
 	"go.klarlabs.de/tokenops/internal/config"
 )
 
@@ -38,7 +39,7 @@ type FindingDismissRequest struct {
 	For string `json:"for"`
 }
 
-// FindingActRequest runs one of the actions a finding offers now (its actions[].id): boundary.promote, tip.ack, tip.expected or tip.snooze.
+// FindingActRequest runs one of the actions a finding offers now (its actions[].id): boundary.promote, tip.ack, tip.expected, tip.snooze or tip.fixed.
 type FindingActRequest struct {
 	Key    string `json:"key"`
 	Action string `json:"action"`
@@ -259,7 +260,8 @@ func (s *Server) actOnFinding(r *http.Request, now time.Time) (map[string]any, a
 	if env := s.actions().Coach; env != nil {
 		ledger, _ = env()
 	}
-	acted, err := findings.Act(current, in.Key, in.Action, findings.ActEnv{ConfigPath: path, Ledger: ledger, Now: now})
+	acted, err := findings.Act(current, in.Key, in.Action, findings.ActEnv{ConfigPath: path, Ledger: ledger,
+		Friction: friction.AnswersIn(findings.DefaultDir()), Now: now})
 	if err != nil {
 		return nil, nil, err
 	}

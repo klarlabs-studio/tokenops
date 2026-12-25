@@ -2558,7 +2558,7 @@ The derivation is kept, with the figures it was read from, in
 `~/.tokenops/coach-hook/session-budget.json` and in `--json` as
 `budget.session_budget`.
 
-### `tokenops coach tip ack|expected|snooze`
+### `tokenops coach tip [ack|expected|snooze|fixed]`
 
 Answers a tip, by default the newest one you have not answered (`--id`
 names another). A tip moves through new (given), seen (shown on the
@@ -2578,6 +2578,23 @@ tokenops coach tip snooze --for 2h
 An unusual-spend finding (`--id anomaly-…`, shown on glance) is answered
 the same way: `ack` takes it off the findings, `expected` also stops
 flagging the same pattern, and `snooze` holds every spend finding.
+
+A mistake your agents repeat (`--id friction:…`) takes the same answers and
+one more. `ack` hides it for two weeks, `expected` for good, `snooze` for a
+week unless `--for` says otherwise, and the next mistake takes its place.
+`fixed` says you changed something about it: TokenOps compares the failures
+per 1,000 calls in the two weeks before today with the two after. It then
+says that they fell, which does not prove your change did it, or brings the
+finding back.
+
+```bash
+tokenops coach tip fixed --id friction:unquoted_option_pattern
+```
+
+A fix is not shown while it is too early to tell, which takes two weeks or,
+for a tool you rarely use, longer. `tokenops coach tip` on its own lists the
+mistakes you have answered, with the fixes being followed, since when, and
+what each still waits for.
 
 An answered tip counts as neither followed nor ignored, so it never quiets
 the coach. `tokenops coach` shows the answers per kind of tip with the share

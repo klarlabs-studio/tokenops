@@ -54,7 +54,8 @@ counted once:
    doubtful, apart from the rest.
 3. **Threshold.** Within 14 days: at least 5 failures outside the busiest
    session, in at least 3 sessions and on at least 3 days. One friction
-   finding shows at a time, at level info, the largest first. ADR 0005's
+   finding shows at a time, at level info, the largest first; one that is
+   answered or hidden gives its place to the next. ADR 0005's
    bar decides which classes may show at all.
 4. **A fixed scope per class.** Denials by a rule are per repository,
    because rules are. The other classes are habits of the agent, the shell
@@ -66,22 +67,29 @@ counted once:
    the agent what to use instead") and never suggests loosening a rule. A
    denial by the harness's safety check is never a finding.
 6. **"Did it help" is measured from the day the operator says it was
-   fixed,** a new answer beside acknowledged, expected and snoozed. It
-   compares failures per 1,000 calls of the tool, 14 days before and
-   after:
+   fixed,** a new answer (`tokenops coach tip fixed`) beside acknowledged,
+   expected and snoozed. Only the operator gives it: an agent reading the
+   finding is told the fix, not the answers. It compares failures per
+   1,000 calls of the tool in the 14 days before that day with those
+   after it:
+   - *too early:* 14 whole days have not passed, or fewer than 10
+     failures would have been expected at the old rate. The days after are
+     then read on until 10 would have been;
    - *fell:* the 95% upper bound of the rate ratio, resampled by session,
-     is under 0.5, with at least 10 failures expected at the old rate;
-   - *too early:* fewer were expected;
+     is under 0.5;
    - *not fallen:* enough data and no such fall. The finding comes back
      and says so;
-   - *not measured:* the class's detection changed between the two
-     periods, or the class stopped appearing while unknown failures rose,
-     which is what a reworded message looks like. Each class's rules carry
-     a revision, stored with its counts, so counts made by different rules
-     are never compared.
+   - *not measured:* no failure was counted before, the class's detection
+     changed between the two periods, or the class stopped appearing while
+     unknown failures rose, which is what a reworded message looks like.
+     Each class's rules carry a revision, stored with its counts, so
+     counts made by different rules are never compared.
 
-   A fall is not proof of its cause. The result names a change of model or
-   client version within the two periods.
+   The verdict is reached once, on the first day with enough to go on: a
+   test repeated daily would find a fall by chance sooner or later. A fall
+   is not proof of its cause. The result names a change of the main model
+   between the periods. The client's version is not recorded, so a change
+   of it is not named.
 7. **No second reader.** The transcript reader sets the class on the
    record it already makes, and the daemon's session analysis counts them.
    A call is counted once, by its id: a resumed session repeats the calls
@@ -93,6 +101,8 @@ counted once:
    saved; a result read after a restart, without it, is doubtful. The day rows and the
    repository names are read by the local surfaces only, and are in
    neither the team upload nor the OpenTelemetry export. Tests hold both.
+   The answers are kept in a file of their own, not in the coach's
+   ledger.
 9. **What an agent reads is not local.** It goes to the agent's model
    provider. The MCP server, and the CLI when an agent or its hook runs it
    (a prompt hook prints the glance into the agent's context), say how
