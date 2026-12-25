@@ -177,3 +177,41 @@ func TestGlanceFooterNamesWhatIsNotConnected(t *testing.T) {
 		t.Errorf("--findings carries the footer:\n%s", out)
 	}
 }
+
+// A prompt hook prints the glance into the agent's context, and an agent
+// can run the command itself: neither names another repository. A person at
+// a terminal reads the name.
+func TestGlanceNamesNoOtherRepositoryToAnAgent(t *testing.T) {
+	r := findings.Report{Findings: []findings.Finding{{Key: "friction:denied_by_rule:private-owner:private-repo", Kind: findings.KindFriction, Title: "… in private-owner/private-repo",
+		Friction: &findings.Friction{Class: "denied_by_rule", Scope: "repository", Failures: 60, RepositoryCount: 1,
+			Repositories: []findings.FrictionRepository{{Name: "private-owner/private-repo", Failures: 60}}}}}}
+	d := newFakeDaemon(t, daemonGlance(time.Now(), nil), r)
+	for _, name := range agentEnv {
+		t.Setenv(name, "")
+	}
+	read := func(args ...string) string {
+		t.Helper()
+		out, err := executeRoot(t, append([]string{"--listen", d.listen(t), "glance", "--color", "never"}, args...)...)
+		if err != nil {
+			t.Fatalf("glance: %v\n%s", err, out)
+		}
+		return out
+	}
+	if out := read("--findings"); !strings.Contains(out, "private-owner/private-repo") {
+		t.Errorf("a person is not told the repository:\n%s", out)
+	}
+	for _, name := range agentEnv {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "1")
+			for _, args := range [][]string{nil, {"--findings"}, {"--findings", "--json"}} {
+				out := read(args...)
+				if strings.Contains(out, "private-") {
+					t.Errorf("%v names the repository:\n%s", args, out)
+				}
+				if !strings.Contains(out, "one repository") {
+					t.Errorf("%v lacks the finding:\n%s", args, out)
+				}
+			}
+		})
+	}
+}

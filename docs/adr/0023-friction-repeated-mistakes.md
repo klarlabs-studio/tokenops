@@ -93,7 +93,14 @@ counted once:
    saved; a result read after a restart, without it, is doubtful. The day rows and the
    repository names are read by the local surfaces only, and are in
    neither the team upload nor the OpenTelemetry export. Tests hold both.
-9. **Claude Code first.** Other clients read "not covered", not "none".
+9. **What an agent reads is not local.** It goes to the agent's model
+   provider. The MCP server, and the CLI when an agent or its hook runs it
+   (a prompt hook prints the glance into the agent's context), say how
+   many repositories a finding concerns and not which. A denial's own
+   repository is named only to an agent working in it; to any other it is
+   "one repository". The menu bar, the local API and a person's terminal
+   show the names.
+10. **Claude Code first.** Other clients read "not covered", not "none".
    So does a shell that does not write zsh's `(eval)` prefix: its harness
    errors are read, its shell errors are not.
 
@@ -108,7 +115,8 @@ counted once:
 
 ## Execution notes
 
-- **2026-12-25, 70 real cases judged by hand.** Drawn at random within
+- **2026-12-25, 70 real cases judged by one agent.** It read each
+  case itself; nobody checked its verdicts. Drawn at random within
   each class from the maintainer's sessions: 12 to 25 December, and 30
   days for the two rare classes. "Useful" means the class's fix would
   have prevented the failure.
@@ -127,6 +135,10 @@ counted once:
   were real errors, 2 of them unquoted patterns inside `"$(…)"`. No
   quoted text was found among the 57 cases counted as failures.
 
-  No class is promoted by this note: ADR 0005's bar also asks that a
-  finding is acted on, and which classes show is a reviewed change of its
-  own (`promoted` in `fixes.go`).
+  Four classes show from the start: unquoted_option_pattern,
+  denied_by_rule, missing_gnu_tool and blocked_wait, with 38 judged, 36
+  useful and 2 unclear. The other three stay off: edit_before_read is too
+  often unclear, invalid_tool_arguments is mostly a matter of single
+  tools, and unsplit_variable is below the threshold. ADR 0005's bar also
+  asks that a finding is acted on, which only use can show; a class that
+  is not is switched off again (`promoted` in `fixes.go`).

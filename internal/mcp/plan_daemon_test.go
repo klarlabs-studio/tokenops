@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/capability/findings"
 )
 
 // The plan views answer with the daemon's figures when it answers, and
@@ -60,5 +62,30 @@ func TestPlanViewsPreferTheDaemon(t *testing.T) {
 	h, err = planHeadroom(ctx, down)
 	if err != nil || len(h.Notes) == 1 && h.Notes[0] == "from the daemon" || !strings.Contains(h.Hint+h.Error, "plan") {
 		t.Errorf("headroom without a daemon = %+v, %v; want the local answer", h, err)
+	}
+}
+
+// What this server answers goes to the agent's model provider.
+func TestFindingsNameNoOtherRepository(t *testing.T) {
+	r := findings.Report{Findings: []findings.Finding{{Key: "friction:denied_by_rule:private-owner:private-repo", Kind: findings.KindFriction, Title: "… in private-owner/private-repo",
+		Friction: &findings.Friction{Class: "denied_by_rule", Scope: "repository", Failures: 60, RepositoryCount: 1,
+			Repositories: []findings.FrictionRepository{{Name: "private-owner/private-repo", Failures: 60}}}}}}
+	d := PlanDeps{Daemon: func(_ context.Context, _ string, out any) error {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(b, out)
+	}}
+	got, err := findingsData(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "private-") || !strings.Contains(string(b), "one repository") {
+		t.Errorf("findings = %s", b)
 	}
 }

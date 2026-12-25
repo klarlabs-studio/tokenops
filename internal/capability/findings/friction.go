@@ -34,8 +34,10 @@ type Friction struct {
 	Sessions int `json:"sessions"`
 	Days     int `json:"days"`
 	Calls    int `json:"calls"`
-	// Repositories splits the failures, most first.
-	Repositories []FrictionRepository `json:"repositories"`
+	// RepositoryCount is how many repositories they ran in. Repositories
+	// splits them, most first; empty when an agent reads the finding.
+	RepositoryCount int                  `json:"repository_count"`
+	Repositories    []FrictionRepository `json:"repositories"`
 	// FailuresInUnknownRepository ran in a folder that is in no
 	// repository, or was gone when it was looked up.
 	FailuresInUnknownRepository int          `json:"failures_in_unknown_repository,omitempty"`
@@ -57,7 +59,7 @@ type FrictionRepository struct {
 // frictionTitles say what went wrong, before "N times in M days".
 var frictionTitles = map[friction.Class]string{
 	friction.UnquotedOptionPattern: "Agents left a pattern in an option unquoted",
-	friction.DeniedByRule:          "Agents ran a command that a rule denies",
+	friction.DeniedByRule:          "Agents tried a command that a rule denies",
 	friction.MissingGNUTool:        "Agents called a GNU tool this Mac does not have",
 	friction.BlockedWait:           "Agents tried to wait with a blocked sleep",
 	friction.EditBeforeRead:        "Agents edited a file they had not read since it changed",
@@ -80,9 +82,12 @@ func frictionFinding(r *friction.Report, promoted func(friction.Class) bool) []F
 }
 
 func wordFriction(c friction.Count, w FrictionWindow) Finding {
-	d := &Friction{Schema: frictionSchema, Class: c.Class.String(), Scope: scopeMachine, Client: "claude-code", Window: w,
+	d := Friction{Schema: frictionSchema, Class: c.Class.String(), Scope: scopeMachine, Client: "claude-code", Window: w,
 		Failures: c.Failures, Sessions: c.Sessions, Days: c.Days, Calls: c.Calls,
 		Repositories: []FrictionRepository{}, Fix: c.Class.Fix()}
+	if c.Class.PerRepository() {
+		d.Scope = scopeRepository
+	}
 	for name, n := range c.Repositories {
 		if name == "" {
 			d.FailuresInUnknownRepository = n
@@ -90,31 +95,69 @@ func wordFriction(c friction.Count, w FrictionWindow) Finding {
 		}
 		d.Repositories = append(d.Repositories, FrictionRepository{Name: name, Failures: n})
 	}
+	d.RepositoryCount = len(d.Repositories)
 	sort.Slice(d.Repositories, func(i, j int) bool {
 		a, b := d.Repositories[i], d.Repositories[j]
 		return a.Failures > b.Failures || a.Failures == b.Failures && a.Name < b.Name
 	})
+	return d.finding(c.Key(), frictionTitles[c.Class], c.Repo)
+}
 
-	title := frictionTitles[c.Class]
-	evidence := []string{fmt.Sprintf("%d sessions on %d days", c.Sessions, c.Days)}
-	if c.Class.PerRepository() {
-		d.Scope = scopeRepository
-		title += " in " + c.Repo
-	} else if n := len(d.Repositories); n > 0 {
-		where := fmt.Sprintf("in %d repositories", n)
-		if n == 1 {
-			where = "in " + d.Repositories[0].Name
-		}
-		evidence = append(evidence, where)
+// finding words d. where names the repository of a denial.
+func (d Friction) finding(key, title, where string) Finding {
+	evidence := []string{fmt.Sprintf("%d sessions on %d days", d.Sessions, d.Days)}
+	switch {
+	case d.Scope == scopeRepository:
+		title += " in " + where
+	case d.RepositoryCount == 1:
+		evidence = append(evidence, "in one repository")
+	case d.RepositoryCount > 1:
+		evidence = append(evidence, fmt.Sprintf("in %d repositories", d.RepositoryCount))
 	}
-	if c.Calls > 0 {
-		evidence = append(evidence, fmt.Sprintf("%.1f per 1,000 calls", 1000*float64(c.Failures)/float64(c.Calls)))
+	if d.Calls > 0 {
+		evidence = append(evidence, fmt.Sprintf("%.1f per 1,000 calls", 1000*float64(d.Failures)/float64(d.Calls)))
 	}
 	return Finding{
-		Key: c.Key(), Kind: KindFriction, Level: LevelInfo,
-		Title:    fmt.Sprintf("%s %d times in %d days", title, c.Failures, friction.WindowDays),
+		Key: key, Kind: KindFriction, Level: LevelInfo,
+		Title:    fmt.Sprintf("%s %d times in %d days", title, d.Failures, friction.WindowDays),
 		Evidence: strings.Join(evidence, ", ") + ". Counted in Claude Code only; other clients are not covered",
 		Action:   d.Fix.Text,
-		Friction: d,
+		Friction: &d,
 	}
+}
+
+// ForAgent is r for an agent to read. What an agent reads goes to its
+// model provider, so a friction finding then says how many repositories
+// it concerns and not which; a denial in the agent's own repository, which
+// own names, keeps that name. own is asked only when there is such a
+// denial. r is not changed.
+func (r Report) ForAgent(own func() string) Report {
+	out := r
+	out.Findings = make([]Finding, 0, len(r.Findings))
+	for _, f := range r.Findings {
+		if f.Kind != KindFriction {
+			out.Findings = append(out.Findings, f)
+			continue
+		}
+		if f.Friction == nil {
+			continue
+		}
+		d := *f.Friction
+		if d.Scope == scopeRepository && len(d.Repositories) == 1 && strings.EqualFold(d.Repositories[0].Name, own()) {
+			out.Findings = append(out.Findings, f)
+			continue
+		}
+		d.Repositories = []FrictionRepository{}
+		out.Findings = append(out.Findings, d.finding("friction:"+d.Class, titleOf(d.Class), "one repository"))
+	}
+	return out
+}
+
+func titleOf(class string) string {
+	for c, title := range frictionTitles {
+		if c.String() == class {
+			return title
+		}
+	}
+	return "Agents repeated a mistake"
 }

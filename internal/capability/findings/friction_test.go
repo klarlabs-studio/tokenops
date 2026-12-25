@@ -73,7 +73,7 @@ func TestFrictionForPrograms(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `{"schema":"tokenops.friction/v1","class":"unquoted_option_pattern","scope":"machine","client":"claude-code",` +
-		`"window":{"from":"2026-12-12","to":"2026-12-25"},"failures":400,"sessions":57,"days":14,"calls":50000,` +
+		`"window":{"from":"2026-12-12","to":"2026-12-25"},"failures":400,"sessions":57,"days":14,"calls":50000,"repository_count":2,` +
 		`"repositories":[{"name":"o/b","failures":290},{"name":"o/a","failures":100}],"failures_in_unknown_repository":10,` +
 		`"fix":{"id":"quote-option-patterns","kind":"instruction","text":`
 	if !strings.HasPrefix(string(b), want) {
@@ -81,12 +81,80 @@ func TestFrictionForPrograms(t *testing.T) {
 	}
 }
 
-// No class has been judged on real cases yet, so none shows.
-func TestFrictionIsOffUntilJudged(t *testing.T) {
-	for _, f := range Compute(Inputs{Friction: frictionReport()}).Findings {
-		if f.Kind == KindFriction {
-			t.Errorf("shown: %+v", f)
+// The classes judged useful on real cases show; the others do not,
+// however often they fail.
+func TestOnlyJudgedClassesShow(t *testing.T) {
+	shows := map[friction.Class]bool{friction.UnquotedOptionPattern: true, friction.DeniedByRule: true,
+		friction.MissingGNUTool: true, friction.BlockedWait: true}
+	for c := friction.None; c <= friction.Unknown; c++ {
+		r := &friction.Report{Counts: []friction.Count{{Class: c, Repo: "o/r", Failures: 99, Qualifies: true}}}
+		if got := len(Compute(Inputs{Friction: r}).Findings) == 1; got != shows[c] {
+			t.Errorf("%s: shown = %v, want %v", c, got, shows[c])
 		}
+	}
+}
+
+// What an agent reads goes to a model provider: it is told how many
+// repositories, not which, except its own.
+func TestForAgentNamesNoOtherRepository(t *testing.T) {
+	quota := Finding{Key: "quota:x", Kind: KindQuota, Title: "Own/Repo in a title of another kind"}
+	for _, tc := range []struct {
+		name, own string
+		report    *friction.Report
+		only      friction.Class
+		wantKey   string
+		wantTitle string
+		wantNames int
+	}{
+		{"machine", "o/a", frictionReport(), friction.UnquotedOptionPattern, "friction:unquoted_option_pattern", "unquoted 400 times", 0},
+		{"its own denial", "own/repo", frictionReport(), friction.DeniedByRule, "friction:denied_by_rule:own:repo", "in Own/Repo", 1},
+		{"another's denial", "o/a", frictionReport(), friction.DeniedByRule, "friction:denied_by_rule", "in one repository", 0},
+		{"a denial read outside a repository", "", frictionReport(), friction.DeniedByRule, "friction:denied_by_rule", "in one repository", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := frictionFinding(tc.report, func(c friction.Class) bool { return c == tc.only })[0]
+			// As the MCP server gets it from the daemon.
+			b, err := json.Marshal(Report{Findings: []Finding{quota, before}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var r Report
+			if err := json.Unmarshal(b, &r); err != nil {
+				t.Fatal(err)
+			}
+			got := r.ForAgent(func() string { return tc.own })
+			f := got.Findings[1]
+			if f.Key != tc.wantKey || !strings.Contains(f.Title, tc.wantTitle) || len(f.Friction.Repositories) != tc.wantNames ||
+				f.Friction.RepositoryCount != before.Friction.RepositoryCount || f.Friction.Failures != before.Friction.Failures || f.Action != before.Action {
+				t.Errorf("finding = %+v\n%+v", f, f.Friction)
+			}
+			if got.Findings[0].Title != quota.Title {
+				t.Errorf("another kind changed: %+v", got.Findings[0])
+			}
+			out, err := json.Marshal(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"o/a", "o/b", "Own/Repo", "own:repo"} {
+				if tc.wantNames == 0 && strings.Contains(string(out), name) {
+					t.Errorf("%q is in what the agent reads: %s", name, out)
+				}
+			}
+			if r.Findings[1].Title != before.Title || len(r.Findings[1].Friction.Repositories) == 0 {
+				t.Error("the report it was made from changed")
+			}
+		})
+	}
+	// A friction finding without its figures cannot be reworded.
+	if got := (Report{Findings: []Finding{{Kind: KindFriction, Title: "o/a"}}}).ForAgent(func() string { return "" }); len(got.Findings) != 0 {
+		t.Errorf("findings = %+v", got.Findings)
+	}
+}
+
+func TestADenialDidNotRun(t *testing.T) {
+	f := frictionFinding(frictionReport(), func(c friction.Class) bool { return c == friction.DeniedByRule })[0]
+	if !strings.HasPrefix(f.Title, "Agents tried a command that a rule denies in Own/Repo 60 times") {
+		t.Errorf("title = %q", f.Title)
 	}
 }
 

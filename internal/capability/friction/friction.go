@@ -255,17 +255,35 @@ func sessionRepo(root string, repos *gitlog.Repos) func(context.Context, string)
 			if !ok {
 				continue
 			}
-			top := repos.Root(ctx, d.CWD)
-			if top == "" {
-				continue
+			if name := repoName(ctx, repos, d.CWD); name != "" {
+				return name
 			}
-			if owner, name, ok := strings.Cut(repos.OriginName(ctx, top), "/"); ok {
-				return clean(owner) + "/" + clean(name)
-			}
-			return clean(filepath.Base(top))
 		}
 		return ""
 	}
+}
+
+// repoName names the repository dir is in, "" when it is in none.
+func repoName(ctx context.Context, repos *gitlog.Repos, dir string) string {
+	top := repos.Root(ctx, dir)
+	if top == "" {
+		return ""
+	}
+	if owner, name, ok := strings.Cut(repos.OriginName(ctx, top), "/"); ok {
+		return clean(owner) + "/" + clean(name)
+	}
+	return clean(filepath.Base(top))
+}
+
+// ForAgent is r for an agent working in dir to read: it names no other
+// repository than dir's own (findings.Report.ForAgent).
+func ForAgent(ctx context.Context, r findings.Report, dir string) findings.Report {
+	return r.ForAgent(func() string {
+		if dir == "" {
+			return ""
+		}
+		return repoName(ctx, gitlog.NewRepos(), dir)
+	})
 }
 
 func clean(name string) string { return unsafeName.ReplaceAllString(name, "-") }

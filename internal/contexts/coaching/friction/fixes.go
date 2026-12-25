@@ -1,8 +1,13 @@
 package friction
 
 // promoted are the classes that may show as a finding: those that met
-// ADR 0005's bar when real cases were judged by hand. None has yet.
-var promoted = map[Class]bool{}
+// ADR 0005's bar when real cases were judged by hand (ADR 0023's notes).
+var promoted = map[Class]bool{
+	UnquotedOptionPattern: true,
+	DeniedByRule:          true,
+	MissingGNUTool:        true,
+	BlockedWait:           true,
+}
 
 // Promoted reports whether c may show as a finding.
 func (c Class) Promoted() bool { return promoted[c] }
