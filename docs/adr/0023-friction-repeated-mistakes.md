@@ -88,7 +88,9 @@ counted once:
    before it. Counts are kept per day, because Claude Code deletes old
    transcripts.
 8. **Everything stays on this machine.** Commands, output and paths do not
-   leave the classifier: its answer is a number. The day rows and the
+   leave the classifier: its answer is a number. The command of a call
+   still running is held in memory until its result is read, and is never
+   saved; a result read after a restart, without it, is doubtful. The day rows and the
    repository names are read by the local surfaces only, and are in
    neither the team upload nor the OpenTelemetry export. Tests hold both.
 9. **Claude Code first.** Other clients read "not covered", not "none".

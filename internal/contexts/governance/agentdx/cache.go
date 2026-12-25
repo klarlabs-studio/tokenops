@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"sync"
 	"time"
@@ -23,6 +24,9 @@ import (
 // state from line to line. A compressed rollout is read again whole when
 // it changes. An entry is used only when reading the file again would
 // yield exactly what it holds; anything else reads the file.
+//
+// It keeps the command of a tool call only while the call runs, in memory,
+// and never saves it (runningCalls).
 //
 // The cache holds no prompt text: a scan that asks for it reads the files
 // as before (ExtractOptions.WithPromptText), so the words still live only
@@ -149,6 +153,9 @@ type claudeEntry struct {
 	// stopped is set when a line too long to read ended the scan, as it
 	// ends a whole-file read: nothing after it is ever read.
 	stopped bool
+	// running are the calls still without a result, whose commands are
+	// never saved: see runningCalls.
+	running runningCalls
 }
 
 // codexEntry is one Codex rollout as far as it has been read.
@@ -204,7 +211,10 @@ func (c *TranscriptCache) claudeCode(path string, info os.FileInfo, since time.T
 	case e != nil && notBefore(floor, e.since) && stamp.size > e.stamp.size:
 		// Grown: read from the last complete line.
 		if !e.stopped {
-			recs, offset, tail, stopped, err := readClaudeFrom(path, e.offset, e.since, c.facts)
+			if e.running == nil {
+				e.running = runningCalls{}
+			}
+			recs, offset, tail, stopped, err := readClaudeFrom(path, e.offset, e.since, c.facts, e.running)
 			if err != nil {
 				delete(c.claude, path)
 				return nil
@@ -215,13 +225,14 @@ func (c *TranscriptCache) claudeCode(path string, info os.FileInfo, since time.T
 		}
 		e.stamp = stamp
 	default:
-		recs, offset, tail, stopped, err := readClaudeFrom(path, 0, floor, c.facts)
+		running := runningCalls{}
+		recs, offset, tail, stopped, err := readClaudeFrom(path, 0, floor, c.facts, running)
 		if err != nil {
 			delete(c.claude, path)
 			return nil
 		}
 		c.claudeBytes += offset
-		e = &claudeEntry{stamp: stamp, since: floor, records: recs, offset: offset, tail: tail, stopped: stopped}
+		e = &claudeEntry{stamp: stamp, since: floor, records: recs, offset: offset, tail: tail, stopped: stopped, running: running}
 		c.claude[path] = e
 	}
 	// The floor only moves forward between the daemon's scans; records
@@ -378,8 +389,9 @@ func dropBefore(recs []Record, since time.Time) []Record {
 // readClaudeFrom reads a Claude Code transcript from offset, which is the
 // start of a line. It returns the records of the newline-terminated lines,
 // the offset after the last of them, the records of an unterminated final
-// line, and whether a line too long to read ended the scan.
-func readClaudeFrom(path string, offset int64, since time.Time, facts PromptFactsFunc) (recs []Record, end int64, tail []Record, stopped bool, err error) {
+// line, and whether a line too long to read ended the scan. running are
+// the calls running at offset, and then those running after that line.
+func readClaudeFrom(path string, offset int64, since time.Time, facts PromptFactsFunc, running runningCalls) (recs []Record, end int64, tail []Record, stopped bool, err error) {
 	f, err := os.Open(path) //nolint:gosec // operator's own transcript dir
 	if err != nil {
 		return nil, 0, nil, false, err
@@ -389,13 +401,14 @@ func readClaudeFrom(path string, offset int64, since time.Time, facts PromptFact
 		return nil, 0, nil, false, err
 	}
 	n, last, stopped, err := readLines(f, func(line []byte) {
-		recs = appendTranscriptLine(recs, line, since, false, facts)
+		recs = appendTranscriptLine(recs, line, since, false, facts, running)
 	})
 	if err != nil {
 		return nil, 0, nil, false, err
 	}
 	if len(last) > 0 {
-		tail = appendTranscriptLine(nil, last, since, false, facts)
+		// The line is read again once it is whole, against the same calls.
+		tail = appendTranscriptLine(nil, last, since, false, facts, maps.Clone(running))
 	}
 	return recs, offset + n, tail, stopped, nil
 }

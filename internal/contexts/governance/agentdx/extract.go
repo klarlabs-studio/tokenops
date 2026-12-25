@@ -2,6 +2,7 @@ package agentdx
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"go.klarlabs.de/tokenops/internal/claudehome"
+	"go.klarlabs.de/tokenops/internal/contexts/coaching/friction"
 	"go.klarlabs.de/tokenops/internal/infra/scanscope"
 )
 
@@ -218,7 +220,10 @@ type contentPart struct {
 	// reference back to it.
 	ID        string `json:"id"`
 	ToolUseID string `json:"tool_use_id"`
-	Input     struct {
+	// IsError and Content are a tool_result's.
+	IsError bool            `json:"is_error"`
+	Content json.RawMessage `json:"content"`
+	Input   struct {
 		FilePath string `json:"file_path"`
 		Path     string `json:"path"`
 	} `json:"input"`
@@ -270,15 +275,49 @@ func readTranscriptWith(r io.Reader, since time.Time, withText bool, facts Promp
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 1<<20), maxTranscriptLine)
 	var out []Record
+	running := runningCalls{}
 	for sc.Scan() {
-		out = appendTranscriptLine(out, sc.Bytes(), since, withText, facts)
+		out = appendTranscriptLine(out, sc.Bytes(), since, withText, facts, running)
 	}
 	return out
 }
 
-// appendTranscriptLine appends what one transcript line yields. Each line
-// stands alone, so a file read in pieces yields what it yields read whole.
-func appendTranscriptLine(out []Record, line []byte, since time.Time, withText bool, facts PromptFactsFunc) []Record {
+// runningCall is a tool call whose result has not been read yet.
+type runningCall struct{ tool, command string }
+
+// runningCalls are a transcript's running calls by id. A result is
+// classified against the command that gave it, which is on an earlier
+// line; the command is kept in memory until then and never saved.
+type runningCalls map[string]runningCall
+
+// failure is how the call that p answers failed. A result whose call was
+// not read has no command to be checked against.
+func (rc runningCalls) failure(p contentPart) friction.Class {
+	call := rc[p.ToolUseID]
+	delete(rc, p.ToolUseID)
+	// Most results are not decoded to find that nothing failed.
+	if !p.IsError && !bytes.Contains(p.Content, []byte("(eval):")) {
+		return friction.None
+	}
+	parts, text := decodeContent(p.Content)
+	if len(parts) > 0 {
+		texts := make([]string, len(parts))
+		for i, q := range parts {
+			texts[i] = q.Text
+		}
+		text = strings.Join(texts, "\n")
+	}
+	if call.tool == "" && (!p.IsError || strings.HasPrefix(text, "Exit code ")) {
+		// Only Bash has a shell's errors in its output, or an exit code.
+		call.tool = "Bash"
+	}
+	return friction.Classify(friction.Call{Tool: call.tool, Command: call.command, Result: text, Failed: p.IsError})
+}
+
+// appendTranscriptLine appends what one transcript line yields. A line
+// stands alone but for the calls in running, so a file read in pieces
+// with the same running yields what it yields read whole.
+func appendTranscriptLine(out []Record, line []byte, since time.Time, withText bool, facts PromptFactsFunc, running runningCalls) []Record {
 	var e rawEntry
 	if json.Unmarshal(line, &e) != nil {
 		return out
@@ -330,6 +369,7 @@ func appendTranscriptLine(out []Record, line []byte, since time.Time, withText b
 				res := base
 				res.Kind = KindToolResult
 				res.CallID = p.ToolUseID
+				res.Failure = running.failure(p)
 				out = append(out, res)
 			}
 		}
@@ -376,15 +416,20 @@ func appendTranscriptLine(out []Record, line []byte, since time.Time, withText b
 			if i < len(raws) {
 				tu.CallSignature = callSignature(p.Name, raws[i].Input)
 			}
+			var command string
 			switch {
 			case strings.EqualFold(p.Name, "bash") && i < len(raws):
-				if cmd, ok := readOnlyCommand(bashCommand(raws[i].Input)); ok {
+				command = bashCommand(raws[i].Input)
+				if cmd, ok := readOnlyCommand(command); ok {
 					tu.Command = cmd
 				} else {
 					tu.Mutates = true
 				}
 			case isEdit(p.Name):
 				tu.Mutates = true
+			}
+			if p.ID != "" {
+				running[p.ID] = runningCall{tool: p.Name, command: command}
 			}
 			out = append(out, tu)
 		}
