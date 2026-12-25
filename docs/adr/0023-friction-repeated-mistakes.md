@@ -25,8 +25,8 @@ counted once:
 - **The rate moves without any fix.** That mistake fell from 17.1 to 7.3
   per 1,000 Bash calls in four weeks while its count rose from 100 to 236.
   Comparing neighbouring weeks with no known fix, "down 30%" would have
-  claimed success in 9 of 16 comparisons; the rule in decision 6 did in
-  none.
+  claimed success in 8 of 16 comparisons; the rule in decision 6 did in
+  one.
 
 ## Decision
 
