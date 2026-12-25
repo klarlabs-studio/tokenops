@@ -139,6 +139,68 @@ func (a Answers) find(key string, all []answer, now time.Time) (domain.Count, er
 	return domain.Count{}, fmt.Errorf("%w: %q", ErrNoMistake, key)
 }
 
+// Answered is one answer still in force.
+type Answered struct {
+	Key, Answer string
+	At          time.Time
+	// PerRepository is whether Key names a repository.
+	PerRepository bool
+	// Status says what the answer does now: for a fix, the result or what
+	// it waits for.
+	Status string
+}
+
+// List is the answers in force at now, in the order they were given. A fix
+// too early to judge is shown nowhere else.
+func (a Answers) List(now time.Time) ([]Answered, error) {
+	all, err := a.load()
+	if err != nil {
+		return nil, err
+	}
+	days, err := Read(a.dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Answered
+	for _, x := range all {
+		c, ok := domain.ParseClass(x.Class)
+		if !ok {
+			continue
+		}
+		e := Answered{Key: x.Key, Answer: x.Answer, At: x.At, PerRepository: c.PerRepository()}
+		switch {
+		case x.Answer == findings.AnswerExpected:
+			e.Status = "not shown again"
+		case x.Answer == findings.AnswerFixed && now.Sub(x.At) <= fixedFor:
+			e.Status = progress(domain.Judge(days, c, x.Repo, x.At, now))
+		case now.Before(x.Until):
+			e.Status = "hidden until " + x.Until.Local().Format("Mon 2 Jan 15:04")
+		default:
+			continue
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// progress says where a fix stands.
+func progress(o domain.Outcome) string {
+	rates := fmt.Sprintf("%.1f per 1,000 calls, from %.1f", o.After.Rate(), o.Before.Rate())
+	switch o.Verdict {
+	case domain.Fell:
+		return "fell to " + rates
+	case domain.NotFallen:
+		return "no clear fall: " + rates
+	case domain.NotMeasured:
+		return "cannot be measured"
+	case domain.TooEarly:
+	}
+	if n := o.After.Days(); n < domain.JudgeDays {
+		return fmt.Sprintf("too early to tell: %d of %d days since", n, domain.JudgeDays)
+	}
+	return fmt.Sprintf("too early to tell: too few calls since, %d of the %d it takes", o.After.Calls, o.Before.CallsNeeded())
+}
+
 // states are what the answers mean for the findings at now.
 func states(all []answer, days []domain.Day, now time.Time) map[string]findings.FrictionState {
 	out := map[string]findings.FrictionState{}

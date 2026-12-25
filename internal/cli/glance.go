@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -233,17 +234,19 @@ var agentEnv = []string{"CLAUDECODE", "CODEX_SANDBOX", "CURSOR_AGENT", "OPENCODE
 // hook that prints the glance puts it into the agent's context, which goes
 // to its model provider.
 func forReader(ctx context.Context, r findings.Report) findings.Report {
-	for _, name := range agentEnv {
-		if os.Getenv(name) == "" {
-			continue
-		}
-		dir, err := os.Getwd()
-		if err != nil {
-			dir = ""
-		}
-		return friction.ForAgent(ctx, r, dir)
+	if !readByAgent() {
+		return r
 	}
-	return r
+	dir, err := os.Getwd()
+	if err != nil {
+		dir = ""
+	}
+	return friction.ForAgent(ctx, r, dir)
+}
+
+// readByAgent reports whether an agent or its hook runs this command.
+func readByAgent() bool {
+	return slices.ContainsFunc(agentEnv, func(name string) bool { return os.Getenv(name) != "" })
 }
 
 // hiddenNote says how many of the findings listed are hidden in the menu

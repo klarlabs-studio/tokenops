@@ -44,3 +44,34 @@ func TestCoachTipAnswersARepeatedMistake(t *testing.T) {
 		}
 	}
 }
+
+// The list names a repository to a person and not to an agent.
+func TestCoachTipListsWhatIsFollowed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, name := range agentEnv {
+		t.Setenv(name, "")
+	}
+	out, err := runCoachCmd(t, "tip")
+	if err != nil || !strings.Contains(out, "answered no repeated mistake") {
+		t.Fatalf("empty: %q, %v", out, err)
+	}
+	b, err := json.Marshal([]any{map[string]any{"key": "friction:denied_by_rule:own:repo", "class": "denied_by_rule",
+		"repo": "Own/Repo", "answer": "fixed", "at": time.Now().UTC().AddDate(0, 0, -3)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(filepath.Dir(findings.DefaultDir()), "friction-answers.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = runCoachCmd(t, "tip"); err != nil || !strings.Contains(out, "friction:denied_by_rule:own:repo") || !strings.Contains(out, "too early to tell: 2 of 14 days since") {
+		t.Errorf("a person reads %q, %v", out, err)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	if out, err = runCoachCmd(t, "tip"); err != nil || strings.Contains(out, "own") || !strings.Contains(out, "friction:denied_by_rule (one repository)") {
+		t.Errorf("an agent reads %q, %v", out, err)
+	}
+}

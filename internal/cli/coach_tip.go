@@ -29,7 +29,7 @@ func newCoachTipCmd() *cobra.Command {
 		dur time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "tip ack|expected|snooze|fixed",
+		Use:   "tip [ack|expected|snooze|fixed]",
 		Short: "Answer the coach's newest tip: acknowledge it, call it expected, or snooze it",
 		Long: `tip answers a tip the coach gave, by default the newest one you have not
 answered (--id names another; the ids are in 'tokenops coach --json').
@@ -60,11 +60,17 @@ way, and with one word more:
 There, ack hides it for two weeks, expected for good, and snooze for a week
 unless --for says otherwise. The next mistake takes its place.
 
+Without an answer, tip lists the mistakes you have answered: the fixes
+TokenOps is following, since when, and what each still waits for.
+
 An answered tip counts as neither followed nor ignored. ` + "`tokenops coach`" + ` shows
 how many tips of each kind were answered and how many were snoozed.`,
-		Args:      cobra.ExactArgs(1),
+		Args:      cobra.MaximumNArgs(1),
 		ValidArgs: []string{"ack", "expected", "snooze", "fixed"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return writeFrictionAnswers(cmd.OutOrStdout(), time.Now())
+			}
 			if strings.HasPrefix(id, findings.KindFriction+":") {
 				if !cmd.Flags().Changed("for") {
 					dur = 0
@@ -93,6 +99,28 @@ how many tips of each kind were answered and how many were snoozed.`,
 	cmd.Flags().StringVar(&id, "id", "", "answer this tip instead of the newest unanswered one")
 	cmd.Flags().DurationVar(&dur, "for", coachcap.DefaultSnooze, "how long a snooze lasts")
 	return cmd
+}
+
+// writeFrictionAnswers lists the answers to repeated mistakes in force.
+func writeFrictionAnswers(out io.Writer, now time.Time) error {
+	list, err := friction.AnswersIn(findings.DefaultDir()).List(now)
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(out, "You have answered no repeated mistake. `tokenops glance --findings` shows the one to look at, if any.")
+		return nil
+	}
+	for _, a := range list {
+		key := a.Key
+		if a.PerRepository && readByAgent() {
+			// An agent's reading goes to its model provider: no name.
+			parts := strings.SplitN(key, ":", 3)
+			key = strings.Join(parts[:min(2, len(parts))], ":") + " (one repository)"
+		}
+		fmt.Fprintf(out, "%s\n  %s on %s: %s\n", key, a.Answer, a.At.Local().Format("2 Jan 2006"), a.Status)
+	}
+	return nil
 }
 
 // answerFriction records an answer to a repeated mistake.

@@ -2558,7 +2558,7 @@ The derivation is kept, with the figures it was read from, in
 `~/.tokenops/coach-hook/session-budget.json` and in `--json` as
 `budget.session_budget`.
 
-### `tokenops coach tip ack|expected|snooze|fixed`
+### `tokenops coach tip [ack|expected|snooze|fixed]`
 
 Answers a tip, by default the newest one you have not answered (`--id`
 names another). A tip moves through new (given), seen (shown on the
@@ -2590,6 +2590,11 @@ finding back.
 ```bash
 tokenops coach tip fixed --id friction:unquoted_option_pattern
 ```
+
+A fix is not shown while it is too early to tell, which takes two weeks or,
+for a tool you rarely use, longer. `tokenops coach tip` on its own lists the
+mistakes you have answered, with the fixes being followed, since when, and
+what each still waits for.
 
 An answered tip counts as neither followed nor ignored, so it never quiets
 the coach. `tokenops coach` shows the answers per kind of tip with the share

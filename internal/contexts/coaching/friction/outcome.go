@@ -69,6 +69,24 @@ func (p Period) Rate() float64 {
 	return 1000 * float64(p.Failures) / float64(p.Calls)
 }
 
+// Days is how many days p spans; none when it ends before it starts.
+func (p Period) Days() int {
+	from, err1 := time.Parse(dateLayout, p.From)
+	to, err2 := time.Parse(dateLayout, p.To)
+	if err1 != nil || err2 != nil || to.Before(from) {
+		return 0
+	}
+	return int(to.Sub(from).Hours()/24) + 1
+}
+
+// CallsNeeded is how many calls it takes, at p's rate, for a fall to show.
+func (p Period) CallsNeeded() int {
+	if p.Failures == 0 {
+		return 0
+	}
+	return int(math.Ceil(minExpected * float64(p.Calls) / float64(p.Failures)))
+}
+
 // Outcome is what became of a class after a fix.
 type Outcome struct {
 	Verdict       Verdict

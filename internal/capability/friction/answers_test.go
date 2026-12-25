@@ -237,3 +237,47 @@ func TestAResultForAnAgentNamesNoOtherRepository(t *testing.T) {
 		}
 	}
 }
+
+// A fix that is still too early to judge is not shown as a finding; the
+// list says it is followed, since when and what it waits for.
+func TestTheListSaysWhatIsFollowed(t *testing.T) {
+	dir := history(t, 14, 40, onlyGlobs(3, 0))
+	if got, err := AnswersIn(dir).List(now); err != nil || len(got) != 0 {
+		t.Fatalf("before any answer: %+v, %v", got, err)
+	}
+	say(t, dir, globKey, findings.AnswerFixed, now)
+	list := func(at time.Time) Answered {
+		t.Helper()
+		got, err := AnswersIn(dir).List(at)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("list = %+v, %v", got, err)
+		}
+		return got[0]
+	}
+	if a := list(now.AddDate(0, 0, 5)); a.Key != globKey || !a.At.Equal(now) || a.Status != "too early to tell: 4 of 14 days since" {
+		t.Errorf("day 5: %+v", a)
+	}
+	if a := list(now.AddDate(0, 0, 15)); a.Status != "fell to 0.0 per 1,000 calls, from 30.0" {
+		t.Errorf("day 15: %+v", a)
+	}
+	if got, _ := AnswersIn(dir).List(now.AddDate(0, 0, 80)); len(got) != 0 {
+		t.Errorf("a fix no longer followed is listed: %+v", got)
+	}
+
+	// A tool hardly used since: two weeks are not enough.
+	quiet := history(t, 14, 0, onlyGlobs(3, 0))
+	say(t, quiet, globKey, findings.AnswerFixed, now)
+	got, err := AnswersIn(quiet).List(now.AddDate(0, 0, 30))
+	if err != nil || len(got) != 1 || got[0].Status != "too early to tell: too few calls since, 0 of the 334 it takes" {
+		t.Errorf("quiet: %+v, %v", got, err)
+	}
+
+	// A snooze is listed while it lasts.
+	until := say(t, dir, globKey, findings.AnswerSnoozed, now)
+	if a := list(now); !strings.HasPrefix(a.Status, "hidden until ") {
+		t.Errorf("snoozed: %+v", a)
+	}
+	if got, _ := AnswersIn(dir).List(until.Add(time.Hour)); len(got) != 0 {
+		t.Errorf("an ended snooze is listed: %+v", got)
+	}
+}
