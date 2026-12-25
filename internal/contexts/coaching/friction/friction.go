@@ -105,7 +105,7 @@ func (c Class) Reportable() bool { return c >= UnquotedOptionPattern && c <= Uns
 // Call is one tool call and its result, as Claude Code recorded them.
 type Call struct {
 	Tool string
-	// Command is what a Bash call ran.
+	// Command is what a Bash call ran; empty when it is not known.
 	Command string
 	Result  string
 	// Failed is whether the harness marked the result as an error.
@@ -188,6 +188,9 @@ var gnuTools = map[string]bool{
 func shellClass(command, result string) Class {
 	if !strings.Contains(result, "(eval):") {
 		return None
+	}
+	if command == "" {
+		return Doubtful // nothing to check the error against
 	}
 	found := None
 	lines := strings.Count(command, "\n") + 1

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,5 +150,82 @@ func appendTo(t *testing.T, path, s string) {
 	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A command too long to keep leaves its result doubtful, whatever the
+// shell said.
+func TestALongCommandIsNotKept(t *testing.T) {
+	long := "timeout 5 ls | cat # " + strings.Repeat("x", maxRunningCommand)
+	rc := runningCalls{}
+	rc.start("c1", "Bash", long, failAt)
+	if got := rc["c1"]; got.command != "" || got.tool != "Bash" {
+		t.Errorf("kept %d bytes for %q", len(got.command), got.tool)
+	}
+	body := bashCall(t, "c1", long) + callResult(t, "c1", "(eval):1: command not found: timeout", false) +
+		bashCall(t, "c2", long) + callResult(t, "c2", "(eval):1: no matches found: x/*.tgz", false)
+	for id, got := range failures(readTranscript(bytes.NewBufferString(body), time.Time{}, false)) {
+		if got != friction.Doubtful {
+			t.Errorf("%s: %s, want doubtful", id, got)
+		}
+	}
+}
+
+// An interrupted session leaves calls without a result. They go once they
+// are older than what the cache keeps, and with the transcript's entry.
+func TestCallsWithoutAResultAreDropped(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "proj", "s1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	appendTo(t, path, bashCall(t, "c1", "sleep 100"))
+	c := NewTranscriptCache()
+	scan := func(since time.Time) {
+		t.Helper()
+		if _, err := Extract(ExtractOptions{Root: root, Cache: c, Since: since}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scan(failAt.Add(-time.Hour))
+	if n := len(c.claude[path].running); n != 1 {
+		t.Fatalf("%d calls running, want 1", n)
+	}
+	scan(failAt.Add(time.Hour))
+	if n := len(c.claude[path].running); n != 0 {
+		t.Errorf("%d calls kept past the window", n)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	scan(failAt.Add(time.Hour))
+	if len(c.claude) != 0 {
+		t.Error("the entry of a deleted transcript is kept")
+	}
+}
+
+func TestAnUnreadableTranscriptIsReported(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	root := t.TempDir()
+	good, bad := filepath.Join(root, "proj", "good.jsonl"), filepath.Join(root, "proj", "bad.jsonl")
+	if err := os.MkdirAll(filepath.Dir(good), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	appendTo(t, good, bashCall(t, "c1", "ls"))
+	appendTo(t, bad, bashCall(t, "c2", "ls"))
+	if err := os.Chmod(bad, 0); err != nil {
+		t.Fatal(err)
+	}
+	for name, cache := range map[string]*TranscriptCache{"cached": NewTranscriptCache(), "not cached": nil} {
+		var unread []string
+		recs, err := Extract(ExtractOptions{Root: root, Cache: cache, Unread: func(p string) { unread = append(unread, p) }})
+		if err != nil || len(recs) == 0 {
+			t.Fatalf("%s: %d records, %v", name, len(recs), err)
+		}
+		if len(unread) != 1 || unread[0] != bad {
+			t.Errorf("%s: unread = %v", name, unread)
+		}
 	}
 }

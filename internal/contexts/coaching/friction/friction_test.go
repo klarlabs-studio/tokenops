@@ -90,6 +90,7 @@ func TestQuotedShellErrorsAreDoubtful(t *testing.T) {
 		{"a word only in a comment", bash("cat log # --include=*.go", globLine), Doubtful},
 		{"part of a longer word", bash("cat timeouts.log", "(eval):1: command not found: timeout"), Doubtful},
 		{"a line the command does not have", bash("timeout 5 ls | cat", "(eval):9: command not found: timeout"), Doubtful},
+		{"an unknown command", bash("", "(eval):1: no matches found: x/*.tgz"), Doubtful},
 		{"a failed command that printed a log", failedBash("cat log; false", "Exit code 1\n"+globLine), Doubtful},
 
 		// Not at the start of a line, or without the shell's prefix: no

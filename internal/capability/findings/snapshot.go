@@ -114,7 +114,7 @@ func WriteSnapshot(dir string, s SessionsSnapshot) (dropped []string, err error)
 // number and was stored as 0 (see WriteSnapshot). A non-nil observe is
 // given the week's records, so the friction counts need no read of their
 // own.
-func AnalyzeSessions(ctx context.Context, dir string, now time.Time, cache *sessions.TranscriptCache, cost agentdx.CostOf, observe func([]agentdx.Record)) (s SessionsSnapshot, dropped []string, err error) {
+func AnalyzeSessions(ctx context.Context, dir string, now time.Time, cache *sessions.TranscriptCache, cost agentdx.CostOf, observe func(records []agentdx.Record, unread []string)) (s SessionsSnapshot, dropped []string, err error) {
 	if err := ctx.Err(); err != nil {
 		return SessionsSnapshot{}, nil, err
 	}

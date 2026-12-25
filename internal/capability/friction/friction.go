@@ -14,9 +14,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,10 +60,10 @@ func NewCounter(dir string) *Counter {
 // Observe returns what to hand the records of the readDays before now to.
 // done is told how many counts pass the threshold and how long counting
 // took, or why the rows were not stored.
-func (c *Counter) Observe(ctx context.Context, now time.Time, readDays int, done func(over int, took time.Duration, err error)) func([]agentdx.Record) {
-	return func(recs []agentdx.Record) {
+func (c *Counter) Observe(ctx context.Context, now time.Time, readDays int, done func(over int, took time.Duration, err error)) func(recs []agentdx.Record, unread []string) {
+	return func(recs []agentdx.Record, unread []string) {
 		start := time.Now()
-		r, err := c.count(ctx, recs, now, readDays)
+		r, err := c.count(ctx, recs, unread, now, readDays)
 		over := 0
 		for _, x := range r.Counts {
 			if x.Qualifies {
@@ -72,7 +74,7 @@ func (c *Counter) Observe(ctx context.Context, now time.Time, readDays int, done
 	}
 }
 
-func (c *Counter) count(ctx context.Context, recs []agentdx.Record, now time.Time, readDays int) (domain.Report, error) {
+func (c *Counter) count(ctx context.Context, recs []agentdx.Record, unread []string, now time.Time, readDays int) (domain.Report, error) {
 	days, err := Read(c.dir)
 	if err != nil {
 		return domain.Report{}, err
@@ -80,6 +82,7 @@ func (c *Counter) count(ctx context.Context, recs []agentdx.Record, now time.Tim
 	// The read begins within a day, whose rows would hold a part of it.
 	from := domain.DateOf(now.AddDate(0, 0, 1-readDays))
 	fresh := domain.Days(c.seen(ctx, recs, from, days))
+	keepUnread(days, fresh, unread)
 	days = merge(days, fresh, domain.DateOf(now.AddDate(0, 0, -keepDays)))
 	b, err := json.Marshal(stored{Format: format, Days: days})
 	if err != nil {
@@ -133,6 +136,51 @@ func (c *Counter) seen(ctx context.Context, recs []agentdx.Record, from string, 
 			Tool: domain.ToolOf(r.ToolName), Class: failures[r.CallID]})
 	}
 	return out
+}
+
+// keepUnread puts back into fresh the old rows of the sessions with a
+// transcript that could not be read, where they hold more calls than this
+// read found: their counts are missing from it, not gone.
+func keepUnread(old, fresh []domain.Day, unread []string) {
+	missing := map[string]bool{}
+	for _, path := range unread {
+		missing[domain.SessionDigest(transcriptSession(path))] = true
+	}
+	if len(missing) == 0 {
+		return
+	}
+	before := map[string]domain.Day{}
+	for _, d := range old {
+		before[d.Date] = d
+	}
+	for i := range fresh {
+		d := &fresh[i]
+		was, ok := before[d.Date]
+		if !ok || !maps.Equal(was.Revisions, d.Revisions) {
+			continue
+		}
+		for _, r := range was.Rows {
+			if !missing[r.Session] {
+				continue
+			}
+			at := slices.IndexFunc(d.Rows, func(x domain.Row) bool { return x.Session == r.Session })
+			switch {
+			case at < 0:
+				d.Rows = append(d.Rows, r)
+			case d.Rows[at].Calls < r.Calls:
+				d.Rows[at] = r
+			}
+		}
+	}
+}
+
+// transcriptSession is the session a transcript belongs to: a subagent's
+// is <project>/<session>/subagents/agent-<id>.jsonl.
+func transcriptSession(path string) string {
+	if dir := filepath.Dir(path); filepath.Base(dir) == "subagents" {
+		return filepath.Base(filepath.Dir(dir))
+	}
+	return strings.TrimSuffix(filepath.Base(path), ".jsonl")
 }
 
 // merge replaces the days counted again and drops those before oldest. A

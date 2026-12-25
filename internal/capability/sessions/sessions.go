@@ -49,8 +49,10 @@ type Window struct {
 	Role string
 	// Observe, when set, is given every record read, before the model and
 	// role filter: a caller that counts something else in the same window
-	// need not read the transcripts again. It must not keep or change them.
-	Observe func([]agentdx.Record)
+	// need not read the transcripts again. It must not keep or change
+	// them. unread are the paths of the Claude Code transcripts that could
+	// not be read.
+	Observe func(records []agentdx.Record, unread []string)
 }
 
 // Cohort is the instruction filter the window applies after reading.
@@ -91,9 +93,13 @@ func (w Window) read(now time.Time, withText bool) ([]agentdx.Record, string, Co
 	if err != nil {
 		return nil, window, CohortInfo{}, err
 	}
+	var unread []string
+	if w.Observe != nil {
+		opts.Unread = func(path string) { unread = append(unread, path) }
+	}
 	records, readErr := agentdx.ExtractAll(opts)
 	if w.Observe != nil {
-		w.Observe(records)
+		w.Observe(records, unread)
 	}
 	all := agentdx.Units(records)
 	info := CohortInfo{Model: cohort.Model, Role: cohort.Role, InWindow: len(all), ByRole: agentdx.RoleCounts(all)}

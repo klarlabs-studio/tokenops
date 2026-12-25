@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,10 +65,20 @@ type ExtractOptions struct {
 	// the operator's real 20, and every dimension an A.
 	IncludeScratch bool
 
+	// Unread, when set, is told each Claude Code transcript in the window
+	// that could not be read, whose records are then missing.
+	Unread func(path string)
+
 	// Cache, when set, keeps what each Claude Code and Codex transcript
 	// yielded between scans, so a repeated scan reads only what changed.
 	// It is not used when WithPromptText is set.
 	Cache *TranscriptCache
+}
+
+func (o ExtractOptions) unread(path string) {
+	if o.Unread != nil {
+		o.Unread(path)
+	}
 }
 
 // cache returns the cache this scan may use: none when it carries prompt
@@ -142,11 +153,16 @@ func Extract(opts ExtractOptions) ([]Record, error) {
 		}
 		if cache != nil {
 			kept[path] = true
-			out = append(out, before(asSubagent(path, cache.claudeCode(path, info, opts.Since)), opts.Until)...)
+			recs, err := cache.claudeCode(path, info, opts.Since)
+			if err != nil {
+				opts.unread(path)
+			}
+			out = append(out, before(asSubagent(path, recs), opts.Until)...)
 			continue
 		}
 		f, err := os.Open(path) //nolint:gosec // operator's own transcript dir
 		if err != nil {
+			opts.unread(path)
 			continue
 		}
 		out = append(out, before(asSubagent(path, readTranscriptWith(f, opts.Since, opts.WithPromptText, facts)), opts.Until)...)
@@ -283,12 +299,36 @@ func readTranscriptWith(r io.Reader, since time.Time, withText bool, facts Promp
 }
 
 // runningCall is a tool call whose result has not been read yet.
-type runningCall struct{ tool, command string }
+type runningCall struct {
+	tool, command string
+	at            time.Time
+}
+
+// maxRunningCommand is the longest command kept. A longer one is not, and
+// its result cannot be checked against it.
+const maxRunningCommand = 64 << 10
 
 // runningCalls are a transcript's running calls by id. A result is
 // classified against the command that gave it, which is on an earlier
 // line; the command is kept in memory until then and never saved.
 type runningCalls map[string]runningCall
+
+func (rc runningCalls) start(id, tool, command string, at time.Time) {
+	if id == "" {
+		return
+	}
+	if len(command) > maxRunningCommand {
+		command = ""
+	}
+	// Cloned: the command may share memory with its whole line.
+	rc[id] = runningCall{tool: tool, command: strings.Clone(command), at: at}
+}
+
+// dropBefore forgets the calls from before since: a session that was
+// interrupted never answers them.
+func (rc runningCalls) dropBefore(since time.Time) {
+	maps.DeleteFunc(rc, func(_ string, c runningCall) bool { return c.at.Before(since) })
+}
 
 // failure is how the call that p answers failed. A result whose call was
 // not read has no command to be checked against.
@@ -428,9 +468,7 @@ func appendTranscriptLine(out []Record, line []byte, since time.Time, withText b
 			case isEdit(p.Name):
 				tu.Mutates = true
 			}
-			if p.ID != "" {
-				running[p.ID] = runningCall{tool: p.Name, command: command}
-			}
+			running.start(p.ID, p.Name, command, at)
 			out = append(out, tu)
 		}
 	}

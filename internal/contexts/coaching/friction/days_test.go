@@ -135,7 +135,7 @@ func TestDaysOfAnotherRevisionAreLeftOut(t *testing.T) {
 }
 
 // rulesHash is of friction.go's code, without comments.
-const rulesHash = 0x949f39cce6f37fe8
+const rulesHash = 0x2259c79d521fe71d
 
 // A changed rule counts something else, so counts from before and after
 // it must not be compared.

@@ -199,7 +199,7 @@ func notBefore(a, b time.Time) bool {
 
 // claudeCode returns what the Claude Code transcript at path yields from
 // since on, reading only what the cache does not already hold.
-func (c *TranscriptCache) claudeCode(path string, info os.FileInfo, since time.Time) []Record {
+func (c *TranscriptCache) claudeCode(path string, info os.FileInfo, since time.Time) ([]Record, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	stamp := stampOf(info)
@@ -217,7 +217,7 @@ func (c *TranscriptCache) claudeCode(path string, info os.FileInfo, since time.T
 			recs, offset, tail, stopped, err := readClaudeFrom(path, e.offset, e.since, c.facts, e.running)
 			if err != nil {
 				delete(c.claude, path)
-				return nil
+				return nil, err
 			}
 			c.claudeBytes += offset - e.offset
 			e.records = append(e.records, recs...)
@@ -229,7 +229,7 @@ func (c *TranscriptCache) claudeCode(path string, info os.FileInfo, since time.T
 		recs, offset, tail, stopped, err := readClaudeFrom(path, 0, floor, c.facts, running)
 		if err != nil {
 			delete(c.claude, path)
-			return nil
+			return nil, err
 		}
 		c.claudeBytes += offset
 		e = &claudeEntry{stamp: stamp, since: floor, records: recs, offset: offset, tail: tail, stopped: stopped, running: running}
@@ -239,9 +239,10 @@ func (c *TranscriptCache) claudeCode(path string, info os.FileInfo, since time.T
 	// before it can never be returned again.
 	e.records = dropBefore(e.records, floor)
 	e.tail = dropBefore(e.tail, floor)
+	e.running.dropBefore(floor)
 	e.since = floor
 	out := atOrAfter(e.records, since)
-	return append(out, atOrAfter(e.tail, since)...)
+	return append(out, atOrAfter(e.tail, since)...), nil
 }
 
 // codex returns what the Codex rollout at path yields from since on,

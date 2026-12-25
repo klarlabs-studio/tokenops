@@ -44,7 +44,7 @@ func run(t *testing.T, c *Counter, at time.Time, recs ...[]agentdx.Record) domai
 		all = append(all, r...)
 	}
 	var failed error
-	c.Observe(context.Background(), at, 7, func(_ int, _ time.Duration, err error) { failed = err })(all)
+	c.Observe(context.Background(), at, 7, func(_ int, _ time.Duration, err error) { failed = err })(all, nil)
 	if failed != nil {
 		t.Fatal(failed)
 	}
@@ -171,6 +171,28 @@ func TestTheFileHoldsNoCallText(t *testing.T) {
 	info, err := os.Stat(filepath.Join(c.dir, file))
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, %v", info.Mode(), err)
+	}
+}
+
+// A transcript that could not be read this time keeps what it was counted
+// at; the other sessions of the day are counted again.
+func TestAnUnreadSessionKeepsItsCounts(t *testing.T) {
+	c := counter(t, "o/x")
+	const g = domain.UnquotedOptionPattern
+	run(t, c, now, calls("bad", 1, 6, g), calls("half", 1, 3, g), calls("good", 1, 2, g), calls("gone", 1, 1, g))
+	c.Observe(context.Background(), now, 7, func(_ int, _ time.Duration, err error) {
+		if err != nil {
+			t.Error(err)
+		}
+	})(append(append(calls("half", 1, 1, g), calls("good", 1, 4, g)...), calls("new", 1, 1, g)...),
+		[]string{"/r/p/bad.jsonl", "/r/p/half/subagents/agent-1.jsonl", "/r/p/new.jsonl"})
+	r, err := Report(c.dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// bad 6 and half 3 as before, good 4 as read, new 1.
+	if got := globs(r); got.Failures != 14 || got.Sessions != 4 || got.Calls != 14 {
+		t.Errorf("count = %+v", got)
 	}
 }
 
