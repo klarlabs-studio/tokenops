@@ -16,6 +16,7 @@ import (
 
 	"go.klarlabs.de/tokenops/internal/capability/outcomes"
 	"go.klarlabs.de/tokenops/internal/capability/reconstruct"
+	"go.klarlabs.de/tokenops/internal/capability/sessions"
 	"go.klarlabs.de/tokenops/internal/capability/uniteconomics"
 	"go.klarlabs.de/tokenops/internal/capability/verify"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
@@ -201,6 +202,43 @@ func TestIntentOutcomeFromLocalTranscripts(t *testing.T) {
 			if report.BaselineOutcomes.Unknown != 1 || report.BaselineOutcomes.Achieved != 0 ||
 				report.InterventionOutcomes.Partial != 1 {
 				t.Fatalf("a resumed task retained an old assessment: %+v", report)
+			}
+		})
+	}
+}
+
+func TestReadIntentBoundsSnapshotToObservationTime(t *testing.T) {
+	for _, harness := range []string{"claude-code", "codex"} {
+		t.Run(harness, func(t *testing.T) {
+			root := t.TempDir()
+			at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+			seedIntentTranscript(t, root, harness, at)
+			lastPrompt := at.Add(20 * time.Minute)
+			for _, test := range []struct {
+				name                    string
+				observation, until, end time.Time
+				count                   int
+			}{
+				{"new task at observation", lastPrompt, time.Time{}, at.Add(19*time.Minute + time.Second + time.Nanosecond), 1},
+				{"completion after observation", lastPrompt.Add(time.Nanosecond), at.Add(time.Hour), lastPrompt.Add(time.Nanosecond), 2},
+				{"explicit earlier cutoff", at.Add(time.Hour), lastPrompt, at.Add(19*time.Minute + time.Second + time.Nanosecond), 1},
+			} {
+				t.Run(test.name, func(t *testing.T) {
+					win := sessions.Window{Root: root, Source: harness, Until: test.until}
+					tasks, err := reconstruct.ReadIntent(win, test.observation, 0)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if len(tasks) != test.count {
+						t.Fatalf("got %d tasks, want %d", len(tasks), test.count)
+					}
+					if !tasks[0].End.Equal(test.end) {
+						t.Fatalf("task ends at %v, want %v", tasks[0].End, test.end)
+					}
+					if _, err := outcomes.SessionWindowReference(tasks[0].Window(), test.observation); err != nil {
+						t.Fatal(err)
+					}
+				})
 			}
 		})
 	}
