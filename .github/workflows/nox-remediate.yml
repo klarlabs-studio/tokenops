@@ -27,17 +27,16 @@ on:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC
   workflow_dispatch: {}
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   remediate:
-    # Pinned to a commit, not @main: this job inherits every secret and
-    # holds contents: write, so a moving ref would run whatever lands on
-    # the central repo's main with this repo's credentials. Move the pin
-    # deliberately when the central workflow changes.
-    uses: klarlabs-studio/.github/.github/workflows/nox-remediate.yml@75edaf97c1274c4036460d3895dd85f9d7dbc021 # main
-    secrets: inherit
+    # Move the commit pin deliberately when the central workflow changes.
+    uses: klarlabs-studio/.github/.github/workflows/nox-remediate.yml@bc55e4935e9e5822fef33f1a783fd5d4785cf75b # main
+    permissions:
+      contents: write
+      pull-requests: write
+    secrets:
+      NOX_TOKEN: ${{ secrets.NOX_TOKEN }}
     # with:
     #   include-major: true   # also apply major-version action bumps
