@@ -74,6 +74,6 @@ timeouts:
 steps:
   # pre_commit stays cheap enough to not resent: formatting and vet only.
   pre_commit: [fmt, vet]
-  pre_push: [protected-branch, tidy, fmt, vet, lint, test, sec-gate, proto-verify]
+  pre_push: [credentials, protected-branch, tidy, fmt, vet, lint, test, sec-gate, proto-verify]
 
 parallel: true
