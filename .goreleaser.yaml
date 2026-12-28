@@ -126,13 +126,6 @@ release:
     owner: klarlabs-studio
     name: tokenops
   draft: false
-  # What must not be missed, at the top of that release's page only.
-  header: |
-    {{ if eq .Version "0.130.0" }}
-    ## Before you update
-
-    **If machines upload to a team server, update the server first.** A server built before 0.130.0 does not know Opus 5.6, Sonnet 5.5 or 5.6, or Fable and Mythos 5.1 or 5.2 as models of their own, and refuses the whole upload (HTTP 422) when one row names them.
-    {{ end }}
 
 # Automatically bump the klarlabs-studio/homebrew-tap cask on every
 # tag push. Replaces the brittle sed-based update job in
@@ -178,9 +171,6 @@ homebrew_casks:
       `tokenops start` runs the pollers; the unit above keeps it alive.
 
       On macOS, `tokenops menubar` puts TokenOps in the menu bar.
-
-      Uploading to a team server? Update the server before the machines: it
-      refuses an upload that names a model it does not know.
 
       A new release that changes the daemon's unit says so in its changelog;
       after that upgrade, run `tokenops daemon install` once.

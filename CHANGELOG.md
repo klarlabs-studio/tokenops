@@ -4,10 +4,6 @@
 
 ## 0.130.0 - 2026-12-28
 
-### Before you update
-
-- **team:** **update the team server before the machines that upload to it.** A server built before this release does not know Opus 5.6, Sonnet 5.5 or 5.6, or Fable and Mythos 5.1 or 5.2 as models of their own, and refuses the whole upload (HTTP 422), not only the row, when one names them. Every upload that covers such a day is refused the same way until the server is updated (#1121).
-
 ### Added
 
 - **daemon:** the session analysis counts the tool calls that fail in the same way across Claude Code sessions, such as a pattern zsh dropped or a command a rule denied, per day and repository (ADR 0023). It reads no transcript twice and keeps class names and counts only: no command, output or path. The counts stay on this machine, in `~/.tokenops/cache/friction-days.json`, and are in neither the team upload nor the OpenTelemetry export. The glance, the menu bar and `GET /api/findings` show the largest repeated mistake as a `friction` finding with one suggested fix, for four classes so far: an unquoted pattern in an option, a command a rule denies, a GNU tool the Mac lacks and a blocked sleep. An agent reading it through MCP, or through the CLI in its session or a hook, is told how many repositories it concerns, not which (#1115).
@@ -15,6 +11,7 @@
 
 ### Changed
 
+- **team:** update the team server to see the new models by name. A server built before this release files Opus 5.6 under Opus 5, Sonnet 5.5 and 5.6 under Sonnet 5, and Fable and Mythos 5.1 and 5.2 under 5.0, as uploads did before. No upload is refused and the money figures are the same. Days a machine uploads again after the update carry their proper names (#1121).
 - **deps:** `golang.org/x/crypto` 0.60.0, `golang.org/x/net` 0.64.0, `golang.org/x/sys` 0.50.0, `golang.org/x/term` 0.48.0 and `golang.org/x/text` 0.44.0, and newer pinned GitHub Actions (#1113).
 
 ### Security
