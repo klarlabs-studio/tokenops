@@ -77,6 +77,7 @@ func codexTurnCostUSD(tbl spend.Table, u *codexUsage, model string) float64 {
 	if err != nil {
 		return 0
 	}
+	r = r.ForPrompt(u.InputTokens)
 	uncached := u.InputTokens - u.CachedInputTokens
 	if uncached < 0 {
 		uncached = 0

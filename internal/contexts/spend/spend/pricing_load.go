@@ -41,6 +41,8 @@ type rateYAML struct {
 	// writes (five-minute and one-hour entries).
 	CacheWritePerMillion   float64 `yaml:"cache_write_per_million"`
 	CacheWrite1hPerMillion float64 `yaml:"cache_write_1h_per_million"`
+	// LongPromptTimes multiplies the prices for prompts over 100,000 tokens.
+	LongPromptTimes float64 `yaml:"long_prompt_times"`
 	// Verified marks a row as hand-checked against the vendor and therefore
 	// authoritative: a fetched pricing snapshot must not override it (see
 	// spend.DefaultPinnedKeys and pricing.SnapshotsToDatedTables). Purely
@@ -79,6 +81,7 @@ func parseTableAndPins(data []byte) (Table, map[Key]bool, error) {
 				CachedInputPerMillion:  r.CachedInputPerMillion,
 				CacheWritePerMillion:   r.CacheWritePerMillion,
 				CacheWrite1hPerMillion: r.CacheWrite1hPerMillion,
+				LongPromptTimes:        r.LongPromptTimes,
 			}
 			if r.Verified {
 				pins[key] = true

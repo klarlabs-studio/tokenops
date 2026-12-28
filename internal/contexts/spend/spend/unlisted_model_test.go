@@ -11,13 +11,13 @@ import (
 // 2026-12-28, in USD per million tokens.
 func TestVerifiedCurrentClaudeRates(t *testing.T) {
 	tests := map[string]Rate{
-		"claude-fable-5-2":  {8, 40, 0.20, 10, 16},
-		"claude-mythos-5-2": {8, 40, 0.20, 10, 16},
-		"claude-fable-5-1":  {10, 50, 0.25, 12.5, 20},
-		"claude-mythos-5-1": {10, 50, 0.25, 12.5, 20},
-		"claude-opus-5-6":   {4, 20, 0.20, 5, 8},
-		"claude-sonnet-5-6": {2, 10, 0.10, 2.5, 4},
-		"claude-sonnet-5-5": {2, 10, 0.10, 2.5, 4},
+		"claude-fable-5-2":  {8, 40, 0.20, 10, 16, 0},
+		"claude-mythos-5-2": {8, 40, 0.20, 10, 16, 0},
+		"claude-fable-5-1":  {10, 50, 0.25, 12.5, 20, 0},
+		"claude-mythos-5-1": {10, 50, 0.25, 12.5, 20, 0},
+		"claude-opus-5-6":   {4, 20, 0.20, 5, 8, 0},
+		"claude-sonnet-5-6": {2, 10, 0.10, 2.5, 4, 0},
+		"claude-sonnet-5-5": {2, 10, 0.10, 2.5, 4, 0},
 	}
 	for model, want := range tests {
 		for _, id := range []string{model, model + "[1m]", model + "-20261201"} {

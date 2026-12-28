@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- **pricing:** Claude Haiku 5.5 was unpriced until a price list had been
+  fetched, and then priced long requests too low. It now has a built-in price
+  and costs five times as much for a prompt over 100,000 tokens.
+- **scorecard:** `tokenops scorecard` said session quality was not graded
+  while `tokenops dx` graded it, when the daemon had no recent analysis. It
+  now reads the transcripts as `dx` does, which takes longer.
+- **docs:** the README said "about 90 more" providers; there are 110+.
 - **integrations:** `tokenops-langchain` could not be installed next to the
   current `langchain-openai`. It now takes `langchain-core` 0.3.85 up to 1.x.
 

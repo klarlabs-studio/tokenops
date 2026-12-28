@@ -18,3 +18,13 @@ func TestTurnCostPricesCacheWrites(t *testing.T) {
 		t.Errorf("cost = %v, want %v", got, want)
 	}
 }
+
+// A transcript turn's prompt is its new input plus what it wrote to and
+// read from the cache; over 100,000 tokens Haiku 5.5 costs five times more.
+func TestTurnCostPricesALongHaikuPrompt(t *testing.T) {
+	u := &usage{InputTokens: 1_000, CacheReadInputTokens: 199_000}
+	got := turnCostUSD(spend.DefaultTable(), u, "claude-haiku-5-5")
+	if want := (1_000*0.50 + 199_000*0.05) / 1e6; math.Abs(got-want) > 1e-12 {
+		t.Errorf("cost = %v, want %v", got, want)
+	}
+}

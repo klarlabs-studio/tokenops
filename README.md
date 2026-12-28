@@ -12,7 +12,7 @@
 
 > **Know what's left. Set what's allowed. Let your agents work.**
 > Guardrails for coding agents: TokenOps watches every AI plan and account
-> your agents draw on (Claude, Codex, Cursor, Copilot and about 90 more),
+> your agents draw on (Claude, Codex, Cursor, Copilot and more: 110+ providers),
 > steps in during the session before a limit, a budget or a rule you set is
 > crossed, and records who let an agent go further. It runs on your machine;
 > your prompts and your code never leave it. Free and open source; teams add

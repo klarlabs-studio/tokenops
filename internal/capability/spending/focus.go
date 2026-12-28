@@ -255,13 +255,29 @@ func tokenPrices(c analytics.Charge, rate spend.Rate) []focus.TokenPrice {
 	read := min(max(c.CacheReadTokens, 0), c.InputTokens)
 	written := min(max(c.CacheWriteTokens, 0), c.InputTokens-read)
 	written1h := min(max(c.CacheWrite1hTokens, 0), written)
-	return []focus.TokenPrice{
+	prices := []focus.TokenPrice{
 		{Kind: focus.TokensInput, Tokens: c.InputTokens - read - written, PerMillion: rate.InputPerMillion},
 		{Kind: focus.TokensCacheRead, Tokens: read, PerMillion: rate.CacheReadRate()},
 		{Kind: focus.TokensCacheWrite, Tokens: written - written1h, PerMillion: rate.CacheWriteRate()},
 		{Kind: focus.TokensCacheWrite1h, Tokens: written1h, PerMillion: rate.CacheWrite1hRate()},
 		{Kind: focus.TokensOutput, Tokens: c.OutputTokens, PerMillion: rate.OutputPerMillion},
 	}
+	// A charge sums short and long prompts, which pay different prices.
+	// Every price rises by the same factor, so the charge's list price
+	// says what the blend of the two came to.
+	if rate.LongPromptTimes > 1 {
+		var short float64
+		for _, p := range prices {
+			short += float64(p.Tokens) * p.PerMillion / 1e6
+		}
+		if short > 0 {
+			blend := min(max(c.ListUSD/short, 1), rate.LongPromptTimes)
+			for i := range prices {
+				prices[i].PerMillion *= blend
+			}
+		}
+	}
+	return prices
 }
 
 func planOf(id string) focus.Plan {

@@ -43,7 +43,8 @@ the scorecard's.
 1. **Session quality is a graded KPI of the scorecard.** Its letter is the
    DX overall grade (the worst of the DX metrics, with the metric that
    set it) for the operator's own instructions (`--role primary`). It comes
-   from the daemon's session analysis, which covers the last seven days, so
+   from the daemon's session analysis, or from the transcripts without a
+   recent one, and covers the last seven days, so
    it is graded on a seven-day scorecard and reported as not measured on
    any other period, with `tokenops dx --days N` named for that period.
 2. **FVT and SAC are reported, not graded.** Their values stay on the

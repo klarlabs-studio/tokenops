@@ -157,6 +157,7 @@ func opencodeCardCost(tbl spend.Table, t opencode.Turn) (float64, bool) {
 			return 0, false
 		}
 	}
+	r = r.ForPrompt(int64(t.InputTokens))
 	cachedRate := r.CachedInputPerMillion
 	if cachedRate == 0 {
 		cachedRate = r.InputPerMillion

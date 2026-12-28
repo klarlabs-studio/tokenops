@@ -73,6 +73,9 @@ func deref(p *int64) int64 {
 // something to reason about, and crediting the operator for tokens they
 // used is the wrong direction to be wrong in.
 //
+// The counts are cumulative over the turn's requests, so no long-prompt
+// price applies: they say nothing about any one prompt's length.
+//
 // The vendor is looked up rather than assumed. Cursor resells many
 // vendors' models and names them without saying whose they are, so an
 // ambiguous name prices as unknown instead of being attributed by guess.

@@ -111,7 +111,7 @@ func (a *Aggregator) planCoveredCharges(groups []PricingGroup) map[rowKey]Charge
 		c.CacheWrite1hTokens += g.CacheWrite1hTokens
 		if a.spend == nil {
 			c.Unpriced = true
-		} else if v, err := a.spend.ComputeAt(g.promptEvent(), g.At); err != nil {
+		} else if v, err := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At); err != nil {
 			c.Unpriced = !isSelfTelemetryModel(model)
 		} else {
 			c.ListUSD += v

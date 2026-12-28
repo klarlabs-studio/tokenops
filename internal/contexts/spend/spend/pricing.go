@@ -35,6 +35,33 @@ type Rate struct {
 	// CacheWrite1hPerMillion is the price of a one-hour cache write. When
 	// zero, callers fall back to CacheWritePerMillion.
 	CacheWrite1hPerMillion float64
+	// LongPromptTimes multiplies every price for a request whose prompt is
+	// over LongPromptTokens. Zero: one price at any length.
+	LongPromptTimes float64
+}
+
+// LongPromptTokens is the prompt length above which a model with a long
+// prompt price charges it. A prompt's length is all its input tokens, cache
+// reads and writes included.
+const LongPromptTokens = 100_000
+
+// ForPrompt is the rate one request with a prompt of that many tokens pays.
+func (r Rate) ForPrompt(tokens int64) Rate {
+	if tokens > LongPromptTokens {
+		return r.long()
+	}
+	return r
+}
+
+func (r Rate) long() Rate {
+	if r.LongPromptTimes > 0 {
+		r.InputPerMillion *= r.LongPromptTimes
+		r.OutputPerMillion *= r.LongPromptTimes
+		r.CachedInputPerMillion *= r.LongPromptTimes
+		r.CacheWritePerMillion *= r.LongPromptTimes
+		r.CacheWrite1hPerMillion *= r.LongPromptTimes
+	}
+	return r
 }
 
 // Effective returns r with zero values backfilled from a default Rate so
@@ -55,6 +82,9 @@ func (r Rate) Effective(def Rate) Rate {
 	}
 	if r.CacheWrite1hPerMillion == 0 {
 		r.CacheWrite1hPerMillion = def.CacheWrite1hPerMillion
+	}
+	if r.LongPromptTimes == 0 {
+		r.LongPromptTimes = def.LongPromptTimes
 	}
 	return r
 }
@@ -123,7 +153,8 @@ func (t Table) Cheapest(provider eventschema.Provider) (string, Rate, error) {
 			continue
 		}
 		cost := r.InputPerMillion + r.OutputPerMillion
-		if bestCost < 0 || cost < bestCost {
+		// Equal prices go to the first name, not to the map's order.
+		if bestCost < 0 || cost < bestCost || cost == bestCost && k.Model < bestModel {
 			bestCost = cost
 			bestModel = k.Model
 			bestRate = r
@@ -151,6 +182,11 @@ func (t Table) MergeOverrides(overrides Table) Table {
 		if base, ok := merged.Rates[k]; ok {
 			merged.Rates[k] = v.Effective(base)
 		} else {
+			// A new key, such as a dated id in a fetched list, keeps the
+			// long-prompt price of the row that priced it until now.
+			if _, r, err := t.match(k.Provider, k.Model); err == nil && v.LongPromptTimes == 0 {
+				v.LongPromptTimes = r.LongPromptTimes
+			}
 			merged.Rates[k] = v
 		}
 	}
