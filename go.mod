@@ -2,7 +2,7 @@ module go.klarlabs.de/tokenops
 
 go 1.26.0
 
-toolchain go1.26.8
+toolchain go1.26.12
 
 require (
 	github.com/ebitengine/purego v0.11.1

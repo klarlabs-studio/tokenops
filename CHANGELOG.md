@@ -17,6 +17,10 @@
 
 - **deps:** `golang.org/x/crypto` 0.60.0, `golang.org/x/net` 0.64.0, `golang.org/x/sys` 0.50.0, `golang.org/x/term` 0.48.0 and `golang.org/x/text` 0.44.0, and newer pinned GitHub Actions (#1113).
 
+### Security
+
+- **build:** the CLI, the daemon and the menu bar app are built with Go 1.26.12, which fixes GO-2026-7049, GO-2026-7051 and GO-2026-7052 and earlier standard-library advisories the menu bar app, built with Go 1.26.2, still carried.
+
 ### Fixed
 
 - **pricing:** a model missing from the rate card was priced as an older one, without saying so: Claude Opus 5.6 as Opus 5 (nearly twice its price, and the coach then named the model as the cause of a rise), Sonnet 5.5 and 5.6 at double their cache-read price, Fable 5.1 and 5.2 as Fable 5. A `*` row on the card covered every ID that began with its name, and the price refresh folded a new version into the older row the same way. A row now covers only that model's own spellings (release dates, `-latest`, `-preview`, `[1m]` and cloud version tags), so a newer version or another product (`o1-mini`, `gpt-4o-audio-preview`) takes its own fetched price or none. Opus 5.6, Sonnet 5.5 and 5.6, Fable and Mythos 5.1 and 5.2 are on the card at Anthropic's list prices. Free `-free` variants are no longer charged at their paid model's price. Past records are recalculated when they are read; nothing is rewritten. `spend`, the glance and the coach name a model without a price and call the totals estimates, and the coach no longer counts its tokens into the price a model is compared with (#1121).
