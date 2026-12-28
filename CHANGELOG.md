@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **integrations:** `tokenops-langchain` could not be installed next to the
+  current `langchain-openai`. It now takes `langchain-core` 0.3.85 up to 1.x.
+
 ## 0.130.0 - 2026-12-28
 
 ### Added

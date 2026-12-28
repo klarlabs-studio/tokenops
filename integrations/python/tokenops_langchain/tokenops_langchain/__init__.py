@@ -25,4 +25,4 @@ from .callback import TokenOpsCallback
 from .env import configure_environment
 
 __all__ = ["TokenOpsCallback", "configure_environment"]
-__version__ = "0.2.0"
+__version__ = "0.2.1"

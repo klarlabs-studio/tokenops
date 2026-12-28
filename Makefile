@@ -102,7 +102,7 @@ PY_VENV ?= $(CURDIR)/.venv-integrations
 
 integrations-python:
 	python3 -m venv $(PY_VENV)
-	$(PY_VENV)/bin/pip install --quiet ./integrations/python/tokenops_langchain ./integrations/python/tokenops_openai_agents pytest
+	$(PY_VENV)/bin/pip install --quiet "./integrations/python/tokenops_langchain[test]" ./integrations/python/tokenops_openai_agents
 	$(PY_VENV)/bin/python -m pytest -q integrations/python/tokenops_langchain/tests
 	$(PY_VENV)/bin/python -c "import tokenops_openai_agents"
 
