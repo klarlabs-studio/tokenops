@@ -21,6 +21,7 @@ var findingKey = regexp.MustCompile(`^[a-z0-9][a-z0-9:._-]{0,127}$`)
 // findingActions is the daemon's allowlist of actions on a finding.
 var findingActions = map[string]bool{
 	"boundary.promote": true, "tip.ack": true, "tip.expected": true, "tip.snooze": true,
+	"tip.fixed": true,
 }
 
 // dismissFor is how long the panel can hide a finding; none shows it again.
@@ -146,6 +147,8 @@ func actedNote(a acted) string {
 		return "Snoozed."
 	case "tip.expected":
 		return "Recorded as expected."
+	case "tip.fixed":
+		return "Recorded as fixed: TokenOps compares the two weeks before with the two after."
 	}
 	return "Answered: got it."
 }

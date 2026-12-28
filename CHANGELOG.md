@@ -2,17 +2,31 @@
 
 ## Unreleased
 
+## 0.130.0 - 2026-12-28
+
 ### Added
 
 - **daemon:** the session analysis counts the tool calls that fail in the same way across Claude Code sessions, such as a pattern zsh dropped or a command a rule denied, per day and repository (ADR 0023). It reads no transcript twice and keeps class names and counts only: no command, output or path. The counts stay on this machine, in `~/.tokenops/cache/friction-days.json`, and are in neither the team upload nor the OpenTelemetry export. The glance, the menu bar and `GET /api/findings` show the largest repeated mistake as a `friction` finding with one suggested fix, for four classes so far: an unquoted pattern in an option, a command a rule denies, a GNU tool the Mac lacks and a blocked sleep. An agent reading it through MCP, or through the CLI in its session or a hook, is told how many repositories it concerns, not which (#1115).
 - **coach:** `tokenops coach tip fixed --id friction:…` says a repeated mistake was fixed. TokenOps then compares the failures per 1,000 calls in the two weeks before with the two after, says whether they fell, and brings the finding back when they did not. `ack`, `expected` and `snooze` answer it too, as do the menu bar and `POST /api/findings/act` (`tip.fixed`); an answered mistake gives its place to the next one. `tokenops coach tip` on its own lists the answers and the fixes being followed (#1115).
-- **daemon:** `tokenops daemon reconcile` brings a local supervised daemon that runs an older release than the CLI onto the installed version: it restarts the unit, waits until the daemon is ready and checks the version it reports. It makes at most two restarts, never restarts a newer or a remote daemon, never reinstalls or re-points the unit, and leaves config and data as they are. `daemon.auto_reconcile: true` has `tokenops status` do it, at most once per version pair a day (#1082).
-- **status:** `tokenops status` compares the CLI with the daemon's version, however each was installed, and says which side is behind and what to do (`version_skew` in `--json`). MCP `tokenops_status` compares this MCP server, the installed tokenops and the daemon (`version_skew`), logs the comparison to stderr at startup, and names the reconnect for a stale server and the reconcile for a stale daemon (#1082).
+
+### Changed
+
+- **docs:** install the Python integrations from the repository at a release tag; there are no PyPI packages.
+- **team:** update the team server to see the new models by name. A server built before this release files Opus 5.6 under Opus 5, Sonnet 5.5 and 5.6 under Sonnet 5, and Fable and Mythos 5.1 and 5.2 under Fable 5 and Mythos 5, as uploads did before. No upload is refused and the money figures are the same. Days a machine uploads again after the update carry their proper names (#1121).
+- **deps:** `golang.org/x/crypto` 0.60.0, `golang.org/x/net` 0.64.0, `golang.org/x/sys` 0.50.0, `golang.org/x/term` 0.48.0 and `golang.org/x/text` 0.44.0, and newer pinned GitHub Actions (#1113).
+
+### Security
+
+- **build:** the CLI, the daemon and the menu bar app are built with Go 1.26.12, which fixes GO-2026-7049, GO-2026-7051 and GO-2026-7052 and earlier standard-library advisories the menu bar app, built with Go 1.26.2, still carried.
 
 ### Fixed
 
-- **pricing:** a model missing from the rate card was priced as an older one, without saying so: Claude Opus 5.6 as Opus 5 (nearly twice its price, and the coach then named the model as the cause of a rise), Sonnet 5.5 and 5.6 at double their cache-read price, Fable 5.1 and 5.2 as Fable 5. A `*` row on the card covered every ID that began with its name, and the price refresh folded a new version into the older row the same way. A row now covers only that model's own spellings (release dates, `-latest`, `-preview`, `[1m]` and cloud version tags), so a newer version or another product (`o1-mini`, `gpt-4o-audio-preview`) takes its own fetched price or none. Opus 5.6, Sonnet 5.5 and 5.6, Fable and Mythos 5.1 and 5.2 are on the card at Anthropic's list prices. Past records are recalculated when they are read; nothing is rewritten. `spend`, the glance and the coach name a model without a price and call the totals estimates, and the coach no longer counts its tokens into the price a model is compared with (#1121).
-- **team:** update the team server before the machines that upload to it. A server built before this release does not know Opus 5.6, Sonnet 5.5 or 5.6, or Fable and Mythos 5.1 or 5.2 as models of their own, and refuses the whole upload (HTTP 422), not only the row, when one names them. Every upload that covers such a day is refused the same way until the server is updated (#1121).
+- **pricing:** a model missing from the rate card was priced as an older one, without saying so: Claude Opus 5.6 as Opus 5 (nearly twice its price, and the coach then named the model as the cause of a rise), Sonnet 5.5 and 5.6 at double their cache-read price, Fable 5.1 and 5.2 as Fable 5. A `*` row on the card covered every ID that began with its name, and the price refresh folded a new version into the older row the same way. A row now covers only that model's own spellings (release dates, `-latest`, `-preview`, `[1m]` and cloud version tags), so a newer version or another product (`o1-mini`, `gpt-4o-audio-preview`) takes its own fetched price or none. Opus 5.6, Sonnet 5.5 and 5.6, Fable and Mythos 5.1 and 5.2 are on the card at Anthropic's list prices. Free `-free` variants are no longer charged at their paid model's price. Past records are recalculated when they are read; nothing is rewritten. `spend`, the glance and the coach name a model without a price and call the totals estimates, and the coach no longer counts its tokens into the price a model is compared with (#1121).
+
+## 0.129.5 - 2026-12-17
+
+### Fixed
+
 - **vendor-usage:** the claude.ai meter sent a `cf_clearance` from Arc or Firefox with a User-Agent that browser does not send, so Cloudflare refused a valid clearance. The agent was built from the app's own version, which gave Arc (app 1.x) `Chrome/1.0.0.0`; Firefox got none, and the client fell back to its built-in Chrome 124 agent beside a Firefox clearance; Edge's lacked its `Edg/` token. A Chromium browser's agent (Chrome, Arc, Brave, Edge, Chromium) now names the Chromium major of the browser's bundled framework (Arc's `ArcCore.framework`), Edge's adds `Edg/`, and Firefox sends a Firefox agent built from its version. A clearance is never sent with the built-in agent: when TokenOps cannot tell a browser's agent, setup says the clearance was found but not sent and why, the daemon logs it, and both point to `--paste-request`, which carries the browser's own (#1099).
 - **menubar:** a spend limit with nothing spent read "NaN% left", its bar drawn at whatever width "NaN%" leaves it. Headroom left `spend_pct` out when it was 0, so $0.00 of a $100 limit sent no share at all. The share is now sent whenever a limit is known, 0 included, and whenever it is not 0 (nothing spent against a current limit is low risk, not unknown; against a stale prepaid balance it stays unknown), and the panel draws every share (windows, spend limits, budgets, pace ticks, the tabs' bars) as a number: a missing one is nothing used, and a limit of 0 or one not read says so instead of drawing a bar (#1100).
 - **menubar:** "Today tokens" could exceed "Last 30 days tokens" (7M against 6M on Fireworks). Today was read every minute and the 30 days every ten, so today ran ahead of a 30-day figure up to ten minutes old. The 30 days are now three reads that meet exactly: the days before today, read every ten minutes; the span from where those end to the start of today (at most ten minutes, read on every refresh); and today from the same refresh. They always hold today and every request since; when the span cannot be read the 30 days show as not read rather than short (#1100).
@@ -22,10 +36,36 @@
 - **menubar:** an upgrade brings the menu bar app back when you keep it in the menu bar. The daemon reopened it only while replacing the installed copy; when the copy was already current (another refresh had replaced it first, or the daemon restarted with nothing new to copy) it returned without looking at the app, so an app the upgrade or a restart had stopped stayed closed and had to be started by hand. Every daemon start now reopens an app you keep in the menu bar that is not running, and never installs one you did not install. An app you quit stays closed on every start and upgrade, now also with Launch at Login on (an upgrade used to reopen it then); Launch at Login decides only for an app too old to record whether you quit it. `tokenops status` notes "the menu bar app is enabled but not running" without marking the daemon degraded, and leaves it out with `--addr`. The refresh looks for and stops only your own user's app, and a daemon shutting down no longer waits for it (#1094).
 - **connections:** Grok used only through its Mac app was never suggested: Grok was found only by the Grok CLI's `~/.grok`. `Grok.app` in `/Applications` or `~/Applications` (xAI's iPhone and iPad app, bundle `ai.x.GrokApp`, as an Apple silicon Mac installs it, or a grok.com wrapper) now lists Grok under "Also in use". Without the Grok CLI's sign-in on the machine, the hint is `tokenops vendor-usage setup grok` with your grok.com browser session (the same account and credit window), with `GROK_OAUTH_TOKEN` still offered beside it, not the CLI's token alone, which an app user does not have. The app's own sign-in is not read (#1093).
 - **connections:** Grok Bot and Grok Build on a Mac were never suggested. `Grok Build.app` (Cursor renamed, same bundle ID and local data) and `Grok Bot.app` (`com.anysphere.sand`) sign in with a cursor.com account, so they now list that account under "Also in use" as "Grok Build (Cursor account)" or "Grok Bot (Cursor account)" when nothing of Cursor itself is on the machine (with `Cursor.app`, `~/.cursor` or `cursor-agent` it stays "Cursor"), with Cursor's connect command: the app-login grant where Cursor's or Grok Build's sign-in is on the machine, else the cursor.com session. Cursor's reader already reads Grok Bot's weekly allowance (`get-sand-usage-status`). Grok Bot's own sign-in is not read (#1093).
+
+## 0.129.4 - 2026-12-11
+
+### Fixed
+
 - **menubar:** a pay-as-you-go plan's tab (Fireworks, OpenRouter and the other spend readers) could show only its header. A report with no windows, no limit read and no spend this month had no view, and the panel never drew the report's note. The pane now always says something true: spend against the limit, with "Blocked until …" when the vendor blocks at it; spend without a limit, with whether the limit was not read or is not set, and the reading's age when its reader has stopped; or "No spend read yet" with what reads it. A plan with nothing else to show says so. When a plan source is failing, its tab says why and how to reconnect it.
 - **plans:** a spend plan with no limit told every provider to set up Claude subscription telemetry. The note now names the provider's own spend reader (`tokenops vendor-usage enable fireworks`, `tokenops vendor-usage setup openrouter`, …) and the `plan_limits.<provider>.spend_limit_usd` key with the provider filled in.
 - **connections:** a provider with a plan report was listed as "plan read" while its plan source was failing. A plan bound by hand is reported whether or not its reader reads, so a failing source is now listed as failing, with its problem and reconnect command.
+
+## 0.129.3 - 2026-12-09
+
+### Fixed
+
 - **plans:** `tokenops plan headroom` took 12–14 seconds on a ready daemon. The daemon recomputed headroom from a month of events on every request, beside the glance that already holds the same answer. `/api/plans/headroom` (and so the CLI, MCP `tokenops_plan_headroom` and task quotes) now answers from a glance computed within the last two minutes, in under a millisecond against about 200 ms on a synthetic store of a million events, and says when in `computed_at`. With no recent glance it computes headroom alone, as before, and starts no glance. When the CLI computes headroom itself because the daemon did not answer, a note on stderr says so and why (#1086).
+
+## 0.129.2 - 2026-12-09
+
+### Fixed
+
+- **plans:** `tokenops plan headroom` asks the running daemon first and computes it itself only when the daemon does not answer or a store is named, and a timeout says what to do (#1085).
+
+## 0.129.1 - 2026-12-08
+
+### Added
+
+- **daemon:** `tokenops daemon reconcile` brings a local supervised daemon that runs an older release than the CLI onto the installed version: it restarts the unit, waits until the daemon is ready and checks the version it reports. It makes at most two restarts, never restarts a newer or a remote daemon, never reinstalls or re-points the unit, and leaves config and data as they are. `daemon.auto_reconcile: true` has `tokenops status` do it, at most once per version pair a day (#1082).
+- **status:** `tokenops status` compares the CLI with the daemon's version, however each was installed, and says which side is behind and what to do (`version_skew` in `--json`). MCP `tokenops_status` compares this MCP server, the installed tokenops and the daemon (`version_skew`), logs the comparison to stderr at startup, and names the reconnect for a stale server and the reconcile for a stale daemon (#1082).
+
+### Fixed
+
 - **daemon:** right after a Homebrew upgrade, `tokenops status` showed the supervised daemon's old version as current and nothing pending: the daemon only looked at its binary every 30 seconds, and switches about a minute after the upgrade. Its `/version` now checks on every request, so status says at once that the new version waits and that the daemon restarts itself onto it. The cask caveat says how long that takes and how to do it at once (#1082).
 
 ## 0.129.0 - 2026-12-07

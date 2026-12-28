@@ -5,8 +5,10 @@ TokenOps proxy, and the SDK base URLs that point them at it.
 
 ## Install
 
+There is no PyPI package. Install it from the repository at a release tag:
+
 ```bash
-pip install tokenops-langchain
+pip install "git+https://github.com/klarlabs-studio/tokenops@v0.129.5#subdirectory=integrations/python/tokenops_langchain"
 ```
 
 ## Use

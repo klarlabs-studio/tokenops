@@ -53,6 +53,7 @@ func TestFindingInputsAreChecked(t *testing.T) {
 		{Key: "boundary:headroom-pause", Action: "boundary.promote"},
 		{Key: "coach:tips-waited", Action: "tip.snooze"},
 		{Key: "quota:openai:week-opus", Action: "tip.ack"},
+		{Key: "friction:unquoted-glob", Action: "tip.fixed"},
 	} {
 		if !in.valid() {
 			t.Errorf("%+v refused", in)
@@ -120,6 +121,21 @@ func TestFindingActionsGoThroughTheDaemon(t *testing.T) {
 	if fd.bodies[0]["key"] != "boundary:headroom-pause" || fd.bodies[0]["action"] != "boundary.promote" ||
 		fd.bodies[1]["key"] != "waste:week" || fd.bodies[1]["for"] != "week" {
 		t.Errorf("bodies = %v", fd.bodies)
+	}
+}
+
+// "Fixed" on a repeated mistake reaches the daemon and says what follows.
+func TestFixedIsAnswered(t *testing.T) {
+	fd := &findingsDaemon{}
+	m := &menubar{daemon: fd.start(t)}
+	if err := m.actOnFinding(context.Background(), findingActInput{Key: "friction:unquoted-glob", Action: "tip.fixed"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fd.bodies) != 1 || fd.bodies[0]["action"] != "tip.fixed" {
+		t.Errorf("bodies = %v", fd.bodies)
+	}
+	if got := actedNote(acted{Action: "tip.fixed"}); !strings.Contains(got, "fixed") {
+		t.Errorf("note = %q", got)
 	}
 }
 
