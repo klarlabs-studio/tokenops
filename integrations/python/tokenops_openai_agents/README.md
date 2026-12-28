@@ -6,8 +6,10 @@ the local TokenOps proxy with attribution headers pinned.
 
 ## Install
 
+There is no PyPI package. Install it from the repository at a release tag:
+
 ```bash
-pip install tokenops-openai-agents
+pip install "git+https://github.com/klarlabs-studio/tokenops@v0.129.5#subdirectory=integrations/python/tokenops_openai_agents"
 ```
 
 ## Use

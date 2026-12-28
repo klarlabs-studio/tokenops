@@ -11,6 +11,7 @@
 
 ### Changed
 
+- **docs:** install the Python integrations from the repository at a release tag; there are no PyPI packages.
 - **team:** update the team server to see the new models by name. A server built before this release files Opus 5.6 under Opus 5, Sonnet 5.5 and 5.6 under Sonnet 5, and Fable and Mythos 5.1 and 5.2 under Fable 5 and Mythos 5, as uploads did before. No upload is refused and the money figures are the same. Days a machine uploads again after the update carry their proper names (#1121).
 - **deps:** `golang.org/x/crypto` 0.60.0, `golang.org/x/net` 0.64.0, `golang.org/x/sys` 0.50.0, `golang.org/x/term` 0.48.0 and `golang.org/x/text` 0.44.0, and newer pinned GitHub Actions (#1113).
 

@@ -12,6 +12,11 @@ Both packages route requests through the local TokenOps daemon and
 attach the standard `X-Tokenops-Workflow-Id` / `X-Tokenops-Agent-Id`
 headers so the proxy can stitch related calls into workflow traces.
 
+## Install
+
+Neither package is on PyPI: install from the repository at a release tag,
+as each package's README shows.
+
 ## Examples
 
 - [`examples/langchain_workflow.py`](./examples/langchain_workflow.py)
@@ -22,14 +27,14 @@ headers so the proxy can stitch related calls into workflow traces.
 ```
 integrations/python/
 ├── examples/                              # runnable demos
-├── tokenops_langchain/                    # PyPI: tokenops-langchain
+├── tokenops_langchain/                    # package: tokenops-langchain
 │   ├── pyproject.toml
 │   ├── README.md
 │   └── tokenops_langchain/
 │       ├── __init__.py
 │       ├── callback.py                    # attribution headers
 │       └── env.py                         # configure_environment()
-└── tokenops_openai_agents/                # PyPI: tokenops-openai-agents
+└── tokenops_openai_agents/                # package: tokenops-openai-agents
     ├── pyproject.toml
     ├── README.md
     └── tokenops_openai_agents/
