@@ -72,9 +72,9 @@ func (r Rate) CacheWriteRate() float64 { return orRate(r.CacheWritePerMillion, r
 func (r Rate) CacheWrite1hRate() float64 { return orRate(r.CacheWrite1hPerMillion, r.CacheWriteRate()) }
 
 // Table is the lookup index from (provider, model) to Rate. Models are
-// matched by exact ID first, then by registered prefix (e.g. "gpt-4o-"),
-// so version-suffixed models inherit their family's rate without needing
-// an explicit row per snapshot.
+// matched by exact ID first, then by a registered prefix ("gpt-4o*"), so a
+// dated or aliased ID takes its model's rate without a row of its own (see
+// IsVariantSuffix).
 type Table struct {
 	// Currency is the ISO 4217 code rates are denominated in (default USD).
 	Currency string
@@ -177,8 +177,10 @@ func (t Table) Without(keys map[Key]bool) Table {
 
 // Lookup resolves the rate for (provider, model). It first tries an exact
 // match, then falls back to the longest-prefix entry whose key ends with
-// "*" — e.g. "gpt-4o-2024-08-06" matches "gpt-4o*". Returns ErrUnknownModel
-// when nothing matches.
+// "*" and whose model this is under another spelling — "gpt-4o-2024-08-06"
+// matches "gpt-4o*", "claude-opus-5-6" does not match "claude-opus-5*".
+// Returns ErrUnknownModel when nothing matches: a model the card does not
+// list is unpriced, never priced as another.
 func (t Table) Lookup(provider eventschema.Provider, model string) (Rate, error) {
 	_, r, err := t.match(provider, model)
 	return r, err
@@ -218,7 +220,8 @@ func (t Table) match(provider eventschema.Provider, model string) (Key, Rate, er
 			continue
 		}
 		prefix := strings.TrimSuffix(k.Model, "*")
-		if !strings.HasPrefix(model, prefix) {
+		rest, ok := strings.CutPrefix(model, prefix)
+		if !ok || !IsVariantSuffix(rest) {
 			continue
 		}
 		if len(prefix) > bestLen {

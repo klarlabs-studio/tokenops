@@ -3,6 +3,7 @@ package spending
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -114,7 +115,7 @@ func TestCostOfKeepsTodayWhenThe30DaysAreLate(t *testing.T) {
 	if !errors.Is(err, ErrLast30Unread) {
 		t.Fatalf("err = %v, want ErrLast30Unread", err)
 	}
-	if !c.Last30Unread || c.Today.Tokens != 100 || c.Today.APIEquivalentUSD != 4 || c.Last30 != (Usage{}) {
+	if !c.Last30Unread || c.Today.Tokens != 100 || c.Today.APIEquivalentUSD != 4 || !reflect.DeepEqual(c.Last30, Usage{}) {
 		t.Errorf("cost = %+v, want today's figure and the 30 days marked unread", c)
 	}
 }

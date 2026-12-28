@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"go.klarlabs.de/tokenops/internal/contexts/spend/providers"
+
+	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
 )
 
 // LiteLLMSourceName is the Source name, and Snapshot.Source, of the LiteLLM
@@ -315,51 +317,20 @@ func catalogModelKeys() map[string][]string {
 // LiteLLM appends to dated model snapshots (e.g. "-20241022").
 var dateSuffix = regexp.MustCompile(`-\d{6,8}$`)
 
-// skuQualifiers are tokens that mark a DISTINCT, separately-priced product
-// tier rather than a dated/aliased version of the base model. A broad catalog
-// key must not swallow an id whose remainder begins with one — e.g. "grok-3"
-// must not absorb "grok-3-fast" ($5/$25) or "grok-3-mini" ($0.30/$0.50), and
-// "gemini-2.5-flash" must not absorb "gemini-2.5-flash-lite" — or the fetched
-// rate for the base model would be a different SKU's price. Such ids fall
-// through to a shorter catalog key or surface under their own normalized key.
-var skuQualifiers = map[string]bool{
-	"fast": true, "mini": true, "nano": true, "lite": true, "pro": true,
-	"turbo": true, "vision": true, "thinking": true, "reasoning": true,
-	"audio": true, "embed": true, "embedding": true, "tts": true,
-	"image": true, "coder": true, "ocr": true, "guard": true,
-	"search": true, "rerank": true, "moderation": true,
-}
-
 // mapModelKey maps a LiteLLM model id to a tokenops model key within its
 // provider. It strips any leading "<vendor>/" namespace, then takes the longest
-// catalog key that is a prefix of the result (so "mistral/mistral-large-latest"
+// catalog key that the result is a spelling of (so "mistral/mistral-large-latest"
 // → "mistral-large" and "claude-3-5-sonnet-20241022" → "claude-3-5-sonnet").
-// A prefix match is only accepted at a token boundary whose next token is not a
-// distinct SKU tier (see skuQualifiers), so "grok-3-fast" is not folded into
-// "grok-3". When nothing matches it falls back to a normalized form of the id
-// (vendor prefix + date/`-latest` marker stripped) so genuinely new models
-// still surface in the diff under a readable key.
+// A newer version or another product ("claude-opus-5-6", "grok-3-fast") is not
+// folded into an older key: the fetched rate would be a different model's. It
+// falls back to a normalized form of the id (vendor prefix + date/`-latest`
+// marker stripped), so new models keep their own price.
 func mapModelKey(id string, catalogKeys []string) string {
 	stem := stripVendorPrefix(id)
 	for _, k := range catalogKeys {
-		if k == "" || !strings.HasPrefix(stem, k) {
-			continue
+		if rest, ok := strings.CutPrefix(stem, k); ok && k != "" && spend.IsVariantSuffix(rest) {
+			return k
 		}
-		rest := stem[len(k):]
-		if rest == "" {
-			return k // exact match
-		}
-		if rest[0] != '-' {
-			continue // not a token boundary (e.g. "grok-30" vs key "grok-3")
-		}
-		tok := rest[1:]
-		if i := strings.IndexByte(tok, '-'); i >= 0 {
-			tok = tok[:i]
-		}
-		if skuQualifiers[tok] {
-			continue // distinct SKU tier — do not fold into the base key
-		}
-		return k
 	}
 	return normalizeModelID(id)
 }

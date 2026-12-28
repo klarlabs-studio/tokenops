@@ -108,6 +108,8 @@ type Inputs struct {
 	Sessions  *SessionsSnapshot
 	// Anomalies are the unusual days still open.
 	Anomalies []anomalies.Anomaly
+	// Unpriced are the models in use that have no list price.
+	Unpriced []string
 	// Waste is the daemon's last weekly waste report.
 	Waste *avoidable.Snapshot
 	// Pause is the headroom pause: whether one is set and what it did,
@@ -146,6 +148,7 @@ func Compute(in Inputs) Report {
 	}
 	out = append(out, effortFindings(in.Sessions, in.Coach)...)
 	out = append(out, anomalyFindings(in.Anomalies)...)
+	out = append(out, unpricedFindings(in.Unpriced)...)
 	out = append(out, waste(in.ReadGuard, in.Coach)...)
 	out = append(out, wasteWeek(in.Waste, time.Now())...)
 	out = append(out, budget(in.CoachHook)...)

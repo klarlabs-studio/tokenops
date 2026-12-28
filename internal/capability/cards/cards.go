@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -499,7 +500,7 @@ func usage(u spending.Usage) string {
 		amount = u.APIEquivalentUSD
 	}
 	plus := ""
-	if u.UnpricedShare() > 0.02 {
+	if u.UnpricedRequests > 0 {
 		plus = "+"
 	}
 	return money(amount) + plus + " · " + t
@@ -512,6 +513,9 @@ func costNotes(cost *spending.ProviderCost) []string {
 	}
 	u := cost.Last30
 	var notes []string
+	if names := unpricedNames(cost); names != "" {
+		notes = append(notes, "No price for "+names+": the total is an estimate without it.")
+	}
 	if u.Covered() && u.UnpricedShare() <= 0.5 {
 		notes = append(notes, "At API prices; the plan covers it.")
 	}
@@ -519,6 +523,21 @@ func costNotes(cost *spending.ProviderCost) []string {
 		notes = append(notes, fmt.Sprintf("%.0f%% of requests have no price yet.", share*100))
 	}
 	return notes
+}
+
+// namedUnpriced bounds the models a card names.
+const namedUnpriced = 3
+
+// unpricedNames lists the models without a price behind a card's money,
+// today's included when the 30 days could not be read.
+func unpricedNames(cost *spending.ProviderCost) string {
+	names := slices.Concat(cost.Last30.UnpricedModels, cost.Today.UnpricedModels)
+	slices.Sort(names)
+	names = slices.Compact(names)
+	if more := len(names) - namedUnpriced; more > 0 {
+		return strings.Join(names[:namedUnpriced], ", ") + fmt.Sprintf(" and %d more", more)
+	}
+	return strings.Join(names, ", ")
 }
 
 // paceLine words a window's pace; its tone warns when it runs out first.

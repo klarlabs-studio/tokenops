@@ -397,7 +397,7 @@ func writeSpendText(w io.Writer, v spendView) error {
 	fmt.Fprintln(w)
 
 	if len(v.Summary.Unpriced) > 0 {
-		fmt.Fprintf(w, "\n⚠ no API rate for %d model(s) — API-equivalent is incomplete; metered cost may omit usage (plan-covered usage still costs $0 at the margin):\n", len(v.Summary.Unpriced))
+		fmt.Fprintf(w, "\n⚠ no API rate for %d model(s): API-equivalent is incomplete, an estimate that leaves their usage out; metered cost may omit it too (plan-covered usage still costs $0 at the margin):\n", len(v.Summary.Unpriced))
 		for _, u := range v.Summary.Unpriced {
 			fmt.Fprintf(w, "    %s/%s (%d requests)\n", u.Provider, u.Model, u.Requests)
 		}

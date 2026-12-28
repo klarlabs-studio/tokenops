@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 
@@ -62,6 +63,9 @@ type Snapshot struct {
 	HistoryDays    int       `json:"history_days"`
 	MinHistoryDays int       `json:"min_history_days"`
 	Anomalies      []Anomaly `json:"anomalies"`
+	// Unpriced are the models used in the window that have no list
+	// price, so money figures leave them out.
+	Unpriced []string `json:"unpriced_models,omitempty"`
 }
 
 // Deps are the readers a run draws on.
@@ -164,6 +168,12 @@ func detect(ctx context.Context, d Deps, dir string, items []anomaly.Item, turns
 		}
 		s.HistoryDays = int(midnight(now).Sub(first).Hours() / 24)
 	}
+	for _, it := range items {
+		if it.Unpriced && it.Tokens > 0 && !slices.Contains(s.Unpriced, it.Model) {
+			s.Unpriced = append(s.Unpriced, it.Model)
+		}
+	}
+	slices.Sort(s.Unpriced)
 	for _, a := range anomaly.Detect(items, now, anomaly.Config{PlanProviders: d.PlanProviders}) {
 		x := Anomaly{Anomaly: a}
 		if a.Cause.Kind == anomaly.CauseRunawayLoop {
@@ -233,6 +243,7 @@ func Items(turns []analytics.SessionTurn, charges []analytics.Charge, repoOf map
 			sums[k] = it
 		}
 		it.Tokens += t.Tokens
+		it.Unpriced = it.Unpriced || !t.Priced
 		it.CostUSD += t.BilledUSD()
 		it.ValueUSD += t.APIEquivalentUSD
 		ck := chargeKey{day, t.Provider, t.Model, t.PlanCovered}
@@ -250,9 +261,10 @@ func Items(turns []analytics.SessionTurn, charges []analytics.Charge, repoOf map
 		day := midnight(c.Day)
 		seen := inTurns[chargeKey{day, c.Provider, c.Model, c.PlanCovered}]
 		rest := anomaly.Item{Day: day, Provider: c.Provider, Model: c.Model, PlanCovered: c.PlanCovered,
-			Tokens:  max(0, c.Tokens()-seen.Tokens),
+			Tokens: max(0, c.Tokens()-seen.Tokens), Unpriced: c.Unpriced,
 			CostUSD: max(0, c.CostUSD-seen.CostUSD), ValueUSD: max(0, c.ListUSD-seen.ValueUSD)}
-		if rest.CostUSD >= 0.005 || rest.ValueUSD >= 0.005 {
+		// Usage without a price has no money, and is kept to be named.
+		if rest.CostUSD >= 0.005 || rest.ValueUSD >= 0.005 || (rest.Unpriced && rest.Tokens > 0) {
 			out = append(out, rest)
 		}
 	}

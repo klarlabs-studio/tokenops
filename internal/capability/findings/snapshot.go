@@ -164,6 +164,7 @@ func Gather(g *headroom.Glance, c *coach.Report, cfg *config.Config, cacheDir st
 		ledger = l
 	}
 	in.Anomalies = openAnomalies(cacheDir, ledger, time.Now())
+	in.Unpriced = unpricedModels(cacheDir)
 	if s, err := avoidable.ReadSnapshot(cacheDir); err == nil {
 		in.Waste = s
 	}

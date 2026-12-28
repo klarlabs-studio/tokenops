@@ -127,6 +127,37 @@ rates:
       verified: true
 
   anthropic:
+    # Each version has its own row: a "*" row covers that model's dates and
+    # variants, not the next version.
+    # Source: https://platform.claude.com/docs/en/about-claude/pricing (2026-12-28).
+    "claude-fable-5-2*":
+      input_per_million: 8.00
+      output_per_million: 40.00
+      cache_write_per_million: 10
+      cache_write_1h_per_million: 16
+      cached_input_per_million: 0.20
+      verified: true
+    "claude-mythos-5-2*":
+      input_per_million: 8.00
+      output_per_million: 40.00
+      cache_write_per_million: 10
+      cache_write_1h_per_million: 16
+      cached_input_per_million: 0.20
+      verified: true
+    "claude-fable-5-1*":
+      input_per_million: 10.00
+      output_per_million: 50.00
+      cache_write_per_million: 12.5
+      cache_write_1h_per_million: 20
+      cached_input_per_million: 0.25
+      verified: true
+    "claude-mythos-5-1*":
+      input_per_million: 10.00
+      output_per_million: 50.00
+      cache_write_per_million: 12.5
+      cache_write_1h_per_million: 20
+      cached_input_per_million: 0.25
+      verified: true
     "claude-fable-5*":
       input_per_million: 10.00
       output_per_million: 50.00
@@ -141,8 +172,31 @@ rates:
       cache_write_1h_per_million: 20
       cached_input_per_million: 1.00
       verified: true
-    # Opus 5.5 has a distinct lower price and 5% cache-read rate; keep this
-    # longer prefix ahead of the Opus 5 family rate below.
+    # Source: https://platform.claude.com/docs/en/about-claude/pricing (2026-12-28).
+    "claude-opus-5-6*":
+      input_per_million: 4.00
+      output_per_million: 20.00
+      cache_write_per_million: 5
+      cache_write_1h_per_million: 8
+      cached_input_per_million: 0.20
+      verified: true
+    # Source: https://platform.claude.com/docs/en/about-claude/pricing (2026-12-28).
+    "claude-sonnet-5-6*":
+      input_per_million: 2.00
+      output_per_million: 10.00
+      cache_write_per_million: 2.5
+      cache_write_1h_per_million: 4
+      cached_input_per_million: 0.10
+      verified: true
+    # Source: https://platform.claude.com/docs/en/about-claude/pricing (2026-12-28).
+    "claude-sonnet-5-5*":
+      input_per_million: 2.00
+      output_per_million: 10.00
+      cache_write_per_million: 2.5
+      cache_write_1h_per_million: 4
+      cached_input_per_million: 0.10
+      verified: true
+    # Opus 5.5 has a lower price than Opus 5 and a 5% cache-read rate.
     # Source: https://platform.claude.com/docs/en/models/opus-5-5/overview (2026-09-26).
     "claude-opus-5-5*":
       input_per_million: 4.00
