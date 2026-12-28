@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
@@ -51,7 +52,7 @@ func (a Anomaly) String() string { return a.Message }
 // legitimately zero for models without prompt caching.
 //
 // The ratio heuristics (output ≈5× input, cache-read usually ≈10% of input;
-// Opus 5.5 is a documented 5% exception) are an
+// cacheRatioExceptions lists the documented others) are an
 // ANTHROPIC-FAMILY invariant and run only on anthropic/* rows: other providers
 // price on different curves (Gemini Flash output is ~8× input; xAI cache
 // differs), so applying the Anthropic ratios to them would false-flag. Every
@@ -87,6 +88,25 @@ func Check(s Snapshot) []Anomaly {
 	return out
 }
 
+// cacheRatioExceptions are the Claude models whose documented cache-read
+// price is not a tenth of input.
+var cacheRatioExceptions = map[string]float64{
+	"claude-opus-5-5": 0.05, "claude-opus-5-6": 0.05,
+	"claude-sonnet-5-5": 0.05, "claude-sonnet-5-6": 0.05,
+	"claude-fable-5-1": 0.025, "claude-mythos-5-1": 0.025,
+	"claude-fable-5-2": 0.025, "claude-mythos-5-2": 0.025,
+}
+
+// anthropicCacheRatio is the expected cache-read ÷ input of model.
+func anthropicCacheRatio(model string) float64 {
+	for name, ratio := range cacheRatioExceptions {
+		if rest, ok := strings.CutPrefix(model, name); ok && spend.IsVariantSuffix(rest) {
+			return ratio
+		}
+	}
+	return expectedCacheRatio
+}
+
 // anthropicRatioAnomalies applies the Anthropic-family ratio heuristics to a
 // single row. The caller has already ensured input > 0.
 func anthropicRatioAnomalies(key string, r Rate) []Anomaly {
@@ -109,10 +129,7 @@ func anthropicRatioAnomalies(key string, r Rate) []Anomaly {
 	}
 	if r.CachedInputPerMillion > 0 {
 		_, model := splitSnapKey(key)
-		cacheRatio := expectedCacheRatio
-		if strings.HasPrefix(model, "claude-opus-5-5") {
-			cacheRatio = 0.05
-		}
+		cacheRatio := anthropicCacheRatio(model)
 		ratio := r.CachedInputPerMillion / r.InputPerMillion
 		if !withinTolerance(ratio, cacheRatio, cacheTolerance) {
 			expected := r.InputPerMillion * cacheRatio

@@ -503,7 +503,7 @@ func (a *Aggregator) summarizeMissingCost(groups []PricingGroup) (float64, []Unp
 		switch {
 		case err == nil:
 			total += c
-		case errors.Is(err, spend.ErrUnknownModel):
+		case errors.Is(err, spend.ErrUnknownModel) && !isSelfTelemetryModel(g.Model):
 			unpriced = addUnpriced(unpriced, g.Provider, g.Model, g.Events)
 		}
 	}

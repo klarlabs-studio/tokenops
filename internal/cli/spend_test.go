@@ -92,7 +92,7 @@ func TestSpendTextDoesNotCallPlanCostUnderestimated(t *testing.T) {
 		t.Fatalf("render spend: %v", err)
 	}
 	text := out.String()
-	for _, want := range []string{"API-equivalent is incomplete", "plan-covered usage still costs $0 at the margin", "openai/codex-unpublished-model"} {
+	for _, want := range []string{"API-equivalent is incomplete", "an estimate", "plan-covered usage still costs $0 at the margin", "openai/codex-unpublished-model"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("spend output missing %q:\n%s", want, text)
 		}

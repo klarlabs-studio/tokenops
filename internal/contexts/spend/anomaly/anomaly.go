@@ -86,6 +86,9 @@ type Item struct {
 	Tokens      int64
 	// CostUSD is what was billed; ValueUSD the usage at list prices.
 	CostUSD, ValueUSD float64
+	// Unpriced is usage of a model without a list price: its tokens
+	// count, but say nothing about what a token costs.
+	Unpriced bool
 }
 
 func (i Item) amount(metric string) float64 {
@@ -499,7 +502,7 @@ func pricierModel(all map[string][]Contributor, today, past []Item) (Cause, bool
 	if top == nil || top.Share < causeShare {
 		return Cause{}, false
 	}
-	var dayTok, dayModelTok, pastTok, pastModelTok int64
+	var dayTok, dayModelTok, pastTok, pastModelTok, pastPricedTok int64
 	var dayModelUSD, pastUSD float64
 	for _, it := range today {
 		dayTok += it.Tokens
@@ -511,14 +514,17 @@ func pricierModel(all map[string][]Contributor, today, past []Item) (Cause, bool
 	for _, it := range past {
 		pastTok += it.Tokens
 		pastUSD += it.ValueUSD
+		if !it.Unpriced {
+			pastPricedTok += it.Tokens
+		}
 		if it.value(DimModel) == top.Value {
 			pastModelTok += it.Tokens
 		}
 	}
-	if dayTok == 0 || dayModelTok == 0 || pastTok == 0 || pastUSD == 0 {
+	if dayTok == 0 || dayModelTok == 0 || pastPricedTok == 0 || pastUSD == 0 {
 		return Cause{}, false
 	}
-	price, basePrice := dayModelUSD/float64(dayModelTok)*1e6, pastUSD/float64(pastTok)*1e6
+	price, basePrice := dayModelUSD/float64(dayModelTok)*1e6, pastUSD/float64(pastPricedTok)*1e6
 	if float64(pastModelTok)/float64(pastTok) > rareShare ||
 		float64(dayModelTok)/float64(dayTok) < takeoverShare || price < pricier*basePrice {
 		return Cause{}, false

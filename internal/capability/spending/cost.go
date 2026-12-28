@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -26,6 +27,8 @@ type Usage struct {
 	// UnpricedRequests use models with no list price yet; the money
 	// leaves them out.
 	UnpricedRequests int64 `json:"unpriced_requests"`
+	// UnpricedModels names those models.
+	UnpricedModels []string `json:"unpriced_models,omitempty"`
 }
 
 // UnpricedShare is the fraction of requests the money leaves out.
@@ -91,7 +94,9 @@ func usageSince(ctx context.Context, s Summarizer, provider string, since time.T
 	u := Usage{Tokens: sum.TotalTokens, CostUSD: sum.CostUSD, APIEquivalentUSD: sum.APIEquivalentUSD, Requests: sum.Requests}
 	for _, m := range sum.Unpriced {
 		u.UnpricedRequests += m.Requests
+		u.UnpricedModels = append(u.UnpricedModels, m.Model)
 	}
+	slices.Sort(u.UnpricedModels)
 	return u, nil
 }
 

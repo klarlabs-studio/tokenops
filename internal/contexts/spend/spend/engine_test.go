@@ -103,11 +103,11 @@ func TestPrefixLookupChoosesLongestMatch(t *testing.T) {
 	tab := Table{
 		Currency: "USD",
 		Rates: map[Key]Rate{
-			{eventschema.ProviderOpenAI, "gpt-*"}:  {InputPerMillion: 1, OutputPerMillion: 1},
-			{eventschema.ProviderOpenAI, "gpt-4*"}: {InputPerMillion: 5, OutputPerMillion: 5},
+			{eventschema.ProviderOpenAI, "gpt-4*"}:      {InputPerMillion: 1, OutputPerMillion: 1},
+			{eventschema.ProviderOpenAI, "gpt-4-0613*"}: {InputPerMillion: 5, OutputPerMillion: 5},
 		},
 	}
-	r, err := tab.Lookup(eventschema.ProviderOpenAI, "gpt-4o-mini")
+	r, err := tab.Lookup(eventschema.ProviderOpenAI, "gpt-4-0613-preview")
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
