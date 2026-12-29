@@ -34,6 +34,12 @@ func bareHooks(hooks map[string]any) []brokenHook {
 	return out
 }
 
+// at reports whether the spec is installed under matcher, today or by an
+// earlier install it supersedes.
+func (sp hookSpec) at(matcher string) bool {
+	return matcher == sp.matcher || slices.Contains(sp.supersedes, matcher)
+}
+
 // removeBare deletes the bare entries at the places the specs are installed,
 // and returns how many it removed. Entries elsewhere stay: nothing says
 // TokenOps wrote them.
@@ -45,7 +51,7 @@ func removeBare(hooks map[string]any, specs []hookSpec) int {
 		n := 0
 		for _, elem := range list {
 			group, matcher, entries := eventEntries(elem)
-			if matcher != sp.matcher {
+			if !sp.at(matcher) {
 				kept = append(kept, elem)
 				continue
 			}
@@ -86,7 +92,7 @@ func repairFlags(broken []brokenHook, provider string) []string {
 		{"--boundary", specsForModeWithRoute(false, false, false, true, 0, "", provider)},
 	} {
 		if slices.ContainsFunc(broken, func(b brokenHook) bool {
-			return slices.ContainsFunc(f.specs, func(sp hookSpec) bool { return sp.event == b.Event && sp.matcher == b.Matcher })
+			return slices.ContainsFunc(f.specs, func(sp hookSpec) bool { return sp.event == b.Event && sp.at(b.Matcher) })
 		}) {
 			out = append(out, f.flag)
 		}

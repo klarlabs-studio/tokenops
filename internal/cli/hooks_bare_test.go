@@ -207,3 +207,39 @@ func TestHooksStatusOffersNoRepairForCursor(t *testing.T) {
 		t.Errorf("cursor status offers a repair its install cannot do:\n%s", got)
 	}
 }
+
+// Every place the warning counts is a place the repair reaches: an older
+// install had the read guard's second entry under another matcher, and a
+// bare entry there was warned about and never repaired or removed.
+func TestEveryCountedPlaceIsRepaired(t *testing.T) {
+	places := []struct{ event, matcher string }{
+		{"Stop", ""}, {"UserPromptSubmit", ""},
+		{"PreToolUse", "Read"}, {"PreToolUse", "Agent"}, {"PreToolUse", "*"},
+		{"PreToolUse", hookconfig.LoopMatcher}, {"PreToolUse", hookconfig.LoopMatcherBeforeBash},
+	}
+	for _, p := range places {
+		if !hookconfig.InstalledAt(p.event, p.matcher) {
+			t.Errorf("%s %q is not counted", p.event, p.matcher)
+		}
+		for _, verb := range []string{"install", "uninstall"} {
+			path := bareFile(t)
+			body := `{"hooks":{"` + p.event + `":[{"matcher":"` + p.matcher + `","hooks":[{"type":"command","command":"/opt/homebrew/bin/tokenops"}]}],` +
+				`"SessionEnd":[{"hooks":[{"type":"command","command":"/usr/local/bin/other stop"}]}]}}`
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			status := runWithStdin(t, "", "hooks", "status", "--settings", path)
+			if !strings.Contains(status, "tokenops hooks install --") {
+				t.Errorf("%s %q: status offers no repair:\n%s", p.event, p.matcher, status)
+			}
+			args := []string{"hooks", verb, "--settings", path}
+			if verb == "install" {
+				args = append(args, "--coach", "--read-guard", "--route-guard", "--boundary")
+			}
+			runWithStdin(t, "", args...)
+			if n := bareLeft(t, path); n != 0 {
+				t.Errorf("%s %q: %s left %d bare entries", p.event, p.matcher, verb, n)
+			}
+		}
+	}
+}
