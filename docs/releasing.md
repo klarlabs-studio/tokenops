@@ -75,8 +75,28 @@ is visible remotely, it cancels the approved Relicta run so another plan can
 start. The tag, GitHub release, and assets—not Relicta's state label—are the
 publication record.
 
-After publishing, verify the GitHub release assets, Homebrew update, installed
-CLI/daemon version and commit, and daemon health/readiness.
+After publishing, put the release's whole `CHANGELOG.md` section at the top of
+the GitHub release page and keep the generated commit list below it. The
+generated list leaves out `docs:`, `test:`, `chore:` and `ci:` commits, so a fix
+such as a toolchain update for security advisories would not show there. Only
+the page text changes; the tag and the files stay as published:
+
+```bash
+version=X.Y.Z
+notes=$(mktemp)
+body=$(gh release view "v$version" --json body --jq .body) &&
+{
+  awk -v h="## $version " 'index($0, "## ") == 1 { on = index($0, h) == 1 } on' CHANGELOG.md
+  echo
+  printf '%s\n' "$body"
+} > "$notes" &&
+gh release edit "v$version" --notes-file "$notes"
+```
+
+Run it once: a second run would add the section again.
+
+Then verify the GitHub release assets, Homebrew update, installed CLI/daemon
+version and commit, and daemon health/readiness.
 
 Then bring the website's release highlights up to date. The page at
 <https://team.klarlabs.de/changelog> is written by hand in the private
