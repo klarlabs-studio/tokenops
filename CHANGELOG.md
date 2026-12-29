@@ -13,7 +13,8 @@
   prompt hook the usage screen went into the model's context. `hooks status`
   now names such entries and the command that repairs them, `install` replaces
   them, `uninstall` removes them, and a hook that calls bare `tokenops` gets no
-  usage screen (#1128).
+  usage screen. `tokenops status` warns about them instead of saying `clear`
+  (#1128).
 
 ## 0.130.1 - 2026-12-29
 

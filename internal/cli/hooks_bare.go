@@ -2,12 +2,15 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/claudehome"
 )
 
 // A bare entry runs tokenops with no subcommand: what is left of a TokenOps
@@ -149,6 +152,24 @@ func repairCommand(broken []brokenHook, client, settingsPath string) string {
 		flags = append(flags, "--settings", shellQuote(settingsPath))
 	}
 	return "tokenops hooks install " + strings.Join(flags, " ")
+}
+
+// brokenHookWarnings says which of Claude Code's guards do not run because
+// their hooks lost their args. Only entries where TokenOps installs count.
+func brokenHookWarnings() []string {
+	var broken []brokenHook
+	for _, path := range append(claudehome.ManagedFiles(), resolveSettingsPath("")) {
+		if settings, ok, err := loadSettings(path); err == nil && ok {
+			broken = append(broken, bareHooks(hooksMap(settings))...)
+		}
+	}
+	provider := providerForClient(hookClientClaudeCode)
+	ours := slices.DeleteFunc(broken, func(b brokenHook) bool { return len(repairFlags([]brokenHook{b}, provider)) == 0 })
+	repair := repairCommand(ours, hookClientClaudeCode, "")
+	if repair == "" {
+		return nil
+	}
+	return []string{fmt.Sprintf("%d Claude Code hooks call tokenops with no subcommand, so their guards do not run. Another program dropped their args; repair with: %s", len(ours), repair)}
 }
 
 // hookStdinWait bounds the wait for a hook's JSON: a hook's client writes it
