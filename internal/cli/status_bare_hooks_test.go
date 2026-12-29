@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"testing"
 
 	"go.klarlabs.de/tokenops/internal/claudehome"
+	"go.klarlabs.de/tokenops/internal/hookconfig"
+	"go.klarlabs.de/tokenops/internal/storage/sqlite"
 )
 
 // A daemon that answers every check says nothing about the client's hooks:
@@ -61,5 +64,43 @@ func TestStatusNamesGuardsThatDoNotRun(t *testing.T) {
 	}
 	if got := runWithStdin(t, "", up...); strings.Contains(got, "subcommand") {
 		t.Errorf("warned about a hook TokenOps does not install:\n%s", got)
+	}
+}
+
+// The findings know where TokenOps installs hooks in Claude Code; the
+// installer is what says so.
+func TestInstallPositionsAreTheInstallers(t *testing.T) {
+	specs := specsForModeWithRoute(true, true, true, true, 0, "", "anthropic")
+	for _, sp := range specs {
+		if !hookconfig.InstalledAt(sp.event, sp.matcher) {
+			t.Errorf("%s at %s %q is not a known position", sp.name, sp.event, sp.matcher)
+		}
+	}
+	if hookconfig.InstalledAt("SessionStart", "") {
+		t.Error("TokenOps installs nothing on SessionStart")
+	}
+}
+
+// The glance shows the same, as the command draws it.
+func TestGlanceNamesGuardsThatDoNotRun(t *testing.T) {
+	bareFile(t)
+	db := filepath.Join(t.TempDir(), "events.db")
+	store, err := sqlite.Open(context.Background(), db, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// The glance draws findings once a plan is set.
+	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(cfg, []byte("plans:\n  anthropic: claude-ultra\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := runWithStdin(t, "", "glance", "--findings", "--db", db, "--config", cfg)
+	for _, want := range []string{"guards do not run", "5 hooks", "tokenops hooks status"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("glance lacks %q:\n%s", want, got)
+		}
 	}
 }

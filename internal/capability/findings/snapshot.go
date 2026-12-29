@@ -155,6 +155,7 @@ func Gather(g *headroom.Glance, c *coach.Report, cfg *config.Config, cacheDir st
 	if cfg != nil {
 		in.Extras = boundaries.ActiveExtras(boundaries.Env{Approval: cfg.ApprovalMode()})
 	}
+	in.BareHooks = bareHooks()
 	in.CoachHook, in.ReadGuard = ledgerStats("", "", time.Now().AddDate(0, 0, -WindowDays))
 	if s, err := ReadSnapshot(cacheDir); err == nil {
 		in.Sessions = s

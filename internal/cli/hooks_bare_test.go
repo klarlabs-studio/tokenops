@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.klarlabs.de/tokenops/internal/hookconfig"
 )
 
 // bareSettings is a Claude Code settings file after another program rewrote
@@ -178,7 +180,7 @@ func TestBareEntryIsTheProgramAlone(t *testing.T) {
 		"make -C /Users/me/src/tokenops":             false,
 		"/usr/bin/open /Applications/Other/tokenops": false,
 	} {
-		if got := isBareEntry(map[string]any{"type": "command", "command": cmd}); got != want {
+		if got := hookconfig.IsBare(map[string]any{"type": "command", "command": cmd}); got != want {
 			t.Errorf("isBareEntry(%q) = %v, want %v", cmd, got, want)
 		}
 	}

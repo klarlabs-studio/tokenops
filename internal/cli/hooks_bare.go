@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/hookconfig"
 )
 
 // A bare entry runs tokenops with no subcommand: what is left of a TokenOps
@@ -23,55 +24,12 @@ type brokenHook struct {
 	Command string `json:"command"`
 }
 
-func isBareEntry(h any) bool {
-	entry, ok := h.(map[string]any)
-	if !ok {
-		return false
-	}
-	if t, _ := entry["type"].(string); t != "" && t != "command" {
-		return false
-	}
-	if args, _ := entry["args"].([]any); len(args) > 0 {
-		return false
-	}
-	cmd, _ := entry["command"].(string)
-	return isProgramAlone(cmd)
-}
-
-// isProgramAlone reports whether cmd is the tokenops program and nothing
-// else. A command line ending in a folder or file of that name is not.
-func isProgramAlone(cmd string) bool {
-	path := strings.Trim(cmd, `"`)
-	if words := splitCommandLine(path); len(words) == 1 {
-		path = words[0]
-	} else if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
-		// More than one word is one path only when such a file exists,
-		// as for an unquoted folder name with a space.
-		return false
-	}
-	base := filepath.Base(path)
-	return base == "tokenops" || base == "tokenops.exe"
-}
-
 // bareHooks lists the bare entries of a hooks map, in a stable order.
 func bareHooks(hooks map[string]any) []brokenHook {
-	var out []brokenHook
-	events := make([]string, 0, len(hooks))
-	for event := range hooks {
-		events = append(events, event)
-	}
-	slices.Sort(events)
-	for _, event := range events {
-		list, _ := hooks[event].([]any)
-		for _, elem := range list {
-			_, matcher, entries := eventEntries(elem)
-			for _, h := range entries {
-				if isBareEntry(h) {
-					cmd, _ := h.(map[string]any)["command"].(string)
-					out = append(out, brokenHook{Event: event, Matcher: matcher, Command: cmd})
-				}
-			}
-		}
+	found := hookconfig.Bare(hooks)
+	out := make([]brokenHook, 0, len(found))
+	for _, l := range found {
+		out = append(out, brokenHook{Event: l.Event, Matcher: l.Matcher, Command: l.Command})
 	}
 	return out
 }
@@ -91,7 +49,7 @@ func removeBare(hooks map[string]any, specs []hookSpec) int {
 				kept = append(kept, elem)
 				continue
 			}
-			rest := slices.DeleteFunc(slices.Clone(entries), isBareEntry)
+			rest := slices.DeleteFunc(slices.Clone(entries), hookconfig.IsBare)
 			n += len(entries) - len(rest)
 			switch {
 			case len(rest) == len(entries):

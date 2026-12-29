@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"go.klarlabs.de/tokenops/internal/hookconfig"
 	"go.klarlabs.de/tokenops/internal/infra/coachhook"
 	"go.klarlabs.de/tokenops/internal/infra/codexsettings"
 	"go.klarlabs.de/tokenops/internal/infra/jsonfile"
@@ -196,10 +197,10 @@ func boundaryArgs(provider string) []string {
 // searches a loop tip watches, the edits that reset one, and Bash, whose
 // read-only commands it answers when run again with nothing changed and
 // whose other commands reset the window like an edit.
-const loopTipMatcher = "Grep|Glob|Edit|MultiEdit|Write|NotebookEdit|Bash"
+const loopTipMatcher = hookconfig.LoopMatcher
 
 // legacyLoopTipMatcher is loopTipMatcher before Bash was added.
-const legacyLoopTipMatcher = "Grep|Glob|Edit|MultiEdit|Write|NotebookEdit"
+const legacyLoopTipMatcher = hookconfig.LoopMatcherBeforeBash
 
 // readGuardArgs builds the installed command. No --mode means "follow
 // coaching.delivery", which is what we want in settings.json: one place
