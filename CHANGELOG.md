@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **coach:** the weekly waste finding listed abandoned sessions under a total
+  that does not count them, so one part could read many times larger than the
+  whole. The list now names only counted classes; `tokenops spend waste` still
+  shows abandoned sessions, marked as not counted (#1127).
+
 ## 0.130.1 - 2026-12-29
 
 ### Fixed
