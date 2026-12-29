@@ -83,13 +83,17 @@ the page text changes; the tag and the files stay as published:
 
 ```bash
 version=X.Y.Z
+notes=$(mktemp)
+body=$(gh release view "v$version" --json body --jq .body) &&
 {
   awk -v h="## $version " 'index($0, "## ") == 1 { on = index($0, h) == 1 } on' CHANGELOG.md
   echo
-  gh release view "v$version" --json body --jq .body
-} > /tmp/release-notes.md
-gh release edit "v$version" --notes-file /tmp/release-notes.md
+  printf '%s\n' "$body"
+} > "$notes" &&
+gh release edit "v$version" --notes-file "$notes"
 ```
+
+Run it once: a second run would add the section again.
 
 Then verify the GitHub release assets, Homebrew update, installed CLI/daemon
 version and commit, and daemon health/readiness.
