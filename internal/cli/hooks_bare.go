@@ -34,9 +34,22 @@ func isBareEntry(h any) bool {
 		return false
 	}
 	cmd, _ := entry["command"].(string)
-	// The path alone, which may hold spaces; a flag means it is a command line.
-	base := filepath.Base(strings.Trim(cmd, `'"`))
-	return (base == "tokenops" || base == "tokenops.exe") && !strings.Contains(cmd, " -")
+	return isProgramAlone(cmd)
+}
+
+// isProgramAlone reports whether cmd is the tokenops program and nothing
+// else. A command line ending in a folder or file of that name is not.
+func isProgramAlone(cmd string) bool {
+	path := strings.Trim(cmd, `"`)
+	if words := splitCommandLine(path); len(words) == 1 {
+		path = words[0]
+	} else if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		// More than one word is one path only when such a file exists,
+		// as for an unquoted folder name with a space.
+		return false
+	}
+	base := filepath.Base(path)
+	return base == "tokenops" || base == "tokenops.exe"
 }
 
 // bareHooks lists the bare entries of a hooks map, in a stable order.
@@ -120,6 +133,22 @@ func repairFlags(broken []brokenHook, provider string) []string {
 		}
 	}
 	return out
+}
+
+// repairCommand is the command that repairs the broken entries of the file
+// status read, "" when none of them sits where TokenOps installs.
+func repairCommand(broken []brokenHook, client, settingsPath string) string {
+	flags := repairFlags(broken, providerForClient(client))
+	if len(flags) == 0 {
+		return ""
+	}
+	if client != "" && !strings.EqualFold(client, hookClientClaudeCode) {
+		flags = append(flags, "--client", client)
+	}
+	if settingsPath != "" {
+		flags = append(flags, "--settings", shellQuote(settingsPath))
+	}
+	return "tokenops hooks install " + strings.Join(flags, " ")
 }
 
 // hookStdinWait bounds the wait for a hook's JSON: a hook's client writes it

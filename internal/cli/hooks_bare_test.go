@@ -155,3 +155,53 @@ func TestBareTokenOpsRunByAHookPrintsNoUsageScreen(t *testing.T) {
 		}
 	}
 }
+
+// Only a command that is the tokenops program alone is a broken entry. A
+// command line that merely ends in a folder or a file of that name is the
+// operator's own.
+func TestBareEntryIsTheProgramAlone(t *testing.T) {
+	spaced := filepath.Join(t.TempDir(), "My Tools", "tokenops")
+	if err := os.MkdirAll(filepath.Dir(spaced), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(spaced, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for cmd, want := range map[string]bool{
+		"/opt/homebrew/bin/tokenops":                 true,
+		"tokenops":                                   true,
+		"'/Applications/My Tools/tokenops'":          true,
+		spaced:                                       true,
+		"cd /Users/me/src/tokenops":                  false,
+		"/usr/local/bin/notify /Users/me/tokenops":   false,
+		"/opt/homebrew/bin/tokenops read-guard":      false,
+		"make -C /Users/me/src/tokenops":             false,
+		"/usr/bin/open /Applications/Other/tokenops": false,
+	} {
+		if got := isBareEntry(map[string]any{"type": "command", "command": cmd}); got != want {
+			t.Errorf("isBareEntry(%q) = %v, want %v", cmd, got, want)
+		}
+	}
+}
+
+// The repair command acts on the file status read.
+func TestHooksStatusRepairCommandNamesTheSameFile(t *testing.T) {
+	path := bareFile(t)
+	got := runWithStdin(t, "", "hooks", "status", "--settings", path)
+	if !strings.Contains(got, "--boundary --settings "+shellQuote(path)) {
+		t.Errorf("repair command drops --settings:\n%s", got)
+	}
+	got = runWithStdin(t, "", "hooks", "status", "--client", "codex", "--settings", path)
+	if !strings.Contains(got, "hooks install --coach") || !strings.Contains(got, "--client codex --settings ") {
+		t.Errorf("repair command drops --client:\n%s", got)
+	}
+}
+
+// Cursor's hooks are installed another way, which replaces no such entry, so
+// status promises no repair there.
+func TestHooksStatusOffersNoRepairForCursor(t *testing.T) {
+	path := bareFile(t)
+	if got := runWithStdin(t, "", "hooks", "status", "--client", "cursor", "--settings", path); strings.Contains(got, "broken") {
+		t.Errorf("cursor status offers a repair its install cannot do:\n%s", got)
+	}
+}
