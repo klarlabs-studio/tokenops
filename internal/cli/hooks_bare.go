@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"go.klarlabs.de/tokenops/internal/claudehome"
 )
 
 // A bare entry runs tokenops with no subcommand: what is left of a TokenOps
@@ -155,16 +153,15 @@ func repairCommand(broken []brokenHook, client, settingsPath string) string {
 }
 
 // brokenHookWarnings says which of Claude Code's guards do not run because
-// their hooks lost their args. Only entries where TokenOps installs count.
+// their hooks lost their args. It reads the operator's settings file, which
+// the repair it names rewrites, and counts entries where TokenOps installs.
 func brokenHookWarnings() []string {
-	var broken []brokenHook
-	for _, path := range append(claudehome.ManagedFiles(), resolveSettingsPath("")) {
-		if settings, ok, err := loadSettings(path); err == nil && ok {
-			broken = append(broken, bareHooks(hooksMap(settings))...)
-		}
+	settings, ok, err := loadSettings(resolveSettingsPath(""))
+	if err != nil || !ok {
+		return nil
 	}
 	provider := providerForClient(hookClientClaudeCode)
-	ours := slices.DeleteFunc(broken, func(b brokenHook) bool { return len(repairFlags([]brokenHook{b}, provider)) == 0 })
+	ours := slices.DeleteFunc(bareHooks(hooksMap(settings)), func(b brokenHook) bool { return len(repairFlags([]brokenHook{b}, provider)) == 0 })
 	repair := repairCommand(ours, hookClientClaudeCode, "")
 	if repair == "" {
 		return nil

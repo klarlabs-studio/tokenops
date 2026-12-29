@@ -344,9 +344,6 @@ func writeOfflineStatus(w io.Writer, base string, cfg config.Config, cfgErr erro
 		return json.NewEncoder(w).Encode(payload)
 	}
 	writeOfflineText(w, base, insight, reach, sup, cfg, cfgErr)
-	for _, warning := range warnings {
-		fmt.Fprintln(w, "  ! "+warning)
-	}
 	for _, warn := range warnings {
 		fmt.Fprintln(w, "  ! "+warn)
 	}
