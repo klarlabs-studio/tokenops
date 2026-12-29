@@ -62,6 +62,7 @@ func turnCostUSD(tbl spend.Table, u *usage, model string) float64 {
 	if err != nil {
 		return 0
 	}
+	r = r.ForPrompt(u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens)
 	written1h := max(0, min(u.CacheCreation.Ephemeral1hInputTokens, u.CacheCreationInputTokens))
 	return perMillion(u.InputTokens, r.InputPerMillion) +
 		perMillion(u.OutputTokens, r.OutputPerMillion) +

@@ -1408,7 +1408,8 @@ and `checkup` show no letter of their own.
 Graded (thresholds for A / B / C):
 
   - **session quality**: the worst of `tokenops dx`'s grades over your own
-    instructions, from the daemon's analysis of the last 7 days. On any
+    instructions over the last 7 days, from the daemon's analysis or,
+    without a recent one, from the transcripts. On any
     other period it is not graded, and says to run `tokenops dx --days N`
   - **cache hits** (CHR): ≥90 / 70 / 50%
   - **prompts that only confirm** (CGR): ≤10 / 20 / 30%

@@ -279,6 +279,17 @@ func (e *Engine) Compute(p *eventschema.PromptEvent) (float64, error) {
 // table. For a single-table Engine (NewEngine) at is irrelevant: every
 // instant selects the one table, so ComputeAt == Compute.
 func (e *Engine) ComputeAt(p *eventschema.PromptEvent, at time.Time) (float64, error) {
+	return e.compute(p, at, p != nil && p.InputTokens > LongPromptTokens)
+}
+
+// ComputeSumAt is ComputeAt for the summed usage of several requests, which
+// all had a long prompt or all did not: the sum's own length says nothing
+// about what each request paid (see LongPromptTokens).
+func (e *Engine) ComputeSumAt(p *eventschema.PromptEvent, longPrompts bool, at time.Time) (float64, error) {
+	return e.compute(p, at, longPrompts)
+}
+
+func (e *Engine) compute(p *eventschema.PromptEvent, at time.Time, long bool) (float64, error) {
 	if p == nil {
 		return 0, ErrUnknownModel
 	}
@@ -296,6 +307,9 @@ func (e *Engine) ComputeAt(p *eventschema.PromptEvent, at time.Time) (float64, e
 	rate, err := e.LookupAt(p.Provider, model, at)
 	if err != nil {
 		return 0, err
+	}
+	if long {
+		rate = rate.long()
 	}
 	// Cache reads and writes are both portions of InputTokens. Reported
 	// counts are clamped to the input they belong to, reads first.

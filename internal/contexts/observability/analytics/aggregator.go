@@ -305,7 +305,7 @@ func (a *Aggregator) addPlanCoveredValue(groups []PricingGroup, rows []Row) {
 		// take the figures that do work with it. The events it could not
 		// price are counted against the row's coverage so the shadow value
 		// stops presenting itself as the whole of the plan-covered traffic.
-		c, cerr := a.spend.ComputeAt(g.promptEvent(), g.At)
+		c, cerr := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At)
 		if cerr != nil {
 			gaps.add(k, g.Events, unpricedReason(g.Provider, g.Model))
 			continue
@@ -352,7 +352,7 @@ func (a *Aggregator) recomputeMissingCosts(groups []PricingGroup, rows []Row) {
 		// would take the figures that do work with it — but the events
 		// it could not price are now counted against the row's coverage
 		// instead of vanishing.
-		c, cerr := a.spend.ComputeAt(g.promptEvent(), g.At)
+		c, cerr := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At)
 		if cerr != nil {
 			gaps.add(k, g.Events, unpricedReason(g.Provider, g.Model))
 			continue
@@ -426,7 +426,7 @@ func (a *Aggregator) summarizePlanCoveredValue(groups []PricingGroup) (float64, 
 		unpriced []UnpricedModel
 	)
 	for _, g := range groups {
-		c, err := a.spend.ComputeAt(g.promptEvent(), g.At)
+		c, err := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At)
 		if err != nil {
 			// tokenops' own telemetry (MCP session pings and friends)
 			// carries a pseudo-model that will never have a rate card.
@@ -499,7 +499,7 @@ func (a *Aggregator) summarizeMissingCost(groups []PricingGroup) (float64, []Unp
 		unpriced []UnpricedModel
 	)
 	for _, g := range groups {
-		c, err := a.spend.ComputeAt(g.promptEvent(), g.At)
+		c, err := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At)
 		switch {
 		case err == nil:
 			total += c

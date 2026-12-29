@@ -179,8 +179,12 @@ func Gather(g *headroom.Glance, c *coach.Report, cfg *config.Config, cacheDir st
 // analyses and that analysis is under MaxSnapshotAge old; otherwise it
 // reads the transcripts, which takes minutes on a busy machine.
 func DX(w sessions.Window, now time.Time) sessions.DX {
+	return dxIn(DefaultDir(), w, now)
+}
+
+func dxIn(dir string, w sessions.Window, now time.Time) sessions.DX {
 	if w.Root == "" && !w.All && (w.Days == 0 || w.Days == 7) && !w.Filtered() {
-		if s, err := ReadSnapshot(DefaultDir()); err == nil && s != nil &&
+		if s, err := ReadSnapshot(dir); err == nil && s != nil &&
 			now.Sub(s.ComputedAt) <= MaxSnapshotAge && s.DX.Metrics.Prompts > 0 {
 			return s.DX
 		}
@@ -189,9 +193,11 @@ func DX(w sessions.Window, now time.Time) sessions.DX {
 }
 
 // ScorecardSessions is the scorecard's session quality over the days
-// ending now (ADR 0018): the DX grade of the operator's own instructions
-// from the daemon's analysis. The analysis covers the last seven days, so
-// any other period says so instead of grading a different week.
+// ending now (ADR 0018): the grade DX gives the operator's own
+// instructions, from the daemon's analysis or, without a recent one, from
+// the transcripts, so dx and scorecard never answer differently. The
+// scorecard's week is seven days; another period says so instead of
+// grading a different one.
 func ScorecardSessions(days int, now time.Time) *spending.ScorecardSessions {
 	return scorecardSessions(DefaultDir(), days, now)
 }
@@ -204,14 +210,10 @@ func scorecardSessions(dir string, days int, now time.Time) *spending.ScorecardS
 		return &spending.ScorecardSessions{Missing: fmt.Sprintf(
 			"the session analysis covers the last 7 days; `tokenops dx --days %d` grades these", days)}
 	}
-	s, err := ReadSnapshot(dir)
-	if err != nil || s == nil || now.Sub(s.ComputedAt) > MaxSnapshotAge {
-		return &spending.ScorecardSessions{Missing: "the daemon has not analysed the sessions recently; `tokenops dx` grades them"}
-	}
-	g := s.DX.Grades
-	if g.Overall == "" {
+	dx := dxIn(dir, sessions.Window{Days: days}, now)
+	if dx.Grades.Overall == "" {
 		return &spending.ScorecardSessions{Missing: "none of your instructions in the last 7 days could be graded"}
 	}
-	return &spending.ScorecardSessions{Letter: spending.ScorecardGrade(g.Overall), Driver: g.OverallDriver,
-		Instructions: s.DX.Metrics.Prompts}
+	return &spending.ScorecardSessions{Letter: spending.ScorecardGrade(dx.Grades.Overall), Driver: dx.Grades.OverallDriver,
+		Instructions: dx.Metrics.Prompts}
 }

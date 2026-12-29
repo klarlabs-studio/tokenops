@@ -330,10 +330,8 @@ func TestCheapestPicksLowestBlendedRate(t *testing.T) {
 		wantModel string
 	}{
 		{eventschema.ProviderOpenAI, "gpt-6-luna"},
-		// claude-3-5-haiku is intentionally cheaper than 4-5 haiku in
-		// the seeded table; the test exists to prove Cheapest picks
-		// on price, not on version recency.
-		{eventschema.ProviderAnthropic, "claude-3-5-haiku*"},
+		// Haiku 5.5 is the cheapest, at its price for short prompts.
+		{eventschema.ProviderAnthropic, "claude-haiku-5-5"},
 		{eventschema.ProviderGemini, "gemini-1.5-flash*"},
 	} {
 		got, rate, err := tab.Cheapest(c.provider)

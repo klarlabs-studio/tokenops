@@ -6,13 +6,16 @@ import (
 	"time"
 )
 
-// The scorecard's session quality is the daemon's DX grade of the last
-// seven days; another period, a stale analysis or no graded instruction
-// says why there is none.
+// The scorecard's session quality is dx's grade of the last seven days:
+// the daemon's analysis while it is recent, else the transcripts (here
+// none). Another period, or no graded instruction, says why there is none.
 func TestScorecardSessions(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
-	if g := scorecardSessions(dir, 7, now); g.Letter != "" || !strings.Contains(g.Missing, "not analysed") {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if g := scorecardSessions(dir, 7, now); g.Letter != "" || !strings.Contains(g.Missing, "could be graded") {
 		t.Errorf("no analysis: %+v", g)
 	}
 	snap := SessionsSnapshot{ComputedAt: now.Add(-time.Hour)}

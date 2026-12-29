@@ -12,6 +12,8 @@
 # one-hour one; when omitted, writes bill at input_per_million and one-hour
 # writes at the five-minute rate. Anthropic's rows carry its documented
 # multipliers: 1.25x input for a five-minute write, 2x for a one-hour one.
+# long_prompt_times multiplies every price for a request whose prompt (cache
+# reads and writes included) is over 100,000 tokens.
 #
 # Operators on negotiated rates can layer overrides via a file with the
 # same schema referenced from config (pricing.path) — see
@@ -242,6 +244,26 @@ rates:
       cache_write_per_million: 3.75
       cache_write_1h_per_million: 6
       cached_input_per_million: 0.30
+    # Claude Haiku 5.5, read from platform.claude.com/docs/en/about-claude/pricing
+    # on 2026-12-28: the prices up to a 100,000-token prompt, and five times
+    # each of them above it. Both keys are verified so that a fetched list's
+    # one flat price under the exact id cannot replace them.
+    "claude-haiku-5-5":
+      input_per_million: 0.10
+      output_per_million: 0.50
+      cache_write_per_million: 0.125
+      cache_write_1h_per_million: 0.20
+      cached_input_per_million: 0.01
+      long_prompt_times: 5
+      verified: true
+    "claude-haiku-5-5*":
+      input_per_million: 0.10
+      output_per_million: 0.50
+      cache_write_per_million: 0.125
+      cache_write_1h_per_million: 0.20
+      cached_input_per_million: 0.01
+      long_prompt_times: 5
+      verified: true
     "claude-haiku-4-5*":
       input_per_million: 1.00
       output_per_million: 5.00

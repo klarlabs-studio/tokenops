@@ -81,6 +81,9 @@ type PricingGroup struct {
 	InputTokens, OutputTokens         int64
 	CacheReadTokens, CacheWriteTokens int64
 	CacheWrite1hTokens                int64
+	// LongPrompts says every request in the group had a prompt over
+	// spend.LongPromptTokens; otherwise none did.
+	LongPrompts bool
 }
 
 // CacheTotals is the cache split of a window's input.

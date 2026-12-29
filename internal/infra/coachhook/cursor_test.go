@@ -133,3 +133,15 @@ func TestCursorPrefersTheStructuredModelID(t *testing.T) {
 		t.Errorf("modelName fell back wrongly: %q", got)
 	}
 }
+
+// Cursor's counts are a whole turn's, so they say nothing about how long
+// any one request's prompt was: the long-prompt price is not applied.
+func TestCursorTurnTotalsAreNotALongPrompt(t *testing.T) {
+	in, out := int64(200_000), int64(0)
+	got, ok := cursorTurnCostUSD(spend.DefaultTable(), cursorTurn{
+		ModelID: "claude-haiku-5-5", InputTokens: &in, OutputTokens: &out,
+	})
+	if !ok || got < 0.0199999 || got > 0.0200001 {
+		t.Errorf("cost = %v, %v; want 0.02", got, ok)
+	}
+}

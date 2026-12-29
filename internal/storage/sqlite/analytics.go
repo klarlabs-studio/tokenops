@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
+	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
 )
 
@@ -206,6 +207,8 @@ type pricingKey struct {
 	at              int64
 	key             string
 	provider, model sql.NullString
+	// long keeps requests with a long prompt apart: they pay another rate.
+	long bool
 }
 
 // pricingSums accumulates one pricing group.
@@ -247,6 +250,7 @@ func (pg pricingGroups) add(k pricingKey, r *usageRow) {
 		return
 	}
 	k.provider, k.model = r.provider, r.model
+	k.long = r.in > spend.LongPromptTokens
 	p := m[k]
 	if p == nil {
 		p = &pricingSums{}
@@ -270,7 +274,7 @@ func compareNullText(a, b sql.NullString) int {
 
 // sortedGroups lists m's groups in the order cmp gives their keys, each
 // finished by done. An empty map lists nil, as an empty query did.
-func sortedGroups(m map[pricingKey]*pricingSums, cmp func(a, b pricingKey) int, done func(pricingKey, *pricingSums) analytics.PricingGroup) []analytics.PricingGroup {
+func sortedGroups(m map[pricingKey]*pricingSums, order func(a, b pricingKey) int, done func(pricingKey, *pricingSums) analytics.PricingGroup) []analytics.PricingGroup {
 	if len(m) == 0 {
 		return nil
 	}
@@ -278,10 +282,19 @@ func sortedGroups(m map[pricingKey]*pricingSums, cmp func(a, b pricingKey) int, 
 	for k := range m {
 		keys = append(keys, k)
 	}
-	slices.SortFunc(keys, cmp)
+	slices.SortFunc(keys, func(a, b pricingKey) int {
+		if c := order(a, b); c != 0 || a.long == b.long {
+			return c
+		}
+		if a.long {
+			return 1
+		}
+		return -1
+	})
 	out := make([]analytics.PricingGroup, len(keys))
 	for i, k := range keys {
 		out[i] = done(k, m[k])
+		out[i].LongPrompts = k.long
 	}
 	return out
 }
