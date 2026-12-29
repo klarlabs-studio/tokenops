@@ -14,13 +14,7 @@ func bareHooks() int {
 	if err != nil {
 		return 0
 	}
-	n := 0
-	for _, loc := range hookconfig.Bare(hookconfig.Hooks(settings)) {
-		if hookconfig.InstalledAt(loc.Event, loc.Matcher) {
-			n++
-		}
-	}
-	return n
+	return len(hookconfig.Bare(hookconfig.Hooks(settings)))
 }
 
 // bareHookFindings warns that guards the operator set up do not run.

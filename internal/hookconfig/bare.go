@@ -42,7 +42,8 @@ func isProgramAlone(cmd string) bool {
 	return base == "tokenops" || base == "tokenops.exe"
 }
 
-// Bare lists the bare entries of a hooks map, in a stable order.
+// Bare lists the bare entries of a hooks map that sit where TokenOps
+// installs a hook, in a stable order.
 func Bare(hooks map[string]any) []Location {
 	var out []Location
 	events := make([]string, 0, len(hooks))
@@ -55,7 +56,7 @@ func Bare(hooks map[string]any) []Location {
 		for _, elem := range list {
 			_, matcher, entries := EventEntries(elem)
 			for _, h := range entries {
-				if IsBare(h) {
+				if IsBare(h) && InstalledAt(event, matcher) {
 					cmd, _ := h.(map[string]any)["command"].(string)
 					out = append(out, Location{Event: event, Matcher: matcher, Command: cmd})
 				}

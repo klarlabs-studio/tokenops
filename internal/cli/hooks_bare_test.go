@@ -243,3 +243,20 @@ func TestEveryCountedPlaceIsRepaired(t *testing.T) {
 		}
 	}
 }
+
+// The operator's own bare call, where TokenOps installs nothing, is not a
+// broken guard: status lists it neither in text nor in JSON.
+func TestHooksStatusLeavesTheOperatorsOwnBareCallAlone(t *testing.T) {
+	path := bareFile(t)
+	body := `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/opt/homebrew/bin/tokenops"}]}],
+		"Stop":[{"hooks":[{"type":"command","command":"/opt/homebrew/bin/tokenops"}]}]}}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"hooks", "status"}, {"hooks", "status", "--json"}} {
+		got := runWithStdin(t, "", append(args, "--settings", path)...)
+		if strings.Contains(got, "SessionStart") || !strings.Contains(got, "Stop") {
+			t.Errorf("%v:\n%s", args, got)
+		}
+	}
+}

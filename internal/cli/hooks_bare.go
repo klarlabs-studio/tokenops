@@ -24,7 +24,7 @@ type brokenHook struct {
 	Command string `json:"command"`
 }
 
-// bareHooks lists the bare entries of a hooks map, in a stable order.
+// bareHooks lists the broken entries of a hooks map, in a stable order.
 func bareHooks(hooks map[string]any) []brokenHook {
 	found := hookconfig.Bare(hooks)
 	out := make([]brokenHook, 0, len(found))
@@ -118,19 +118,18 @@ func repairCommand(broken []brokenHook, client, settingsPath string) string {
 
 // brokenHookWarnings says which of Claude Code's guards do not run because
 // their hooks lost their args. It reads the operator's settings file, which
-// the repair it names rewrites, and counts entries where TokenOps installs.
+// the repair it names rewrites.
 func brokenHookWarnings() []string {
 	settings, ok, err := loadSettings(resolveSettingsPath(""))
 	if err != nil || !ok {
 		return nil
 	}
-	provider := providerForClient(hookClientClaudeCode)
-	ours := slices.DeleteFunc(bareHooks(hooksMap(settings)), func(b brokenHook) bool { return len(repairFlags([]brokenHook{b}, provider)) == 0 })
-	repair := repairCommand(ours, hookClientClaudeCode, "")
+	broken := bareHooks(hooksMap(settings))
+	repair := repairCommand(broken, hookClientClaudeCode, "")
 	if repair == "" {
 		return nil
 	}
-	return []string{fmt.Sprintf("%d Claude Code hooks call tokenops with no subcommand, so their guards do not run. Another program dropped their args; repair with: %s", len(ours), repair)}
+	return []string{fmt.Sprintf("%d Claude Code hooks call tokenops with no subcommand, so their guards do not run. Another program dropped their args; repair with: %s", len(broken), repair)}
 }
 
 // hookStdinWait bounds the wait for a hook's JSON: a hook's client writes it
