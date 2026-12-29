@@ -306,3 +306,40 @@ func TestWasteWeekActionFollowsTheListedRanking(t *testing.T) {
 		t.Errorf("action %q does not say its figures are estimates", f.Action)
 	}
 }
+
+// The list under the total breaks that total down. An inferred class is
+// left out of the total, so it is left out of the list too: listed, it read
+// as a part many times the size of the whole, above the class the action
+// calls the largest.
+func TestWasteWeekListsOnlyClassesTheTotalCounts(t *testing.T) {
+	infer := func(r avoidable.Report) avoidable.Report {
+		for i := range r.Classes {
+			if r.Classes[i].Class == wastetax.ClassAbandoned {
+				r.Classes[i].Inferred = true
+			}
+		}
+		return r
+	}
+	billed := weekReport(false)
+	billed.Avoidable.WindowShare = nil
+	billed.Avoidable.BilledUSD = 4.5
+	for i := range billed.Classes {
+		billed.Classes[i].BilledUSD = billed.Classes[i].APIEquivalentUSD
+	}
+	apiPrices := weekReport(false)
+	apiPrices.Avoidable.WindowShare = nil
+
+	for name, r := range map[string]avoidable.Report{
+		"window share": withClassShares(weekReport(false)),
+		"billed":       billed,
+		"API prices":   apiPrices,
+	} {
+		got := weekFinding(t, infer(r))
+		if strings.Contains(got.Evidence, "abandoned sessions") {
+			t.Errorf("%s: evidence lists a class the total does not count: %q", name, got.Evidence)
+		}
+		if !strings.HasPrefix(got.Evidence, "retry loops and runaway growth ") {
+			t.Errorf("%s: evidence = %q", name, got.Evidence)
+		}
+	}
+}

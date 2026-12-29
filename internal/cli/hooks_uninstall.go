@@ -48,6 +48,13 @@ func newHooksUninstallCmd() *cobra.Command {
 			hooks := hooksMap(settings)
 
 			var removed []string
+			specs := specsForModeWithRoute(coach, readGuard, routeGuard, boundary, 0, "", providerForClient(client))
+			if !coach && !readGuard && !routeGuard && !boundary {
+				specs = specsForModeWithRoute(true, true, true, true, 0, "", providerForClient(client))
+			}
+			if n := removeBare(hooks, specs); n > 0 {
+				removed = append(removed, fmt.Sprintf("%d entries that had lost their subcommand", n))
+			}
 			for _, marker := range markers {
 				if removeMarker(hooks, marker) {
 					removed = append(removed, marker)

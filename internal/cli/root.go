@@ -41,6 +41,9 @@ func NewRoot() *cobra.Command {
 			if len(args) > 0 {
 				return fmt.Errorf("unknown command %q for tokenops", args[0])
 			}
+			if event := hookEventOn(cmd.InOrStdin()); event != "" {
+				return answerBareHook(cmd.OutOrStdout(), event)
+			}
 			if err := runGlance(cmd, rf, "", glanceView{}, "auto"); err != nil {
 				return cmd.Help()
 			}

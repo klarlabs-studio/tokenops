@@ -190,8 +190,9 @@ func shareOf(ss []avoidable.WindowShare, of avoidable.WindowShare) float64 {
 	return 0
 }
 
-// classParts names the classes that carried the most, by measure, each
-// with its figure.
+// classParts names the classes that carried the most of the total, by
+// measure, each with its figure. An inferred class is not in the total, so
+// it is not named under it; `tokenops spend waste` shows it, marked.
 func classParts(classes []avoidable.ClassCost, measure func(avoidable.ClassCost) (float64, string)) []string {
 	sorted := append([]avoidable.ClassCost(nil), classes...)
 	sort.SliceStable(sorted, func(i, j int) bool {
@@ -204,6 +205,9 @@ func classParts(classes []avoidable.ClassCost, measure func(avoidable.ClassCost)
 		v, words := measure(c)
 		if v <= 0 || len(parts) == shownClasses {
 			break
+		}
+		if c.Inferred {
+			continue
 		}
 		parts = append(parts, c.Name+" "+words)
 	}

@@ -67,7 +67,18 @@ func newHooksStatusCmd() *cobra.Command {
 					}
 				}
 			}
-			if found == 0 {
+			var broken []brokenHook
+			// Cursor's install replaces no such entry.
+			if !strings.EqualFold(client, hookClientCursor) {
+				broken = bareHooks(hooks)
+			}
+			for _, b := range broken {
+				fmt.Fprintf(out, "  broken  event=%s matcher=%q -> %s: no subcommand, so no guard runs\n", b.Event, b.Matcher, b.Command)
+			}
+			if repair := repairCommand(broken, client, settingsPath); repair != "" {
+				fmt.Fprintf(out, "Another program dropped these entries' args. Repair them with:\n  %s\n", repair)
+			}
+			if found == 0 && len(broken) == 0 {
 				fmt.Fprintf(out, "No tokenops hooks wired in %s.\n", path)
 			}
 			return nil
@@ -85,6 +96,8 @@ type hooksStatus struct {
 	Client string      `json:"client"`
 	Config string      `json:"config"`
 	Hooks  []wiredHook `json:"hooks"`
+	// Broken are entries that run tokenops with no subcommand.
+	Broken []brokenHook `json:"broken,omitempty"`
 }
 
 // wiredHook is one TokenOps hook in a client's config.
@@ -132,6 +145,9 @@ func hooksStatusOf(client, settingsPath, exe string) (hooksStatus, error) {
 		return st, err
 	}
 	st.Hooks = append(st.Hooks, wiredHooksIn(hooksMap(settings), exe)...)
+	if !strings.EqualFold(client, hookClientCursor) {
+		st.Broken = bareHooks(hooksMap(settings))
+	}
 	if client == hookClientClaudeCode {
 		// Managed settings run for every session too, and win over the
 		// operator's file: a hook wired there counts as wired.

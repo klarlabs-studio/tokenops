@@ -133,11 +133,14 @@ type Inputs struct {
 	// FrictionStates are what the operator answered to friction findings,
 	// by key.
 	FrictionStates map[string]FrictionState
+	// BareHooks counts the hooks that run no guard.
+	BareHooks int
 }
 
 // Compute ranks every finding in, most urgent first.
 func Compute(in Inputs) Report {
 	var out []Finding
+	out = append(out, bareHookFindings(in.BareHooks)...)
 	if in.Glance != nil {
 		out = append(out, quota(in.Glance.Headroom.Reports)...)
 		out = append(out, planAdvice(in.Glance.PlanAdvice)...)
