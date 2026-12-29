@@ -8,6 +8,12 @@
   that does not count them, so one part could read many times larger than the
   whole. The list now names only counted classes; `tokenops spend waste` still
   shows abandoned sessions, marked as not counted (#1127).
+- **hooks:** another program that rewrites the settings file can drop the
+  `args` of a hook, which leaves bare `tokenops`: no guard runs, and on a
+  prompt hook the usage screen went into the model's context. `hooks status`
+  now names such entries and the command that repairs them, `install` replaces
+  them, `uninstall` removes them, and a hook that calls bare `tokenops` gets no
+  usage screen (#1128).
 
 ## 0.130.1 - 2026-12-29
 

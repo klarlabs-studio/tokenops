@@ -385,6 +385,9 @@ func installClientHooks(out io.Writer, client, settingsPath string, sel hookSele
 	hooks := hooksMap(settings)
 
 	var changes []string
+	if n := removeBare(hooks, specs); n > 0 {
+		changes = append(changes, fmt.Sprintf("replacing %d entries that had lost their subcommand", n))
+	}
 	for _, sp := range specs {
 		entry := commandEntry(exe, sp.args)
 		if strings.EqualFold(client, hookClientCodex) {
