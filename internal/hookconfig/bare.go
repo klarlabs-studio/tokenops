@@ -30,12 +30,18 @@ func IsBare(h any) bool {
 // isProgramAlone reports whether cmd is the tokenops program and nothing
 // else. A command line ending in a folder or file of that name is not.
 func isProgramAlone(cmd string) bool {
-	path := strings.Trim(cmd, `"`)
-	if words := SplitCommand(path); len(words) == 1 {
-		path = words[0]
-	} else if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
-		// More than one word is one path only when such a file exists,
-		// as for an unquoted folder name with a space.
+	path := cmd
+	if n := len(cmd); n >= 2 && (cmd[0] == '"' || cmd[0] == '\'') && cmd[n-1] == cmd[0] {
+		path = cmd[1 : n-1]
+	} else if strings.ContainsAny(cmd, " \t") {
+		// Unquoted words are one path only when such a file exists, as for
+		// a folder name with a space.
+		if st, err := os.Stat(cmd); err != nil || !st.Mode().IsRegular() {
+			return false
+		}
+	}
+	// A quote left inside means several quoted words, not one path.
+	if strings.ContainsAny(path, `"'`) {
 		return false
 	}
 	base := filepath.Base(path)

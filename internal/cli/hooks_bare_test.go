@@ -179,6 +179,12 @@ func TestBareEntryIsTheProgramAlone(t *testing.T) {
 		"/opt/homebrew/bin/tokenops read-guard":      false,
 		"make -C /Users/me/src/tokenops":             false,
 		"/usr/bin/open /Applications/Other/tokenops": false,
+		`"/opt/homebrew/bin/tokenops"`:               true,
+		`"/usr/bin/notify" "/Users/me/tokenops"`:     false,
+		`'/usr/bin/notify' '/Users/me/tokenops'`:     false,
+		`/usr/bin/notify "/Users/me/tokenops"`:       false,
+		`"/usr/bin/notify" /Users/me/tokenops`:       false,
+		`sh -c 'tokenops'`:                           false,
 	} {
 		if got := hookconfig.IsBare(map[string]any{"type": "command", "command": cmd}); got != want {
 			t.Errorf("isBareEntry(%q) = %v, want %v", cmd, got, want)
