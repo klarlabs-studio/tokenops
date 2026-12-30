@@ -21,3 +21,16 @@ func TestCardShowsZeros(t *testing.T) {
 		t.Errorf("metrics = %+v, want none without a reading", got)
 	}
 }
+
+// An account-wide figure names whose it is, at 0 too; and a spend whose
+// limit could not be read says so.
+func TestCardSpendKeepsItsLabels(t *testing.T) {
+	zero := details(plans.HeadroomReport{SpendSource: "vendor", SpendScope: "account", SpendScopeLabel: "account a, all members"}, nil, false, nil)
+	if len(zero) != 2 || zero[1].label != "Covers" {
+		t.Errorf("details = %+v, want the scope beside nothing spent", zero)
+	}
+	unread := details(plans.HeadroomReport{SpendUSD: 3, SpendLimitUnknown: true}, nil, false, nil)
+	if len(unread) != 1 || unread[0].value != money(3)+", limit not read" {
+		t.Errorf("details = %+v, want the limit not read", unread)
+	}
+}

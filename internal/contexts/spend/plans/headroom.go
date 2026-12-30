@@ -750,16 +750,26 @@ func (r HeadroomReport) MarshalJSON() ([]byte, error) {
 	if r.SpendLimitUSD > 0 || r.SpendPct != 0 {
 		out.SpendPct = &r.SpendPct
 	}
-	if r.SpendSource != "" || r.SpendUSD != 0 {
+	if r.SpendRead() {
 		out.SpendUSD = &r.SpendUSD
 	}
-	if r.WindowPctSource != "" || r.WindowPct != 0 {
+	if r.WindowRead() {
 		out.WindowPct = &r.WindowPct
 	}
 	if r.WindowCap > 0 || r.WindowConsumed != 0 {
 		out.WindowConsumed = &r.WindowConsumed
 	}
 	return json.Marshal(out)
+}
+
+// SpendRead reports whether r carries a spend figure, 0 included.
+func (r HeadroomReport) SpendRead() bool { return r.SpendSource != "" || r.SpendUSD != 0 }
+
+// WindowRead reports whether r carries a share of the plan's window, 0
+// included. A share that was read comes with its window's length; an
+// older daemon could name a source without having read one.
+func (r HeadroomReport) WindowRead() bool {
+	return r.WindowPct != 0 || (r.WindowPctSource != "" && r.WindowDuration != "")
 }
 
 // StaleSpend reports whether the spend r shows is the vendor's figure from

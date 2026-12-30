@@ -88,3 +88,12 @@ func TestNothingSpentIsSent(t *testing.T) {
 		t.Error("spend_usd sent with no spend read")
 	}
 }
+
+// An older daemon named a source for a window it had not read; it sent no
+// window then, and none is made up on the way through the CLI.
+func TestSourceWithoutAWindowSendsNoShare(t *testing.T) {
+	wire := wireOf(t, HeadroomReport{WindowPctSource: PctSourceVendor, Windows: []VendorWindow{{Name: "5h", Lapsed: true}}})
+	if v, ok := wire["window_pct"]; ok {
+		t.Errorf("window_pct = %v for a window that was never read", v)
+	}
+}

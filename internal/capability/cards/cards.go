@@ -317,7 +317,7 @@ func metrics(r plans.HeadroomReport) []metric {
 		}
 		out = append(out, m)
 	}
-	if len(out) == 0 && (r.WindowCap > 0 || r.WindowPctSource != "") {
+	if len(out) == 0 && (r.WindowCap > 0 || r.WindowRead()) {
 		out = append(out, metric{title: windowTitle(windowLabel(r.WindowDuration)), pct: r.WindowPct, reset: humanReset(r.WindowResetsIn)})
 	}
 	if r.SpendLimitUSD > 0 {
@@ -421,12 +421,12 @@ func details(r plans.HeadroomReport, cost *spending.ProviderCost, late bool, use
 		out = append(out, detail{"This month", money(r.SpendUSD) + " / " + money(r.SpendLimitUSD), porcelain})
 	case r.StaleSpend():
 		out = append(out, detail{"This month", lastRead(money(r.SpendUSD), ago), warnC})
-	case r.SpendSource != "" && r.SpendLimitUnknown:
+	case r.SpendRead() && r.SpendLimitUnknown:
 		out = append(out, detail{"This month", money(r.SpendUSD) + ", limit not read", porcelain})
-	case r.SpendSource != "" || r.SpendUSD > 0:
+	case r.SpendRead():
 		out = append(out, detail{"This month", money(r.SpendUSD) + ", no limit", porcelain})
 	}
-	if r.SpendScopeLabel != "" && r.SpendUSD > 0 {
+	if r.SpendScopeLabel != "" && r.SpendRead() {
 		out = append(out, detail{"Covers", r.SpendScopeLabel, porcelain})
 	}
 	switch {
@@ -445,7 +445,7 @@ func details(r plans.HeadroomReport, cost *spending.ProviderCost, late bool, use
 		out = append(out, detail{"Today", usage(cost.Today), porcelain}, detail{"30 days", usage(cost.Last30), porcelain})
 	case late:
 		out = append(out, detail{"Cost", "not read in time", muted})
-	case len(r.Windows) == 0 && r.WindowCap == 0 && r.SpendSource == "" && r.SpendUSD == 0 && r.ConsumedTokens > 0:
+	case len(r.Windows) == 0 && r.WindowCap == 0 && !r.SpendRead() && r.ConsumedTokens > 0:
 		out = append(out, detail{"This month", tokens(r.ConsumedTokens) + " tok", porcelain})
 	}
 	return out
