@@ -132,8 +132,11 @@ Returns a `HeadroomReport` per configured plan with:
   too: its limit is read in the `spend_*` fields.
 - `consumed_pct_source`, `window_pct_source` — what the share is:
   `vendor` for the vendor's own reported meter, `estimate` for TokenOps'
-  count against a published cap; absent when the share is unknown. With a
-  source set, an absent `window_pct` is 0%.
+  count against a published cap; absent when the share is unknown.
+- A figure that can be left out is left out only when it is not known.
+  `window_pct` is present whenever `window_pct_source` is, `spend_usd`
+  whenever `spend_source` is, and `window_consumed` whenever there is a
+  `window_cap`, each with `0` when nothing is used or spent.
 
 Example output for Claude Max:
 

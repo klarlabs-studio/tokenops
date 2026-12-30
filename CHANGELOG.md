@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **headroom:** a window that had just started had no `window_pct` in
+  `tokenops glance --json` and the MCP answers, the same as a window that
+  could not be read. A known figure is now sent with `0`, and so are
+  `window_consumed`, `spend_usd` and the routing advice's `window_pct`.
+  `window_pct_source` is set only when `window_pct` has a value. The text
+  outputs show a `0` and no longer show an unread window as `100% left`
+  (#1131).
+
 ## 0.130.2 - 2026-12-29
 
 ### Fixed

@@ -137,7 +137,8 @@ type HeadroomReport struct {
 	// WindowPctSource says what window_pct is: "vendor" for the vendor's
 	// own reported share of the window, "estimate" for a message count
 	// against the catalog's published cap; empty when there is no window
-	// reading. With a source set, an absent window_pct is 0%.
+	// reading. With a source set window_pct is sent, 0 included
+	// (MarshalJSON); without one it is left out.
 	WindowPctSource string `json:"window_pct_source,omitempty"`
 }
 
@@ -289,8 +290,11 @@ func markHeadroomUnknowns(r *HeadroomReport, p Plan, in HeadroomInputs) {
 	if !headroomKnown || math.IsNaN(r.HeadroomDays) {
 		unknown = append(unknown, "headroom_days")
 	}
+	// The source names where window_pct came from, not whether the vendor
+	// listed any window: a list that has all reset, or holds only other
+	// windows, gives window_pct no value.
 	switch {
-	case len(r.Windows) > 0 || (in.Authoritative != nil && p.RateLimitWindow > 0):
+	case in.Authoritative != nil && p.RateLimitWindow > 0:
 		r.WindowPctSource = PctSourceVendor
 	case p.RateLimitWindow > 0 && p.MessagesPerWindow > 0:
 		r.WindowPctSource = PctSourceEstimate
@@ -727,19 +731,33 @@ func setEstimatedReset(r *HeadroomReport, started time.Time, window time.Duratio
 	r.WindowResetEstimated = true
 }
 
-// MarshalJSON is the report's wire shape, with spend_pct sent whenever a
-// spend limit is known: a share of 0 is a measurement, and left out it
-// read as no share at all (the menu bar drew "NaN% left", #1100). A
-// non-zero share is sent whatever the limit, so a report built by hand
-// never loses one.
+// MarshalJSON is the report's wire shape. A figure that is known is sent,
+// 0 included: left out it read as not known at all, the spend share in
+// the menu bar (#1100) and a window that had just started (#1131). So
+// spend_pct goes out whenever a spend limit is known, spend_usd with a
+// spend source, window_pct with a window source and window_consumed with
+// a cap to count against. A non-zero figure is sent whatever else is set,
+// so a report built by hand never loses one.
 func (r HeadroomReport) MarshalJSON() ([]byte, error) {
 	type wire HeadroomReport
 	out := struct {
 		wire
-		SpendPct *float64 `json:"spend_pct,omitempty"`
+		SpendPct       *float64 `json:"spend_pct,omitempty"`
+		SpendUSD       *float64 `json:"spend_usd,omitempty"`
+		WindowPct      *float64 `json:"window_pct,omitempty"`
+		WindowConsumed *int64   `json:"window_consumed,omitempty"`
 	}{wire: wire(r)}
 	if r.SpendLimitUSD > 0 || r.SpendPct != 0 {
 		out.SpendPct = &r.SpendPct
+	}
+	if r.SpendSource != "" || r.SpendUSD != 0 {
+		out.SpendUSD = &r.SpendUSD
+	}
+	if r.WindowPctSource != "" || r.WindowPct != 0 {
+		out.WindowPct = &r.WindowPct
+	}
+	if r.WindowCap > 0 || r.WindowConsumed != 0 {
+		out.WindowConsumed = &r.WindowConsumed
 	}
 	return json.Marshal(out)
 }

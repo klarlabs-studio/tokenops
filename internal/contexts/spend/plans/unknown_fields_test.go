@@ -16,7 +16,10 @@ func TestVendorShareMarksAbsoluteFiguresUnknown(t *testing.T) {
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	windows := []VendorWindow{{Name: "5h", UsedPct: 0, Duration: 5 * time.Hour, ResetsAt: now.Add(2 * time.Hour), ObservedAt: now.Add(-time.Minute)}}
 
-	h, err := ComputeHeadroom("claude-max", HeadroomInputs{Now: now, VendorWindows: windows})
+	// The meter's share of the plan's window comes with the list, as the
+	// assembled inputs carry it: window_pct is the vendor's only then.
+	h, err := ComputeHeadroom("claude-max", HeadroomInputs{Now: now, VendorWindows: windows,
+		Authoritative: &AuthoritativeWindow{ResetsIn: 2 * time.Hour, Duration: 5 * time.Hour}})
 	if err != nil {
 		t.Fatal(err)
 	}

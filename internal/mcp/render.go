@@ -97,11 +97,13 @@ func renderBudgetSummary(b budgetSummaryRow) string {
 		}
 		fmt.Fprintf(&s, "\n| Metric | Value |\n|---|---|\n")
 		fmt.Fprintf(&s, "| Signal | `%s` — %s |\n", b.SignalLevel, b.SignalCaveat)
-	case b.WindowResetsIn != "":
+	case !b.WindowPctUnknown && (b.WindowPctSource != "" || b.WindowResetsIn != ""):
 		// The vendor reports a percentage and no cap (Codex's rate limits).
 		fmt.Fprintf(&s, "| Metric | Value |\n|---|---|\n")
 		fmt.Fprintf(&s, "| Window | %.1f%% left |\n", max(0, 100-b.WindowPct))
-		fmt.Fprintf(&s, "| Resets in | %s |\n", b.WindowResetsIn)
+		if b.WindowResetsIn != "" {
+			fmt.Fprintf(&s, "| Resets in | %s |\n", b.WindowResetsIn)
+		}
 		fmt.Fprintf(&s, "| Signal | `%s` — %s |\n", b.SignalLevel, b.SignalCaveat)
 	case b.Note != "":
 		fmt.Fprintf(&s, "_%s_\n", b.Note)
@@ -174,6 +176,8 @@ type budgetSummaryRow struct {
 	WindowCap         int64
 	WindowUnit        string
 	WindowPct         float64
+	WindowPctSource   string
+	WindowPctUnknown  bool
 	WindowResetsIn    string
 	Windows           []headroom.VendorWindow
 	WillHitCapWithin  string
