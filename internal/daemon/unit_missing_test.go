@@ -50,12 +50,37 @@ func TestUnitMissingBinaryIsSilentWhenItCannotTell(t *testing.T) {
 	overridden := filepath.Join(t.TempDir(), "tokenops.service")
 	write(t, overridden, unit)
 	write(t, overridden+".d/override.conf", "[Service]\nExecStart =\nExecStart = /opt/tokenops start\n")
-	if got := UnitMissingBinary(UnitSystemd, overridden); got != "" {
+	// The drop-in's command is judged; it is not there either.
+	if got := UnitMissingBinary(UnitSystemd, overridden); got != "/opt/tokenops" {
 		t.Errorf("with a drop-in: %q", got)
 	}
 	huge := filepath.Join(t.TempDir(), "tokenops.service")
 	write(t, huge, unit+strings.Repeat("#", maxUnitBytes))
 	if got := UnitMissingBinary(UnitSystemd, huge); got != "" {
 		t.Errorf("an oversized unit: %q", got)
+	}
+}
+
+// The command systemd would start is the one judged: the last ExecStart of
+// the unit and its drop-ins.
+func TestUnitMissingBinaryFollowsADropIn(t *testing.T) {
+	dir := t.TempDir()
+	here := filepath.Join(dir, "tokenops")
+	unit := filepath.Join(dir, "tokenops.service")
+	dropIn := filepath.Join(unit+".d", "override.conf")
+	if err := os.Mkdir(unit+".d", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{
+		here:   "x",
+		unit:   "[Service]\nExecStart=" + here + " start\n",
+		dropIn: "[Service]\nExecStart=\nExecStart=/gone/tokenops start\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := UnitMissingBinary(UnitSystemd, unit); got != "/gone/tokenops" {
+		t.Errorf("UnitMissingBinary = %q, want the drop-in's", got)
 	}
 }

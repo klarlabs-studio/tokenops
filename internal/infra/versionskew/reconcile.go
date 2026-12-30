@@ -158,7 +158,12 @@ func Reconcile(ctx context.Context, req Request, p Policy, d Deps) Result {
 	}
 	res = restartUntilCurrent(ctx, req, p, d, res)
 	if req.Automatic {
-		_ = d.Guard.Record(Attempt{From: before, To: req.Client, At: d.Now(), Outcome: res.Outcome})
+		done := Attempt{From: before, To: req.Client, At: d.Now(), Outcome: res.Outcome}
+		if res.Attempts == 0 {
+			// Nothing was restarted, so the pair's one try is still open.
+			done = Attempt{}
+		}
+		_ = d.Guard.Record(done)
 	}
 	return res
 }

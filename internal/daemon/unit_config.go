@@ -33,14 +33,11 @@ func UnitMissingBinary(kind UnitKind, path string) string {
 		return ""
 	}
 	var args []string
-	if kind == UnitSystemd && dropInSetsCommand(path) {
-		return ""
-	}
 	switch kind {
 	case UnitLaunchd:
 		args, _ = launchdCommand(string(body))
 	case UnitSystemd:
-		args, _ = systemdCommand(string(body))
+		args, _ = systemdCommand(string(body) + "\n" + dropIns(path))
 	}
 	if len(args) == 0 || !filepath.IsAbs(args[0]) {
 		return ""
@@ -77,13 +74,14 @@ func readFileOnly(path string) ([]byte, error) {
 	return body, err
 }
 
-// dropInSetsCommand reports whether a drop-in beside the unit at path names
-// the command itself, so the unit file alone does not say what starts.
-func dropInSetsCommand(path string) bool {
-	entries, err := os.ReadDir(path + ".d")
+// dropIns is the text of the drop-ins beside the unit at path, in the order
+// systemd applies them. The command that starts is the last one named.
+func dropIns(path string) string {
+	entries, err := os.ReadDir(path + ".d") // sorted by name
 	if err != nil {
-		return false
+		return ""
 	}
+	var all strings.Builder
 	for _, e := range entries {
 		if !strings.HasSuffix(e.Name(), ".conf") {
 			continue
@@ -92,14 +90,10 @@ func dropInSetsCommand(path string) bool {
 		if err != nil {
 			continue
 		}
-		for line := range strings.SplitSeq(string(body), "\n") {
-			// systemd ignores spaces around the sign.
-			if key, _, ok := strings.Cut(line, "="); ok && strings.TrimSpace(key) == "ExecStart" {
-				return true
-			}
-		}
+		all.Write(body)
+		all.WriteByte('\n')
 	}
-	return false
+	return all.String()
 }
 
 // UnitConfigPath is the config file a daemon started from the unit body
@@ -190,8 +184,9 @@ func systemdCommand(body string) (args []string, env map[string]string) {
 	env = map[string]string{}
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
-		if rest, ok := strings.CutPrefix(line, "ExecStart="); ok {
-			args = systemdWords(rest, true)
+		// systemd ignores spaces around the sign.
+		if key, rest, ok := strings.Cut(line, "="); ok && strings.TrimSpace(key) == "ExecStart" {
+			args = systemdWords(strings.TrimSpace(rest), true)
 		}
 		if rest, ok := strings.CutPrefix(line, "Environment="); ok {
 			for _, word := range systemdWords(rest, false) {

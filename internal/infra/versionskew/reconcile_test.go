@@ -301,3 +301,30 @@ func TestABinaryGoneBeforeTheFirstRestartIsRefused(t *testing.T) {
 		t.Errorf("result = %+v", res)
 	}
 }
+
+type memoryGuard struct{ last Attempt }
+
+func (g *memoryGuard) Last() (Attempt, bool, error) { return g.last, g.last.From != "", nil }
+func (g *memoryGuard) Record(a Attempt) error       { g.last = a; return nil }
+
+// An automatic run that restarted nothing does not use up the pair's try.
+func TestARefusalWithoutARestartKeepsTheAutomaticTry(t *testing.T) {
+	guard, asked := &memoryGuard{}, 0
+	Reconcile(context.Background(), Request{Client: "0.129.0", Local: true, Supervised: true, Automatic: true},
+		Policy{MaxAttempts: 2, Cooldown: time.Hour}, Deps{
+			Version: func(context.Context) (string, error) { return "0.128.2", nil },
+			MissingBinary: func() string {
+				asked++
+				if asked == 1 {
+					return ""
+				}
+				return "/gone/tokenops"
+			},
+			Restart: func(context.Context) error { t.Error("restarted"); return nil },
+			Guard:   guard,
+			Now:     time.Now,
+		})
+	if reason := blocked(Deps{Guard: guard, Now: time.Now}, "0.128.2", "0.129.0", time.Hour); reason != "" {
+		t.Errorf("blocked: %s", reason)
+	}
+}
