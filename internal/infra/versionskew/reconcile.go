@@ -34,9 +34,6 @@ type Request struct {
 	// Supervised reports that a launchd or systemd unit is installed, so
 	// a restart starts the installed binary rather than ending the daemon.
 	Supervised bool
-	// MissingBinary is the binary the unit starts when it is gone. Such a
-	// unit cannot start again, so it is never restarted.
-	MissingBinary string
 	// Automatic marks a reconciliation nobody asked for on this call (the
 	// opt-in auto_reconcile). It runs at most once per version pair within
 	// the policy's cooldown, so it can never become a restart loop.
@@ -55,6 +52,10 @@ type Deps struct {
 	WaitReady func(ctx context.Context) error
 	// Pause waits between attempts; it returns early when ctx ends.
 	Pause func(ctx context.Context, d time.Duration) error
+	// MissingBinary names the binary the unit starts when it is gone, ""
+	// otherwise; nil never is. Such a unit cannot start again, so it is
+	// asked before every restart: an upgrade can delete it meanwhile.
+	MissingBinary func() string
 	// Guard remembers automatic attempts. Nil disables automatic runs.
 	Guard Guard
 	// Now is the clock.
@@ -141,9 +142,8 @@ func Reconcile(ctx context.Context, req Request, p Policy, d Deps) Result {
 		return refuse(res, "no launchd or systemd unit is installed, so a restart would end the daemon rather than bring it back",
 			skew.NextAction(false))
 	}
-	if req.MissingBinary != "" {
-		return refuse(res, "the unit starts "+req.MissingBinary+", which is no longer there, so a restart would stop the daemon and start nothing",
-			"run `"+ReinstallCommand+"`")
+	if bin := missingBinary(d); bin != "" {
+		return refuse(res, goneReason(bin), "run `"+ReinstallCommand+"`")
 	}
 	if req.Automatic {
 		if reason := blocked(d, before, req.Client, p.Cooldown); reason != "" {
@@ -175,6 +175,10 @@ func restartUntilCurrent(ctx context.Context, req Request, p Policy, d Deps, res
 				break
 			}
 		}
+		if bin := missingBinary(d); bin != "" {
+			res.Outcome, res.Reason, res.NextAction = Failed, goneReason(bin), "run `"+ReinstallCommand+"`"
+			return res
+		}
 		res.Attempts++
 		if err := d.Restart(ctx); err != nil {
 			lastErr = fmt.Errorf("restart: %w", err)
@@ -204,6 +208,17 @@ func restartUntilCurrent(ctx context.Context, req Request, p Policy, d Deps, res
 	res.Reason = fmt.Sprintf("gave up after %d restart attempt(s): %v", res.Attempts, lastErr)
 	res.NextAction = "check `tokenops daemon status` and the daemon log; the daemon's config and data are unchanged"
 	return res
+}
+
+func missingBinary(d Deps) string {
+	if d.MissingBinary == nil {
+		return ""
+	}
+	return d.MissingBinary()
+}
+
+func goneReason(bin string) string {
+	return "the unit starts " + bin + ", which is no longer there, so a restart would stop the daemon and start nothing"
 }
 
 // blocked is why an automatic attempt may not run, or "".

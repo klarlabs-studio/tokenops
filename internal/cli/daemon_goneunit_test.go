@@ -160,9 +160,9 @@ func TestReconcileStopsWhenTheBinaryGoesBetweenAttempts(t *testing.T) {
 		_ = os.Remove(bin)
 		return errors.New("not ready")
 	}
-	out, err := executeRoot(t, "daemon", "reconcile", "--path", f.unit)
-	if err == nil || f.restarts != 1 {
-		t.Fatalf("err %v after %d restarts, want 1\n%s", err, f.restarts, out)
+	out, err := executeRoot(t, "daemon", "reconcile", "--path", f.unit, "--json")
+	if err == nil || f.restarts != 1 || !strings.Contains(out, `"attempts": 1`) && !strings.Contains(out, `"attempts":1`) {
+		t.Fatalf("err %v after %d restarts, want 1 counted\n%s", err, f.restarts, out)
 	}
 }
 
