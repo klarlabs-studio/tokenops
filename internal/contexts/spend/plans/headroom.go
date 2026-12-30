@@ -749,7 +749,7 @@ func (r HeadroomReport) MarshalJSON() ([]byte, error) {
 	}{wire: wire(r)}
 	if !r.WindowRead() {
 		// A source says the share is there.
-		out.wire.WindowPctSource = ""
+		out.WindowPctSource = ""
 	}
 	if r.SpendLimitUSD > 0 || r.SpendPct != 0 {
 		out.SpendPct = &r.SpendPct
