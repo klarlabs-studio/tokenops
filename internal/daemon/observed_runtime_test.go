@@ -482,6 +482,8 @@ func TestDirtyHoursFollowTheChanges(t *testing.T) {
 	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	start := now.AddDate(0, 0, -80)
 	store, price := driftStore(t, start)
+	// The change log's horizon is judged by the store's clock (#1097).
+	pinStoreClock(t, store)(now)
 	options := func(at time.Time) checkup.Options {
 		return checkup.Options{Now: at, Events: store, Plans: map[string]string{"anthropic": "claude-max"}, Price: price}
 	}
