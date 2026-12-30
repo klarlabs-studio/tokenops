@@ -67,6 +67,5 @@ menubar-dist/
 /.venv-integrations/
 __pycache__/
 
-# Planning and strategy notes live in a private repository.
-/.roady/
+# Planning and strategy notes live in a private repository; .roady/ holds only the tasks of the public GitHub issues and is tracked (owner, 2026-12-27).
 /memory/

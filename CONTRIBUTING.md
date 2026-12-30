@@ -15,8 +15,8 @@ make test      # run Go test suite
 
 ## Development workflow
 
-1. Check the active plan in `.roady/` (`mcp__roady__roady_get_plan`) for
-   ready tasks. Pick one whose dependencies are satisfied.
+1. Check the tasks in `.roady/` (`mcp__roady__roady_get_plan`), taken from the
+   public GitHub issues, and pick a ready one whose dependencies are satisfied.
 2. Branch from `main`: `git checkout -b feat/<short-name>`.
 3. Follow TDD: write a failing test, make it pass, refactor.
 4. Keep commits atomic. Use [Conventional Commits](https://www.conventionalcommits.org/):
