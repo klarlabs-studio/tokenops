@@ -49,8 +49,8 @@ func SourceHealthOf(reports []SourceReport) SourceHealth {
 }
 
 // UnansweredSourceNextAction is the remedy for a reader that fails
-// without being refused.
-const UnansweredSourceNextAction = "run 'tokenops vendor-usage status' to see what a failing source last answered; its sign-in was not refused"
+// without an identified refusal; an older daemon does not say which it was.
+const UnansweredSourceNextAction = "run 'tokenops vendor-usage status' to see what a failing source last answered"
 
 // FailingSourceNextAction is the remedy for a reader that is refused: the
 // vendor turned its sign-in or key away, which no restart fixes.
