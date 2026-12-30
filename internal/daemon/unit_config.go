@@ -25,6 +25,10 @@ func UnitReads(kind UnitKind, path string) string {
 // file is gone, and "" otherwise, also when the unit cannot be read or
 // names no absolute path. A supervisor cannot start such a unit again.
 func UnitMissingBinary(kind UnitKind, path string) string {
+	// Only a file is read: reading a pipe would wait for a writer.
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
 	body, err := os.ReadFile(path) //nolint:gosec // the operator's own unit file
 	if err != nil {
 		return ""

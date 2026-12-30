@@ -103,3 +103,22 @@ func TestStatusOfARemoteDaemonKeepsItsOwnNextAction(t *testing.T) {
 		t.Errorf("a remote daemon was told about the local unit:\n%s", out)
 	}
 }
+
+// An older tokenops must not point a newer daemon's unit at itself.
+func TestStatusOfANewerDaemonDoesNotAskForAReinstall(t *testing.T) {
+	newReconcileFixture(t, "0.128.2", "0.129.0")
+	kind, err := daemon.ParseUnitKind("auto")
+	if err != nil {
+		t.Skip(err)
+	}
+	home, _ := os.UserHomeDir()
+	writeUnitStarting(t, daemon.DefaultUnitPath(kind, home), filepath.Join(t.TempDir(), "gone", "tokenops"))
+
+	out, err := executeRoot(t, "status", "--json")
+	if err != nil {
+		t.Fatalf("status: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "tokenops daemon install") {
+		t.Errorf("a newer daemon's unit would be re-pointed at the older tokenops:\n%s", out)
+	}
+}
