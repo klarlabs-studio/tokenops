@@ -35,17 +35,30 @@ func UnitMissingBinary(kind UnitKind, path string) string {
 	var args []string
 	switch kind {
 	case UnitLaunchd:
-		args, _ = launchdCommand(string(body))
+		var program string
+		args, _, program = launchdCommand(string(body))
+		// launchd runs Program when it is set; the arguments are its argv.
+		if program != "" {
+			args = []string{program}
+		}
 	case UnitSystemd:
 		args, _ = systemdCommand(string(body) + "\n" + dropIns(path))
 	}
-	if len(args) == 0 || !filepath.IsAbs(args[0]) {
+	if len(args) == 0 {
 		return ""
 	}
-	if _, err := os.Stat(args[0]); !errors.Is(err, fs.ErrNotExist) {
+	bin := args[0]
+	if kind == UnitSystemd {
+		// The prefixes change how systemd runs the command, not which.
+		bin = strings.TrimLeft(bin, "-@:+!|")
+	}
+	if !filepath.IsAbs(bin) {
 		return ""
 	}
-	return args[0]
+	if _, err := os.Stat(bin); !errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	return bin
 }
 
 // maxUnitBytes is far more than a unit file holds.
@@ -109,7 +122,7 @@ func UnitConfigPath(kind UnitKind, body string) string {
 	var env map[string]string
 	switch kind {
 	case UnitLaunchd:
-		args, env = launchdCommand(body)
+		args, env, _ = launchdCommand(body)
 	case UnitSystemd:
 		args, env = systemdCommand(body)
 	}
@@ -130,7 +143,7 @@ func UnitConfigPath(kind UnitKind, body string) string {
 
 // launchdCommand reads the program arguments and the environment out of a
 // LaunchAgent plist.
-func launchdCommand(body string) (args []string, env map[string]string) {
+func launchdCommand(body string) (args []string, env map[string]string, program string) {
 	env = map[string]string{}
 	dec := xml.NewDecoder(strings.NewReader(body))
 	// key is the last key of the job's own dictionary, section the value
@@ -140,7 +153,7 @@ func launchdCommand(body string) (args []string, env map[string]string) {
 	for {
 		tok, err := dec.Token()
 		if err != nil {
-			return args, env
+			return args, env, program
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -164,6 +177,10 @@ func launchdCommand(body string) (args []string, env map[string]string) {
 				}
 			case "string":
 				switch section {
+				case "":
+					if key == "Program" {
+						program = text.String()
+					}
 				case "ProgramArguments":
 					args = append(args, text.String())
 				case "EnvironmentVariables":
@@ -182,8 +199,17 @@ func launchdCommand(body string) (args []string, env map[string]string) {
 // systemd unit.
 func systemdCommand(body string) (args []string, env map[string]string) {
 	env = map[string]string{}
+	section := ""
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			section = line
+			continue
+		}
+		// A command or environment outside [Service] is ignored.
+		if section != "" && section != "[Service]" {
+			continue
+		}
 		// systemd ignores spaces around the sign.
 		if key, rest, ok := strings.Cut(line, "="); ok && strings.TrimSpace(key) == "ExecStart" {
 			args = systemdWords(strings.TrimSpace(rest), true)

@@ -84,3 +84,31 @@ func TestUnitMissingBinaryFollowsADropIn(t *testing.T) {
 		t.Errorf("UnitMissingBinary = %q, want the drop-in's", got)
 	}
 }
+
+// What the supervisor runs is what is judged: launchd's Program over the
+// first argument, systemd's path without its prefixes, and only the
+// ExecStart of [Service].
+func TestUnitMissingBinaryJudgesWhatTheSupervisorRuns(t *testing.T) {
+	dir := t.TempDir()
+	here := filepath.Join(dir, "tokenops")
+	if err := os.WriteFile(here, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		kind UnitKind
+		body string
+	}{
+		"launchd Program": {UnitLaunchd, `<plist><dict><key>Program</key><string>/gone/tokenops</string>` +
+			`<key>ProgramArguments</key><array><string>` + here + `</string></array></dict></plist>`},
+		"systemd prefix":           {UnitSystemd, "[Service]\nExecStart=-/gone/tokenops start\n"},
+		"outside [Service], later": {UnitSystemd, "[Service]\nExecStart=/gone/tokenops start\n[Unit]\nExecStart=" + here + "\n"},
+	} {
+		unit := filepath.Join(t.TempDir(), "unit")
+		if err := os.WriteFile(unit, []byte(tc.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := UnitMissingBinary(tc.kind, unit); got != "/gone/tokenops" {
+			t.Errorf("%s: UnitMissingBinary = %q", name, got)
+		}
+	}
+}
