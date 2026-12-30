@@ -176,6 +176,10 @@ func restartUntilCurrent(ctx context.Context, req Request, p Policy, d Deps, res
 			}
 		}
 		if bin := missingBinary(d); bin != "" {
+			// Before the first restart nothing was touched.
+			if res.Attempts == 0 {
+				return refuse(res, goneReason(bin), "run `"+ReinstallCommand+"`")
+			}
 			res.Outcome, res.Reason, res.NextAction = Failed, goneReason(bin), "run `"+ReinstallCommand+"`"
 			return res
 		}

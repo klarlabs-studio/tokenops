@@ -33,6 +33,9 @@ func UnitMissingBinary(kind UnitKind, path string) string {
 		return ""
 	}
 	var args []string
+	if kind == UnitSystemd && dropInSetsCommand(path) {
+		return ""
+	}
 	switch kind {
 	case UnitLaunchd:
 		args, _ = launchdCommand(string(body))
@@ -47,6 +50,9 @@ func UnitMissingBinary(kind UnitKind, path string) string {
 	}
 	return args[0]
 }
+
+// maxUnitBytes is far more than a unit file holds.
+const maxUnitBytes = 1 << 20
 
 // readFileOnly reads path when it is a file. It is opened without waiting
 // and checked on the open handle, so a pipe in its place, now or swapped in,
@@ -64,7 +70,35 @@ func readFileOnly(path string) ([]byte, error) {
 	if !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a file", path)
 	}
-	return io.ReadAll(f)
+	body, err := io.ReadAll(io.LimitReader(f, maxUnitBytes+1))
+	if err == nil && len(body) > maxUnitBytes {
+		return nil, fmt.Errorf("%s is too large for a unit file", path)
+	}
+	return body, err
+}
+
+// dropInSetsCommand reports whether a drop-in beside the unit at path names
+// the command itself, so the unit file alone does not say what starts.
+func dropInSetsCommand(path string) bool {
+	entries, err := os.ReadDir(path + ".d")
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".conf") {
+			continue
+		}
+		body, err := readFileOnly(filepath.Join(path+".d", e.Name()))
+		if err != nil {
+			continue
+		}
+		for line := range strings.SplitSeq(string(body), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "ExecStart=") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // UnitConfigPath is the config file a daemon started from the unit body

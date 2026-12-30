@@ -281,3 +281,23 @@ func TestFileGuardRoundTrip(t *testing.T) {
 		t.Fatalf("Last = %+v, %v, %v; want %+v", got, ok, err, want)
 	}
 }
+
+// A binary that goes before the first restart is a refusal: nothing ran.
+func TestABinaryGoneBeforeTheFirstRestartIsRefused(t *testing.T) {
+	asked := 0
+	res := Reconcile(context.Background(), Request{Client: "0.129.0", Local: true, Supervised: true},
+		Policy{MaxAttempts: 2}, Deps{
+			Version: func(context.Context) (string, error) { return "0.128.2", nil },
+			MissingBinary: func() string {
+				asked++
+				if asked == 1 {
+					return ""
+				}
+				return "/gone/tokenops"
+			},
+			Restart: func(context.Context) error { t.Error("restarted"); return nil },
+		})
+	if res.Outcome != Refused || res.Attempts != 0 {
+		t.Errorf("result = %+v", res)
+	}
+}
