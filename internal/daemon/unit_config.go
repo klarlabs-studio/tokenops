@@ -2,8 +2,14 @@ package daemon
 
 import (
 	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 
 	"go.klarlabs.de/tokenops/internal/config"
 )
@@ -16,6 +22,96 @@ func UnitReads(kind UnitKind, path string) string {
 		return ""
 	}
 	return UnitConfigPath(kind, string(body))
+}
+
+// UnitMissingBinary is the binary the unit file at path starts when that
+// file is gone, and "" otherwise, also when the unit cannot be read or
+// names no absolute path. A supervisor cannot start such a unit again.
+func UnitMissingBinary(kind UnitKind, path string) string {
+	body, err := readFileOnly(path)
+	if err != nil {
+		return ""
+	}
+	var args []string
+	switch kind {
+	case UnitLaunchd:
+		var program string
+		args, _, program = launchdCommand(string(body))
+		// launchd runs Program when it is set; the arguments are its argv.
+		if program != "" {
+			args = []string{program}
+		}
+	case UnitSystemd:
+		args, _ = systemdCommand(string(body) + "\n" + dropIns(path))
+	}
+	if len(args) == 0 {
+		return ""
+	}
+	bin := args[0]
+	if kind == UnitSystemd {
+		// The prefixes change how systemd runs the command, not which.
+		bin = strings.TrimLeft(bin, "-@:+!|")
+		// A specifier is expanded by systemd; %% is a literal one, which
+		// systemdWords has undone already.
+		if strings.Contains(bin, "%") {
+			return ""
+		}
+	}
+	if !filepath.IsAbs(bin) {
+		return ""
+	}
+	if _, err := os.Stat(bin); !errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	return bin
+}
+
+// maxUnitBytes is far more than a unit file holds.
+const maxUnitBytes = 1 << 20
+
+// readFileOnly reads path when it is a file. It is opened without waiting
+// and checked on the open handle, so a pipe in its place, now or swapped in,
+// is refused instead of blocking until somebody writes.
+func readFileOnly(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // the operator's own unit file
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a file", path)
+	}
+	body, err := io.ReadAll(io.LimitReader(f, maxUnitBytes+1))
+	if err == nil && len(body) > maxUnitBytes {
+		return nil, fmt.Errorf("%s is too large for a unit file", path)
+	}
+	return body, err
+}
+
+// dropIns is the text of the drop-ins beside the unit at path, in the order
+// systemd applies them. The command that starts is the last one named.
+func dropIns(path string) string {
+	entries, err := os.ReadDir(path + ".d") // sorted by name
+	if err != nil {
+		return ""
+	}
+	var all strings.Builder
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".conf") {
+			continue
+		}
+		body, err := readFileOnly(filepath.Join(path+".d", e.Name()))
+		if err != nil {
+			continue
+		}
+		all.Write(body)
+		all.WriteByte('\n')
+	}
+	return all.String()
 }
 
 // UnitConfigPath is the config file a daemon started from the unit body
@@ -31,7 +127,7 @@ func UnitConfigPath(kind UnitKind, body string) string {
 	var env map[string]string
 	switch kind {
 	case UnitLaunchd:
-		args, env = launchdCommand(body)
+		args, env, _ = launchdCommand(body)
 	case UnitSystemd:
 		args, env = systemdCommand(body)
 	}
@@ -52,7 +148,7 @@ func UnitConfigPath(kind UnitKind, body string) string {
 
 // launchdCommand reads the program arguments and the environment out of a
 // LaunchAgent plist.
-func launchdCommand(body string) (args []string, env map[string]string) {
+func launchdCommand(body string) (args []string, env map[string]string, program string) {
 	env = map[string]string{}
 	dec := xml.NewDecoder(strings.NewReader(body))
 	// key is the last key of the job's own dictionary, section the value
@@ -62,7 +158,7 @@ func launchdCommand(body string) (args []string, env map[string]string) {
 	for {
 		tok, err := dec.Token()
 		if err != nil {
-			return args, env
+			return args, env, program
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -86,6 +182,10 @@ func launchdCommand(body string) (args []string, env map[string]string) {
 				}
 			case "string":
 				switch section {
+				case "":
+					if key == "Program" {
+						program = text.String()
+					}
 				case "ProgramArguments":
 					args = append(args, text.String())
 				case "EnvironmentVariables":
@@ -104,10 +204,20 @@ func launchdCommand(body string) (args []string, env map[string]string) {
 // systemd unit.
 func systemdCommand(body string) (args []string, env map[string]string) {
 	env = map[string]string{}
+	section := ""
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
-		if rest, ok := strings.CutPrefix(line, "ExecStart="); ok {
-			args = systemdWords(rest, true)
+		if strings.HasPrefix(line, "[") {
+			section = line
+			continue
+		}
+		// A command or environment outside [Service] is ignored.
+		if section != "" && section != "[Service]" {
+			continue
+		}
+		// systemd ignores spaces around the sign.
+		if key, rest, ok := strings.Cut(line, "="); ok && strings.TrimSpace(key) == "ExecStart" {
+			args = systemdWords(strings.TrimSpace(rest), true)
 		}
 		if rest, ok := strings.CutPrefix(line, "Environment="); ok {
 			for _, word := range systemdWords(rest, false) {

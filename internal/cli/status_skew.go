@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 
+	"go.klarlabs.de/tokenops/internal/daemon"
 	"go.klarlabs.de/tokenops/internal/infra/versionskew"
 	"go.klarlabs.de/tokenops/internal/version"
 )
@@ -49,6 +50,31 @@ func versionSkewOf(ver endpointResult, supervised bool) *statusVersionSkew {
 		s.Warning, s.NextAction = updatingWarning(s.Installed, s.RestartsItself, supervised)
 	}
 	return s
+}
+
+// nameReinstall replaces the next action when the installed unit starts a
+// binary that is gone: restarting it, by hand or by reconcile, would fail.
+func nameReinstall(s *statusVersionSkew) {
+	// A newer daemon's unit is not this older tokenops's to re-point.
+	if s == nil || s.Relation == versionskew.DaemonNewer {
+		return
+	}
+	kind, _, _, unit, err := daemonFlags{kind: "auto"}.resolve()
+	if err != nil {
+		return
+	}
+	if bin := daemon.UnitMissingBinary(kind, unit); bin != "" {
+		if s.Updating && s.RestartsItself {
+			s.RestartsItself = false
+			if s.Warning = s.Skew.Warning(false); s.Warning == "" {
+				s.Warning, _ = updatingWarning(s.Installed, false, true)
+			}
+		}
+		s.NextAction = "run `" + versionskew.ReinstallCommand + "`: the unit starts " + bin + ", which is no longer there"
+		if s.Warning == "" {
+			s.Warning = "the daemon's unit cannot start it again"
+		}
+	}
 }
 
 // updatingWarning is the daemon's own "an install replaced me" report.

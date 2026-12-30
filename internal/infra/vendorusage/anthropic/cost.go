@@ -106,7 +106,7 @@ func getCost(hc *http.Client, req *http.Request, into any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("anthropic admin: cost_report: %s", errbody.Status(resp.StatusCode, errbody.Read(resp.Body)))
+		return fmt.Errorf("anthropic admin: cost_report: %w", errbody.Error(resp.StatusCode, errbody.Read(resp.Body)))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
 		return fmt.Errorf("anthropic admin: decode cost_report: %w", err)

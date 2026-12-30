@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -260,10 +259,7 @@ func newReadGuardHookCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			m := readguard.ParseMode(mode)
-			exe := "tokenops"
-			if p, err := os.Executable(); err == nil {
-				exe = p
-			}
+			exe := selfExe()
 			entry := map[string]any{
 				"type":    "command",
 				"command": exe,

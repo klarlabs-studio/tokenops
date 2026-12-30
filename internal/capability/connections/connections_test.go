@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -89,5 +90,34 @@ func TestCompute(t *testing.T) {
 	}
 	if d := Detected(got); len(d) != 1 || d[0].Provider != "cursor" {
 		t.Errorf("Detected = %+v, want cursor alone", d)
+	}
+}
+
+// A reader that got no answer in time is not reconnected: signing in again
+// changes nothing about a timeout. A refused one still is.
+func TestATimeoutOffersNoReconnect(t *testing.T) {
+	for _, tc := range []struct {
+		failure freshness.Failure
+		action  bool
+		problem string
+	}{
+		{freshness.FailureTimeout, false, "did not answer in time"},
+		{freshness.FailureRefused, true, "401 Unauthorized"},
+	} {
+		var cfg config.Config
+		cfg.VendorUsage.GitHubCopilot.Enabled = true
+		got := Compute(Inputs{Config: &cfg, Now: now,
+			Turns: map[string]plans.ProviderTurns{"github": {Turns: 3, LastAt: now.Add(-time.Hour)}},
+			Health: []freshness.Report{{Tag: "github-copilot", State: freshness.StateFailing,
+				LastError: "401 Unauthorized", Failure: tc.failure}}})
+		if len(got) != 1 || got[0].State != Failing {
+			t.Fatalf("%s: connections = %+v", tc.failure, got)
+		}
+		if (got[0].Action != nil) != tc.action {
+			t.Errorf("%s: action = %+v, want one: %v", tc.failure, got[0].Action, tc.action)
+		}
+		if !strings.Contains(got[0].Problem, tc.problem) {
+			t.Errorf("%s: problem = %q, want %q in it", tc.failure, got[0].Problem, tc.problem)
+		}
 	}
 }

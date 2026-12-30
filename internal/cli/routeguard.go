@@ -330,10 +330,7 @@ func newRouteGuardHookCmd() *cobra.Command {
 		Short: "Print the settings.json block to wire route-guard into Claude Code",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			exe := "tokenops"
-			if p, err := os.Executable(); err == nil {
-				exe = p
-			}
+			exe := selfExe()
 			block := map[string]any{
 				"hooks": map[string]any{
 					"UserPromptSubmit": []any{

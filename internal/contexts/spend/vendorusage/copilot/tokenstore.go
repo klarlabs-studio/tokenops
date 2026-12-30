@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // appsEntry is one record in ~/.config/github-copilot/apps.json (or
@@ -37,7 +39,7 @@ var ErrNoToken = errors.New("copilot: no oauth token found in apps.json / hosts.
 // or rotated. The poller does not send a refused token again; it looks
 // for the token again on each poll and reads with a new one once the
 // operator has signed in again.
-var ErrUnauthorized = errors.New("copilot: GitHub refused the token; sign in to Copilot again")
+var ErrUnauthorized = freshness.NewRefusal("copilot: GitHub refused the token; sign in to Copilot again")
 
 // DefaultTokenPaths returns the candidate locations Copilot writes
 // its credentials to. Newer versions of the CLI / IDE plugins use

@@ -29,6 +29,7 @@ func newStatuslineInstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			exe = settledPath(exe)
 			if err := installStatusline(cmd.OutOrStdout(), resolveSettingsPath(settingsPath), exe); err != nil {
 				return err
 			}

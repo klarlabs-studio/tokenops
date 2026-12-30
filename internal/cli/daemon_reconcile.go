@@ -49,8 +49,9 @@ func reconcileDaemon(ctx context.Context, t reconcileTarget, automatic bool) ver
 		Automatic:  automatic,
 	}
 	deps := versionskew.Deps{
-		Version: func(ctx context.Context) (string, error) { return fetchDaemonVersion(ctx, t.Base) },
-		Restart: func(context.Context) error { return restartUnit(t.Kind, t.Unit) },
+		Version:       func(ctx context.Context) (string, error) { return fetchDaemonVersion(ctx, t.Base) },
+		MissingBinary: func() string { return daemon.UnitMissingBinary(t.Kind, t.Unit) },
+		Restart:       func(context.Context) error { return restartUnit(t.Kind, t.Unit) },
 		WaitReady: func(ctx context.Context) error {
 			_, err := awaitDaemonHealth(ctx, t.Base, daemonStartTimeout)
 			return err

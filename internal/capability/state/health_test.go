@@ -45,7 +45,7 @@ func TestSourceWarnings(t *testing.T) {
 		{Tag: "claude-code-jsonl", State: freshness.StateHealthy, Severity: freshness.SeverityOK},
 		{Tag: "gemini-cli", State: freshness.StateIdle, Severity: freshness.SeverityOK},
 		{Tag: "codex-jsonl", State: freshness.StateStale, Severity: freshness.SeverityWarning, NeverSeen: true, Window: 48 * time.Hour},
-		{Tag: "cursor-web", State: freshness.StateFailing, Severity: freshness.SeverityWarning, LastError: "cursor: 401 unauthorized"},
+		{Tag: "cursor-web", State: freshness.StateFailing, Severity: freshness.SeverityWarning, LastError: "cursor: 401 unauthorized", Failure: freshness.FailureRefused},
 		{Tag: "github-copilot", State: freshness.StateFailing, Severity: freshness.SeverityDegraded, ReaderStopped: true, LastError: "panic: boom"},
 	}
 	got := SourceWarnings(reports)

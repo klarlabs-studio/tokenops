@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/claudeusagemeter"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // Credentials is the part of Claude Code's sign-in this source uses.
@@ -45,9 +47,9 @@ const profileScope = "user:profile"
 
 var (
 	// ErrNotSignedIn means Claude Code holds no claude.ai sign-in here.
-	ErrNotSignedIn = errors.New("claude-code-oauth: Claude Code is not signed in to a Claude plan on this machine")
+	ErrNotSignedIn = freshness.NewRefusal("claude-code-oauth: Claude Code is not signed in to a Claude plan on this machine")
 	// ErrNoUsageScope means the token cannot read usage.
-	ErrNoUsageScope = errors.New("claude-code-oauth: Claude Code's token lacks the user:profile scope (a `claude setup-token` token cannot read usage); sign in with `claude` instead")
+	ErrNoUsageScope = freshness.NewRefusal("claude-code-oauth: Claude Code's token lacks the user:profile scope (a `claude setup-token` token cannot read usage); sign in with `claude` instead")
 	// ErrKeychainDenied means macOS refused, or the operator declined,
 	// the Keychain read.
 	ErrKeychainDenied = errors.New("claude-code-oauth: macOS declined the Keychain read of Claude Code's sign-in")
@@ -85,7 +87,7 @@ func Parse(raw []byte) (Credentials, error) {
 
 // ErrExpired means Anthropic refused the token: Claude Code renews it the
 // next time it runs.
-var ErrExpired = errors.New("claude-code-oauth: Claude Code's sign-in has expired; it renews it the next time it runs — open Claude Code, or run `claude`")
+var ErrExpired = freshness.NewRefusal("claude-code-oauth: Claude Code's sign-in has expired; it renews it the next time it runs — open Claude Code, or run `claude`")
 
 // RateLimitedError carries when the endpoint may be asked again.
 type RateLimitedError struct{ Until time.Time }

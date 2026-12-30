@@ -224,7 +224,7 @@ func getSpendLimits(hc *http.Client, req *http.Request, into any) error {
 		return fmt.Errorf("anthropic spend limits: %w: %s", ErrSpendLimitsScope, errbody.Status(resp.StatusCode, errbody.Read(resp.Body)))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("anthropic spend limits: %s", errbody.Status(resp.StatusCode, errbody.Read(resp.Body)))
+		return fmt.Errorf("anthropic spend limits: %w", errbody.Error(resp.StatusCode, errbody.Read(resp.Body)))
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(into); err != nil {
 		return fmt.Errorf("anthropic spend limits: decode: %w", err)

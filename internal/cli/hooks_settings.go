@@ -13,11 +13,41 @@ import (
 	"go.klarlabs.de/tokenops/internal/infra/jsonfile"
 )
 
+// selfExe is the path to write into a unit or a hook so it starts this
+// tokenops, also after the next upgrade.
 func selfExe() string {
 	if p, err := os.Executable(); err == nil {
-		return p
+		return settledPath(p)
 	}
 	return "tokenops"
+}
+
+// settledPath is Homebrew's bin link for a binary inside its Caskroom or
+// Cellar, when that link points at it; any other path is returned as is.
+// Linux reports the running binary with every link resolved, so without
+// this a unit names one version, which the next upgrade deletes.
+func settledPath(path string) string {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return path
+	}
+	dir := filepath.Dir(real)
+	var prefix string
+	switch {
+	case filepath.Base(filepath.Dir(filepath.Dir(dir))) == "Caskroom":
+		// <prefix>/Caskroom/<name>/<version>/<file>
+		prefix = filepath.Dir(filepath.Dir(filepath.Dir(dir)))
+	case filepath.Base(dir) == "bin" && filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(dir)))) == "Cellar":
+		// <prefix>/Cellar/<name>/<version>/bin/<file>
+		prefix = filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(dir))))
+	default:
+		return path
+	}
+	link := filepath.Join(prefix, "bin", filepath.Base(real))
+	if target, err := filepath.EvalSymlinks(link); err != nil || target != real {
+		return path
+	}
+	return link
 }
 
 // loadSettings reads and decodes settings.json. A missing file yields an empty

@@ -11,6 +11,7 @@
 package errbody
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -18,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"go.klarlabs.de/tokenops/internal/contexts/security/redaction"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // MaxReadBytes bounds how much of an error body Read buffers.
@@ -62,6 +65,17 @@ func Status(status int, body []byte) string {
 		s += ": " + sn
 	}
 	return s
+}
+
+// Error is Status as an error; a 401 is marked as a refusal, so a reader's health names the sign-in or key.
+func Error(status int, body []byte) error {
+	err := errors.New(Status(status, body))
+	// Not 403, which also answers a rate limit or an access policy, nor
+	// 407, which is a proxy asking for its own sign-in.
+	if status == http.StatusUnauthorized {
+		return freshness.Refusal(err)
+	}
+	return err
 }
 
 func refusal(status int) bool {

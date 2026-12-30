@@ -232,3 +232,20 @@ func TestInstalledOfNamesTheVersionWaiting(t *testing.T) {
 		})
 	}
 }
+
+// /version promises a restart only when there is something to restart onto.
+func TestRestartsOntoNeedsTheBinary(t *testing.T) {
+	gone := selfexe.Drift{OutOfDate: true, Running: "/gone/1.0.0/tokenops"}
+	moved := selfexe.Drift{OutOfDate: true, Running: "/gone/1.0.0/tokenops", Installed: "/new/tokenops"}
+	w := &driftWatch{supervised: true, exists: func(p string) bool { return p == "/new/tokenops" }}
+	if w.restartsOnto(gone) {
+		t.Error("promises a restart onto a binary that is not there")
+	}
+	if !w.restartsOnto(moved) {
+		t.Error("no restart onto the installed binary")
+	}
+	w.supervised = false
+	if w.restartsOnto(moved) {
+		t.Error("a foreground daemon promises a restart")
+	}
+}

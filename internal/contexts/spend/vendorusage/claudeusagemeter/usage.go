@@ -37,6 +37,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // UsageClient reads claude.ai's organizations and their usage. The HTTP
@@ -445,7 +447,7 @@ var ErrForbidden = errors.New("claude-usage-meter: claude.ai refused this reques
 // Surfaced separately so the daemon can log a distinct WARN telling
 // the operator to re-paste rather than burying the 401 in generic
 // http error noise.
-var ErrUnauthorized = errors.New("claude-usage-meter: claude.ai refused the session — it has expired; sign in to claude.ai in your browser, or run `tokenops vendor-usage setup claude-subscription`")
+var ErrUnauthorized = freshness.NewRefusal("claude-usage-meter: claude.ai refused the session — it has expired; sign in to claude.ai in your browser, or run `tokenops vendor-usage setup claude-subscription`")
 
 // ParseUsage reads a usage snapshot in the shape claude.ai's /usage and
 // Anthropic's OAuth usage endpoint share, dropping blocks it cannot read

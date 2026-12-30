@@ -13,6 +13,8 @@ import (
 
 	usage "go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/copilot"
 	"go.klarlabs.de/tokenops/internal/infra/keychain"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // The Copilot CLI looks for its credential in this order (docs.github.com,
@@ -227,7 +229,7 @@ func (g GHSource) Token(ctx context.Context) (string, error) {
 	case tok == "":
 		return "", usage.ErrNoToken
 	case strings.HasPrefix(tok, classicPrefix):
-		return "", errors.New("the GitHub CLI is signed in with a classic personal access token, which Copilot does not accept; run gh auth login")
+		return "", freshness.NewRefusal("the GitHub CLI is signed in with a classic personal access token, which Copilot does not accept; run gh auth login")
 	}
 	return tok, nil
 }

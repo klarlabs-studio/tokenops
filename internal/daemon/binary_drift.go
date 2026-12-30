@@ -155,6 +155,18 @@ func (w *driftWatch) once(step driftStep, verdict driftVerdict) driftStep {
 	return step
 }
 
+// restartsOnto reports whether the daemon will restart itself onto what d
+// found: it is supervised and the binary it would move to is there. A unit
+// that names one version's directory has nothing to move to once an upgrade
+// deletes it.
+func (w *driftWatch) restartsOnto(d selfexe.Drift) bool {
+	target := d.Installed
+	if target == "" {
+		target = d.Running
+	}
+	return w.supervised && w.exists(target)
+}
+
 // installedOf is what /version says about a check: nothing while the
 // binary is current; otherwise that an upgrade waits, with the version
 // installed when Homebrew's path names it.
@@ -191,7 +203,7 @@ func watchBinaryDrift(ctx context.Context, check func() selfexe.Drift, w *driftW
 			logger.Warn("tokenops was replaced by an install while this daemon runs the old binary; restart it to run the new one",
 				"running", step.Running, "running_version", version.Version, "installed", step.Target)
 		case driftUnavailable:
-			logger.Warn("tokenops was replaced, but the installed binary is not there yet; staying up and checking again",
+			logger.Warn("tokenops was replaced, but the installed binary is not there yet; staying up and checking again. If this stays, the unit names a removed version: run `tokenops daemon install`",
 				"running", step.Running, "running_version", version.Version, "installed", step.Target)
 		case driftRestart:
 			logger.Info("tokenops was replaced by an install; stopping so the supervisor starts the installed binary",

@@ -19,6 +19,8 @@ import (
 
 	usage "go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/cursor"
 	"go.klarlabs.de/tokenops/internal/infra/vendorusage/errbody"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // Client reads one account's usage. Cookie + UserID must both be set;
@@ -46,7 +48,7 @@ func NewClient(cookie, userID string) *Client {
 
 // errRefused is a 401 or 403: the session is not accepted, and no other
 // endpoint will accept it either.
-var errRefused = errors.New("cursor: the session was refused")
+var errRefused = freshness.NewRefusal("cursor: the session was refused")
 
 // statusError is a non-2xx answer other than a refusal.
 type statusError struct{ msg string }

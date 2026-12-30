@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"go.klarlabs.de/tokenops/internal/daemon"
+	"go.klarlabs.de/tokenops/internal/infra/versionskew"
 )
 
 func newDaemonCmd(rf *rootFlags) *cobra.Command {
@@ -338,8 +339,12 @@ func newDaemonRestartCmd(rf *rootFlags) *cobra.Command {
 				}
 				return serr
 			}
+			if bin := daemon.UnitMissingBinary(kind, path); bin != "" {
+				return fmt.Errorf("the unit starts %s, which is no longer there, so a restart would stop the daemon "+
+					"and start nothing; run `%s`", bin, versionskew.ReinstallCommand)
+			}
 			progress := startActivity(cmd.ErrOrStderr(), "Restarting "+daemon.LaunchdLabel)
-			if err := daemon.RestartUnit(kind, path); err != nil {
+			if err := restartUnit(kind, path); err != nil {
 				progress.failure("Daemon restart failed")
 				return err
 			}

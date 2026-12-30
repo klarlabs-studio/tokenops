@@ -273,10 +273,7 @@ func newCoachHookHookCmd() *cobra.Command {
 		Short: "Print the settings.json block to wire coach-hook into Claude Code",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			exe := "tokenops"
-			if p, err := os.Executable(); err == nil {
-				exe = p
-			}
+			exe := selfExe()
 			block := map[string]any{
 				"hooks": map[string]any{
 					"Stop": []any{

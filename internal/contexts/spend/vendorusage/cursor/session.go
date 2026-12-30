@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // Errors SessionCookie returns. None of them carries the token.
@@ -18,7 +20,7 @@ var (
 	// ErrNoExpiry is a sign-in that states no expiry, so it cannot be told apart from a stale one.
 	ErrNoExpiry = errors.New("cursor: the sign-in states no expiry")
 	// ErrSignInExpired is a sign-in Cursor no longer accepts: it has expired.
-	ErrSignInExpired = errors.New("cursor: the sign-in has expired; sign in to Cursor again")
+	ErrSignInExpired = freshness.NewRefusal("cursor: the sign-in has expired; sign in to Cursor again")
 	// ErrEncrypted is a sign-in Cursor keeps encrypted at rest (Cursor 3.27 and
 	// later, keyed by the "Cursor Safe Storage" Keychain item). TokenOps does not
 	// decrypt it, because that would read a second Keychain item.

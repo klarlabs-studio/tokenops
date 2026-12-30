@@ -18,6 +18,8 @@ import (
 	"io"
 	"sort"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // Window is one rate-limit window as Codex reports it.
@@ -89,7 +91,7 @@ const DefaultLimitID = "codex"
 
 // ErrNotSignedIn means Codex answered without a plan: an API-key login or
 // none at all.
-var ErrNotSignedIn = errors.New("codex-app-server: Codex reports no plan windows; it is not signed in with ChatGPT")
+var ErrNotSignedIn = freshness.NewRefusal("codex-app-server: Codex reports no plan windows; it is not signed in with ChatGPT")
 
 // rpcTimeout bounds one conversation with the app server.
 const rpcTimeout = 20 * time.Second
@@ -224,11 +226,15 @@ func await(ctx context.Context, lines *bufio.Scanner, id int) (json.RawMessage, 
 		}
 		return m.Result, nil
 	}
-	if err := lines.Err(); err != nil {
-		return nil, err
+	// The deadline first: ending the app server also fails the read.
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("codex-app-server: no answer in time: %w", ctx.Err())
 	}
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("codex-app-server: no answer in %s", rpcTimeout)
+		return nil, fmt.Errorf("codex-app-server: stopped before an answer: %w", ctx.Err())
+	}
+	if err := lines.Err(); err != nil {
+		return nil, err
 	}
 	return nil, errors.New("codex-app-server: the app server closed without answering")
 }

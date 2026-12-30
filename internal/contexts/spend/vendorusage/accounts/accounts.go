@@ -19,10 +19,12 @@ import (
 	"time"
 
 	"go.klarlabs.de/tokenops/pkg/eventschema"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // ErrAuth reports a key the vendor refused.
-var ErrAuth = errors.New("accounts: the key was refused")
+var ErrAuth = freshness.NewRefusal("accounts: the key was refused")
 
 // ErrNotInstalled reports a Keyless reader whose vendor CLI or app is not
 // on this machine: there is nothing to read, and nothing is wrong.

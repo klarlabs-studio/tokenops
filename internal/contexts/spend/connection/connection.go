@@ -73,6 +73,8 @@ type Source struct {
 	Health      string
 	LastEventAt time.Time
 	LastError   string
+	// TimedOut reports that the last attempt got no answer in time.
+	TimedOut bool
 }
 
 // Inputs is what classification reads.
@@ -243,7 +245,8 @@ func classifyOne(d providers.Descriptor, in Inputs, sources map[string]Source) (
 		c.State, c.Source = Failing, ps.failing.Tag
 		c.Problem = problemOf(ps.failing, in.Now)
 		c.Summary = c.Display + " — plan not read: " + c.Problem
-		if a, ok := d.ConnectFor(ps.failing.Tag); ok {
+		// Connecting again changes nothing about an answer that did not come.
+		if a, ok := d.ConnectFor(ps.failing.Tag); ok && !ps.failing.TimedOut {
 			c.Action = actionOf(id, a)
 		}
 	case ps.isSwitched:
@@ -320,6 +323,9 @@ func seenWord(ev []Evidence) string {
 
 // problemOf says what is wrong with a failing source.
 func problemOf(s Source, now time.Time) string {
+	if s.TimedOut {
+		return "it did not answer in time (" + s.LastError + ")"
+	}
 	if s.LastError != "" {
 		return s.LastError
 	}

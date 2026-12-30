@@ -62,7 +62,7 @@ func (c *Client) User(ctx context.Context) (*usage.UserResponse, error) {
 		return nil, fmt.Errorf("copilot user: %w: %s", usage.ErrUnauthorized, errbody.Status(resp.StatusCode, errbody.Read(resp.Body)))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("copilot user: %s", errbody.Status(resp.StatusCode, errbody.Read(resp.Body)))
+		return nil, fmt.Errorf("copilot user: %w", errbody.Error(resp.StatusCode, errbody.Read(resp.Body)))
 	}
 	var u usage.UserResponse
 	if err := json.NewDecoder(resp.Body).Decode(&u); err != nil {
