@@ -136,3 +136,23 @@ func TestAnUnknownLastReadingIsNotNone(t *testing.T) {
 	wantAll(t, only(t, SourceWarnings(reports).Failing),
 		[]string{"no current reading", "not known"}, []string{"no earlier one is on record"})
 }
+
+// With no count of the window, another source may well be reading the plan.
+func TestAnUncountedWindowClaimsNoMissingReading(t *testing.T) {
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	reports := freshness.Assess(freshness.Inputs{
+		Sources: []freshness.Source{
+			{Name: "codex_app_server", Tag: "codex-app-server"},
+			{Name: "codex_jsonl", Tag: "codex-jsonl"},
+		},
+		Polls: map[string]freshness.Poll{"codex-app-server": {
+			LastAttemptAt: now, LastError: context.DeadlineExceeded, LastErrorAt: now, FailingSince: now.Add(-time.Hour),
+		}},
+		EventsUnknown:    true,
+		LastEventUnknown: true,
+		Now:              now,
+		Window:           24 * time.Hour,
+	})
+	wantAll(t, only(t, SourceWarnings(reports).Failing),
+		[]string{"not known"}, []string{"no current reading"})
+}

@@ -228,7 +228,7 @@ func await(ctx context.Context, lines *bufio.Scanner, id int) (json.RawMessage, 
 	}
 	// The deadline first: ending the app server also fails the read.
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("codex-app-server: no answer in %s: %w", rpcTimeout, ctx.Err())
+		return nil, fmt.Errorf("codex-app-server: no answer in time: %w", ctx.Err())
 	}
 	if err := lines.Err(); err != nil {
 		return nil, err

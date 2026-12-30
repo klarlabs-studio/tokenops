@@ -177,7 +177,7 @@ func uncoveredNote(r SourceReport, reports []SourceReport) string {
 		name = display
 	}
 	var newest SourceReport
-	unknown := false
+	unknown, uncounted := false, false
 	for _, other := range reports {
 		p, ok := planProvider(other.Tag)
 		if !ok || p != provider {
@@ -188,6 +188,10 @@ func uncoveredNote(r SourceReport, reports []SourceReport) string {
 		}
 		// Neither a time nor "never": the store did not say.
 		unknown = unknown || (other.LastEventAt.IsZero() && !other.NeverSeen)
+		uncounted = uncounted || (other.Tag != r.Tag && other.EventsUnknown)
+	}
+	if uncounted {
+		return fmt.Sprintf("; whether anything else reads %s's plan windows now is not known", name)
 	}
 	if newest.LastEventAt.IsZero() && unknown {
 		return fmt.Sprintf("; there is no current reading of %s's plan windows, and when they were last read is not known", name)
