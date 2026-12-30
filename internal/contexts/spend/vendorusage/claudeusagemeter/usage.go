@@ -419,7 +419,7 @@ var ErrMissingCookie = errors.New("claude-usage-meter: session_key required (pas
 // moment..." interstitial. It is not a bad session. A refusal the client
 // can tell apart is one of the two errors below, which wrap it; the poller
 // re-reads the browser's cookies for any of them.
-var ErrBotCheck = freshness.NewRefusal("claude-usage-meter: claude.ai's Cloudflare bot check refused this request")
+var ErrBotCheck = errors.New("claude-usage-meter: claude.ai's Cloudflare bot check refused this request")
 
 // ErrChallengeNoClearance is the challenge answering a request that carried
 // no cf_clearance cookie: the browser has not passed the challenge yet, or
@@ -441,7 +441,7 @@ var ErrCloudflareBlocked = errors.New("claude-usage-meter: Cloudflare's firewall
 
 // ErrForbidden is any other 403 from claude.ai: neither a Cloudflare
 // challenge or block, nor an expired session.
-var ErrForbidden = freshness.NewRefusal("claude-usage-meter: claude.ai refused this request (403 Forbidden) — not a Cloudflare challenge or block, and not an expired session")
+var ErrForbidden = errors.New("claude-usage-meter: claude.ai refused this request (403 Forbidden) — not a Cloudflare challenge or block, and not an expired session")
 
 // ErrUnauthorized indicates the cookie has expired or is invalid.
 // Surfaced separately so the daemon can log a distinct WARN telling

@@ -118,3 +118,21 @@ func TestNextActionForATimeoutIsNotASignIn(t *testing.T) {
 		})
 	}
 }
+
+// A store that could not say when a source last read is not a source that
+// never did.
+func TestAnUnknownLastReadingIsNotNone(t *testing.T) {
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	reports := freshness.Assess(freshness.Inputs{
+		Sources: []freshness.Source{{Name: "codex_app_server", Tag: "codex-app-server"}},
+		Polls: map[string]freshness.Poll{"codex-app-server": {
+			LastAttemptAt: now, LastError: context.DeadlineExceeded, LastErrorAt: now, FailingSince: now.Add(-time.Hour),
+		}},
+		EventsInWindow:   map[string]int64{},
+		LastEventUnknown: true,
+		Now:              now,
+		Window:           24 * time.Hour,
+	})
+	wantAll(t, only(t, SourceWarnings(reports).Failing),
+		[]string{"no current reading", "not known"}, []string{"no earlier one is on record"})
+}
