@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -172,6 +173,8 @@ func sessionBudget(ctx context.Context, d PlanDeps) (string, error) {
 		WindowCap:         b.WindowCap,
 		WindowUnit:        "messages",
 		WindowPct:         b.WindowPct,
+		WindowPctSource:   b.WindowPctSource,
+		WindowPctUnknown:  slices.Contains(b.Unknown, "window_pct"),
 		WindowResetsIn:    b.WindowResetsIn,
 		WillHitCapWithin:  b.WillHitCapWithin,
 		RecentRatePerHour: b.RecentRatePerHour,

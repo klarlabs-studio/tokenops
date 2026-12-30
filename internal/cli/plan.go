@@ -409,9 +409,9 @@ func writeHeadroom(cmd *cobra.Command, res headroom.Result, jsonOut bool) error 
 				"  spend:   %.2f / %.2f USD (%.1f%%) — %s%s\n",
 				r.SpendUSD, r.SpendLimitUSD, r.SpendPct, spendSourceLabel(r.SpendSource), spendWhose(r.SpendScopeLabel),
 			)
-		case r.SpendUSD > 0 && r.SpendLimitUnknown:
+		case r.SpendRead() && r.SpendLimitUnknown:
 			fmt.Fprintf(cmd.OutOrStdout(), "  spend:   %.2f USD (limit not read)%s\n", r.SpendUSD, spendWhose(r.SpendScopeLabel))
-		case r.SpendUSD > 0:
+		case r.SpendRead():
 			fmt.Fprintf(cmd.OutOrStdout(), "  spend:   %.2f USD (no limit configured)%s\n", r.SpendUSD, spendWhose(r.SpendScopeLabel))
 		}
 		if r.BalanceUSD != nil {
@@ -591,15 +591,23 @@ func planWindowLines(r headroom.Report) []string {
 			out = append(out, line)
 		}
 	case r.WindowCap > 0:
-		out = append(out, fmt.Sprintf("  window:  %d / %d %s per %s (%s) — resets in %s",
+		out = append(out, fmt.Sprintf("  window:  %d / %d %s per %s (%s)",
 			r.WindowConsumed, r.WindowCap, r.WindowUnit,
-			windowName(r.WindowDuration), leftWords(r.WindowPct, "%.1f"), friendlyDuration(r.WindowResetsIn)))
-	case r.WindowResetsIn != "":
+			windowName(r.WindowDuration), leftWords(r.WindowPct, "%.1f"))+resetsIn(r.WindowResetsIn))
+	case r.WindowRead() || r.WindowResetsIn != "":
 		// The vendor reports a percentage and no cap (Codex's rate limits).
-		out = append(out, fmt.Sprintf("  window:  %s — resets in %s",
-			shareLeftOf(r.WindowPct, "%.1f", windowName(r.WindowDuration)), friendlyDuration(r.WindowResetsIn)))
+		out = append(out, "  window:  "+
+			shareLeftOf(r.WindowPct, "%.1f", windowName(r.WindowDuration))+resetsIn(r.WindowResetsIn))
 	}
 	return out
+}
+
+// resetsIn words when a window resets; nothing when that is not known.
+func resetsIn(d string) string {
+	if d == "" {
+		return ""
+	}
+	return " — resets in " + friendlyDuration(d)
 }
 
 // leftWords words a share used as the share left ("70% left"), or "used

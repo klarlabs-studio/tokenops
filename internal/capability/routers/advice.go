@@ -2,6 +2,7 @@ package routers
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"go.klarlabs.de/tokenops/internal/capability/decide"
@@ -77,6 +78,20 @@ type Advice struct {
 	Authority  string `json:"authority,omitempty"`
 	Executable bool   `json:"executable"`
 	Recorded   bool   `json:"recorded"`
+}
+
+// MarshalJSON sends window_pct whenever the window was read: a measured 0
+// left out read as no reading (#1131).
+func (a Advice) MarshalJSON() ([]byte, error) {
+	type wire Advice
+	out := struct {
+		wire
+		WindowPct *float64 `json:"window_pct,omitempty"`
+	}{wire: wire(a)}
+	if a.WindowKnown || a.WindowPct != 0 {
+		out.WindowPct = &a.WindowPct
+	}
+	return json.Marshal(out)
 }
 
 // Advise decides which model a turn should run on, from the same policy
