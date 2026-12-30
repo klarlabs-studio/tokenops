@@ -51,6 +51,11 @@ func UnitMissingBinary(kind UnitKind, path string) string {
 	if kind == UnitSystemd {
 		// The prefixes change how systemd runs the command, not which.
 		bin = strings.TrimLeft(bin, "-@:+!|")
+		// A specifier is expanded by systemd; %% is a literal one, which
+		// systemdWords has undone already.
+		if strings.Contains(bin, "%") {
+			return ""
+		}
 	}
 	if !filepath.IsAbs(bin) {
 		return ""

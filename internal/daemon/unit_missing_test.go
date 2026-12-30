@@ -112,3 +112,14 @@ func TestUnitMissingBinaryJudgesWhatTheSupervisorRuns(t *testing.T) {
 		}
 	}
 }
+
+// systemd expands specifiers; the literal path says nothing.
+func TestUnitMissingBinaryCannotJudgeASpecifier(t *testing.T) {
+	unit := filepath.Join(t.TempDir(), "unit")
+	if err := os.WriteFile(unit, []byte("[Service]\nExecStart=/home/%u/bin/tokenops start\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := UnitMissingBinary(UnitSystemd, unit); got != "" {
+		t.Errorf("UnitMissingBinary = %q", got)
+	}
+}

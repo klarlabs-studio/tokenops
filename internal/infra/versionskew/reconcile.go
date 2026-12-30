@@ -145,25 +145,31 @@ func Reconcile(ctx context.Context, req Request, p Policy, d Deps) Result {
 	if bin := missingBinary(d); bin != "" {
 		return refuse(res, goneReason(bin), "run `"+ReinstallCommand+"`")
 	}
+	var provisional Attempt
 	if req.Automatic {
 		if reason := blocked(d, before, req.Client, p.Cooldown); reason != "" {
 			return refuse(res, reason, "run `"+ReconcileCommand+"` to try again now")
 		}
 		// Recorded before the restart: a process that dies mid-way must
 		// not leave the next automatic run free to try again.
-		if err := d.Guard.Record(Attempt{From: before, To: req.Client, At: d.Now(), Outcome: Failed}); err != nil {
+		provisional = Attempt{From: before, To: req.Client, At: d.Now(), Outcome: Failed}
+		if err := d.Guard.Record(provisional); err != nil {
 			return refuse(res, fmt.Sprintf("cannot record the automatic attempt, so it is not made: %v", err),
 				"run `"+ReconcileCommand+"`")
 		}
 	}
 	res = restartUntilCurrent(ctx, req, p, d, res)
 	if req.Automatic {
-		done := Attempt{From: before, To: req.Client, At: d.Now(), Outcome: res.Outcome}
-		if res.Attempts == 0 {
-			// Nothing was restarted, so the pair's one try is still open.
-			done = Attempt{}
+		switch {
+		case res.Attempts > 0:
+			_ = d.Guard.Record(Attempt{From: before, To: req.Client, At: d.Now(), Outcome: res.Outcome})
+		default:
+			// Nothing was restarted, so the pair's one try is still open:
+			// take back this run's own record, never another's.
+			if last, ok, err := d.Guard.Last(); err == nil && ok && sameAttempt(last, provisional) {
+				_ = d.Guard.Record(Attempt{})
+			}
 		}
-		_ = d.Guard.Record(done)
 	}
 	return res
 }
@@ -228,6 +234,12 @@ func missingBinary(d Deps) string {
 
 func goneReason(bin string) string {
 	return "the unit starts " + bin + ", which is no longer there, so a restart would stop the daemon and start nothing"
+}
+
+// sameAttempt compares two records; a time read back from the guard's file
+// is the same instant, not the same value.
+func sameAttempt(a, b Attempt) bool {
+	return a.From == b.From && a.To == b.To && a.Outcome == b.Outcome && a.At.Equal(b.At)
 }
 
 // blocked is why an automatic attempt may not run, or "".

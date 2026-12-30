@@ -328,3 +328,50 @@ func TestARefusalWithoutARestartKeepsTheAutomaticTry(t *testing.T) {
 		t.Errorf("blocked: %s", reason)
 	}
 }
+
+// Another run's record of a restart it made is not cleared.
+func TestARunThatRestartedNothingLeavesAnothersRecord(t *testing.T) {
+	guard, asked := &memoryGuard{}, 0
+	other := Attempt{From: "0.128.2", To: "0.129.0", At: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Outcome: Reconciled}
+	Reconcile(context.Background(), Request{Client: "0.129.0", Local: true, Supervised: true, Automatic: true},
+		Policy{MaxAttempts: 2, Cooldown: time.Hour}, Deps{
+			Version: func(context.Context) (string, error) { return "0.128.2", nil },
+			MissingBinary: func() string {
+				asked++
+				if asked == 1 {
+					return ""
+				}
+				guard.last = other // written by a run beside this one
+				return "/gone/tokenops"
+			},
+			Restart: func(context.Context) error { t.Error("restarted"); return nil },
+			Guard:   guard,
+			Now:     time.Now,
+		})
+	if guard.last != other {
+		t.Errorf("record = %+v, want the other run's", guard.last)
+	}
+}
+
+// The real guard keeps its record in a file, where a time read back is the
+// same instant and not the same value.
+func TestARunThatRestartedNothingClearsItsRecordOnDisk(t *testing.T) {
+	guard, asked := FileGuard{Path: filepath.Join(t.TempDir(), "reconcile.json")}, 0
+	Reconcile(context.Background(), Request{Client: "0.129.0", Local: true, Supervised: true, Automatic: true},
+		Policy{MaxAttempts: 2, Cooldown: time.Hour}, Deps{
+			Version: func(context.Context) (string, error) { return "0.128.2", nil },
+			MissingBinary: func() string {
+				asked++
+				if asked == 1 {
+					return ""
+				}
+				return "/gone/tokenops"
+			},
+			Restart: func(context.Context) error { t.Error("restarted"); return nil },
+			Guard:   guard,
+			Now:     time.Now,
+		})
+	if reason := blocked(Deps{Guard: guard, Now: time.Now}, "0.128.2", "0.129.0", time.Hour); reason != "" {
+		t.Errorf("blocked: %s", reason)
+	}
+}
