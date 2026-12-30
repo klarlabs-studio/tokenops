@@ -188,7 +188,7 @@ func uncoveredNote(r SourceReport, reports []SourceReport) string {
 		}
 		// Neither a time nor "never": the store did not say.
 		unknown = unknown || (other.LastEventAt.IsZero() && !other.NeverSeen)
-		uncounted = uncounted || (other.Tag != r.Tag && other.EventsUnknown)
+		uncounted = uncounted || other.EventsUnknown
 	}
 	if uncounted {
 		return fmt.Sprintf("; whether anything else reads %s's plan windows now is not known", name)
