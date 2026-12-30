@@ -3,10 +3,13 @@ package daemon
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"go.klarlabs.de/tokenops/internal/config"
 )
@@ -25,11 +28,7 @@ func UnitReads(kind UnitKind, path string) string {
 // file is gone, and "" otherwise, also when the unit cannot be read or
 // names no absolute path. A supervisor cannot start such a unit again.
 func UnitMissingBinary(kind UnitKind, path string) string {
-	// Only a file is read: reading a pipe would wait for a writer.
-	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
-		return ""
-	}
-	body, err := os.ReadFile(path) //nolint:gosec // the operator's own unit file
+	body, err := readFileOnly(path)
 	if err != nil {
 		return ""
 	}
@@ -47,6 +46,25 @@ func UnitMissingBinary(kind UnitKind, path string) string {
 		return ""
 	}
 	return args[0]
+}
+
+// readFileOnly reads path when it is a file. It is opened without waiting
+// and checked on the open handle, so a pipe in its place, now or swapped in,
+// is refused instead of blocking until somebody writes.
+func readFileOnly(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // the operator's own unit file
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a file", path)
+	}
+	return io.ReadAll(f)
 }
 
 // UnitConfigPath is the config file a daemon started from the unit body

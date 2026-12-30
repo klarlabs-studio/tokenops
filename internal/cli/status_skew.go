@@ -56,7 +56,7 @@ func versionSkewOf(ver endpointResult, supervised bool) *statusVersionSkew {
 // binary that is gone: restarting it, by hand or by reconcile, would fail.
 func nameReinstall(s *statusVersionSkew) {
 	// A newer daemon's unit is not this older tokenops's to re-point.
-	if s == nil || s.Warning == "" || s.Relation == versionskew.DaemonNewer {
+	if s == nil || s.Relation == versionskew.DaemonNewer {
 		return
 	}
 	kind, _, _, unit, err := daemonFlags{kind: "auto"}.resolve()
@@ -71,6 +71,9 @@ func nameReinstall(s *statusVersionSkew) {
 			}
 		}
 		s.NextAction = "run `" + versionskew.ReinstallCommand + "`: the unit starts " + bin + ", which is no longer there"
+		if s.Warning == "" {
+			s.Warning = "the daemon's unit cannot start it again"
+		}
 	}
 }
 

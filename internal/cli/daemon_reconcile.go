@@ -51,7 +51,13 @@ func reconcileDaemon(ctx context.Context, t reconcileTarget, automatic bool) ver
 	req.MissingBinary = daemon.UnitMissingBinary(t.Kind, t.Unit)
 	deps := versionskew.Deps{
 		Version: func(ctx context.Context) (string, error) { return fetchDaemonVersion(ctx, t.Base) },
-		Restart: func(context.Context) error { return restartUnit(t.Kind, t.Unit) },
+		Restart: func(context.Context) error {
+			// Asked before every attempt: an upgrade can delete it meanwhile.
+			if bin := daemon.UnitMissingBinary(t.Kind, t.Unit); bin != "" {
+				return fmt.Errorf("the unit starts %s, which is no longer there; run `%s`", bin, versionskew.ReinstallCommand)
+			}
+			return restartUnit(t.Kind, t.Unit)
+		},
 		WaitReady: func(ctx context.Context) error {
 			_, err := awaitDaemonHealth(ctx, t.Base, daemonStartTimeout)
 			return err

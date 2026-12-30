@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -140,6 +141,46 @@ func TestStatusDoesNotPromiseARestartItCannotMake(t *testing.T) {
 		t.Fatalf("status: %v\n%s", err, out)
 	}
 	if strings.Contains(out, "restarts itself") || !strings.Contains(out, "tokenops daemon install") {
+		t.Errorf("status = %s", out)
+	}
+}
+
+// An upgrade can delete the binary between two restart attempts.
+func TestReconcileStopsWhenTheBinaryGoesBetweenAttempts(t *testing.T) {
+	f := newReconcileFixture(t, "0.129.0", "0.128.2")
+	bin := filepath.Join(t.TempDir(), "tokenops")
+	if err := os.WriteFile(bin, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeUnitStarting(t, f.unit, bin)
+	stubbed := restartUnit
+	restartUnit = func(kind daemon.UnitKind, path string) error {
+		_ = stubbed(kind, path)
+		f.daemon.set("0.128.2")
+		_ = os.Remove(bin)
+		return errors.New("not ready")
+	}
+	out, err := executeRoot(t, "daemon", "reconcile", "--path", f.unit)
+	if err == nil || f.restarts != 1 {
+		t.Fatalf("err %v after %d restarts, want 1\n%s", err, f.restarts, out)
+	}
+}
+
+// A unit that cannot start again is said even while the daemon runs well.
+func TestStatusNamesAGoneUnitBinaryWhenVersionsMatch(t *testing.T) {
+	newReconcileFixture(t, "0.129.0", "0.129.0")
+	kind, err := daemon.ParseUnitKind("auto")
+	if err != nil {
+		t.Skip(err)
+	}
+	home, _ := os.UserHomeDir()
+	writeUnitStarting(t, daemon.DefaultUnitPath(kind, home), filepath.Join(t.TempDir(), "gone", "tokenops"))
+
+	out, err := executeRoot(t, "status", "--json")
+	if err != nil {
+		t.Fatalf("status: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "tokenops daemon install") {
 		t.Errorf("status = %s", out)
 	}
 }
