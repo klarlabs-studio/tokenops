@@ -100,6 +100,7 @@ func sourcesOf(cfg config.Config, health []freshness.Report) []connection.Source
 		src := connection.Source{Tag: s.Tag, Switched: switched(cfg, s, switches[s.Tag])}
 		if r, ok := byTag[s.Tag]; ok {
 			src.Health, src.LastEventAt, src.LastError = string(r.State), r.LastEventAt, r.LastError
+			src.TimedOut = r.Failure == freshness.FailureTimeout
 		}
 		out = append(out, src)
 	}

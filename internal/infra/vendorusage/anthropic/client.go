@@ -105,7 +105,7 @@ func (c *AdminClient) MessagesUsage(ctx context.Context, req usage.MessagesUsage
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("anthropic admin: usage_report/messages: %s", errbody.Status(resp.StatusCode, errbody.Read(resp.Body)))
+		return nil, fmt.Errorf("anthropic admin: usage_report/messages: %w", errbody.Error(resp.StatusCode, errbody.Read(resp.Body)))
 	}
 	var decoded usage.MessagesUsageResponse
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {

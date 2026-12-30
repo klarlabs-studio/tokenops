@@ -83,14 +83,14 @@ func TestDataSourcesSaysWhenHealthIsUnknown(t *testing.T) {
 // an operator to restart a healthy daemon over a revoked key is the advice
 // this replaces.
 func TestComputeStatusFailingSources(t *testing.T) {
-	st := ComputeStatus(StatusInputs{Ready: true, Failing: []string{"cursor-web is refused"}})
+	st := ComputeStatus(StatusInputs{Ready: true, Failing: []string{"cursor-web is refused"}, Refused: true})
 	if st.State != Degraded || len(st.Warnings) != 1 {
 		t.Fatalf("status = %+v", st)
 	}
 	if !contains(st.NextActions, FailingSourceNextAction) || contains(st.NextActions, config.StaleIngestionNextAction) {
 		t.Errorf("next actions %q", st.NextActions)
 	}
-	st = ComputeStatus(StatusInputs{Ready: true, Stale: []string{"quiet"}, Failing: []string{"refused"}})
+	st = ComputeStatus(StatusInputs{Ready: true, Stale: []string{"quiet"}, Failing: []string{"refused"}, Refused: true})
 	if strings.Join(st.Warnings, "|") != "refused|quiet" {
 		t.Errorf("warnings %q, want the refused source first", st.Warnings)
 	}

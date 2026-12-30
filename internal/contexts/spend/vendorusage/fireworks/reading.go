@@ -28,6 +28,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // Reader reads the best reading for this operator: their own cap on a
@@ -43,7 +45,7 @@ var ErrNoKey = errors.New("fireworks: no API key on this machine")
 
 var (
 	// ErrAuth reports a key Fireworks refused.
-	ErrAuth = errors.New("fireworks: the API key was refused")
+	ErrAuth = freshness.NewRefusal("fireworks: the API key was refused")
 	// ErrNotFound reports a resource the account does not have.
 	ErrNotFound = errors.New("fireworks: not found")
 	// ErrNoUserMatch reports that no single member of the account has the

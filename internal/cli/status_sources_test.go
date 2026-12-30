@@ -40,7 +40,7 @@ func TestStatusStaleWarningsPreferDaemonHealth(t *testing.T) {
 
 	refused := func(string) (mcp.DaemonSources, error) {
 		return mcp.DaemonSources{Sources: []state.SourceReport{
-			{Tag: "gemini-cli", State: freshness.StateFailing, Severity: freshness.SeverityWarning, LastError: "401"},
+			{Tag: "gemini-cli", State: freshness.StateFailing, Severity: freshness.SeverityWarning, LastError: "401", Failure: freshness.FailureRefused},
 		}}, nil
 	}
 	got, _ := statusStaleWarnings(context.Background(), nil, cfg, "http://127.0.0.1:1", refused)

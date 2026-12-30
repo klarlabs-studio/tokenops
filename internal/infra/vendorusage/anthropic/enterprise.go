@@ -153,7 +153,7 @@ func getAnalytics(hc *http.Client, req *http.Request, into any) error {
 		if resp.StatusCode == http.StatusBadRequest && strings.Contains(strings.ToLower(string(body)), "available") {
 			return fmt.Errorf("anthropic analytics: %w: %s", usage.ErrDayNotAvailable, errbody.Status(resp.StatusCode, body))
 		}
-		return fmt.Errorf("anthropic analytics: users: %s", errbody.Status(resp.StatusCode, body))
+		return fmt.Errorf("anthropic analytics: users: %w", errbody.Error(resp.StatusCode, body))
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(into); err != nil {
 		return fmt.Errorf("anthropic analytics: decode users: %w", err)

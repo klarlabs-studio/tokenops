@@ -3,7 +3,6 @@ package anthropic
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +11,8 @@ import (
 	"time"
 
 	"go.klarlabs.de/tokenops/internal/infra/vendorusage/errbody"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // The Spend Limits API (https://platform.claude.com/docs/en/manage-claude/spend-limits-api)
@@ -21,7 +22,7 @@ import (
 // API, created with the read:spend_limits scope. TokenOps only reads it.
 
 // ErrSpendLimitsScope is a key without read:spend_limits.
-var ErrSpendLimitsScope = errors.New("the Claude Enterprise key lacks the read:spend_limits scope")
+var ErrSpendLimitsScope = freshness.NewRefusal("the Claude Enterprise key lacks the read:spend_limits scope")
 
 // spendLimitPages bounds the pages followed: a page holds up to 1000
 // members.
@@ -224,7 +225,7 @@ func getSpendLimits(hc *http.Client, req *http.Request, into any) error {
 		return fmt.Errorf("anthropic spend limits: %w: %s", ErrSpendLimitsScope, errbody.Status(resp.StatusCode, errbody.Read(resp.Body)))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("anthropic spend limits: %s", errbody.Status(resp.StatusCode, errbody.Read(resp.Body)))
+		return fmt.Errorf("anthropic spend limits: %w", errbody.Error(resp.StatusCode, errbody.Read(resp.Body)))
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(into); err != nil {
 		return fmt.Errorf("anthropic spend limits: decode: %w", err)

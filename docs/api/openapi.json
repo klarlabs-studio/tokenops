@@ -3422,6 +3422,9 @@
                           "events_unknown": {
                             "type": "boolean"
                           },
+                          "failure": {
+                            "type": "string"
+                          },
                           "last_error": {
                             "type": "string"
                           },
@@ -8598,6 +8601,9 @@
                           },
                           "events_unknown": {
                             "type": "boolean"
+                          },
+                          "failure": {
+                            "type": "string"
                           },
                           "last_error": {
                             "type": "string"

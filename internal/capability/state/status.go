@@ -37,6 +37,8 @@ type StatusInputs struct {
 	// Failing is one warning per source whose reader is refused or has
 	// stopped. Its remedy is a sign-in or a key, not the daemon.
 	Failing []string
+	// Refused reports that one of the Failing readers was refused.
+	Refused bool
 	// Unread is one warning per quiet source whose remedy is its own
 	// sign-in: the daemon is ingesting other sources, so it degrades the
 	// status without suggesting a restart.
@@ -62,7 +64,7 @@ type StatusInputs struct {
 // ApplySourceWarnings puts each kind of source warning where its remedy
 // is decided.
 func (in *StatusInputs) ApplySourceWarnings(w Warnings) {
-	in.Stale, in.Failing = w.Stale, w.Failing
+	in.Stale, in.Failing, in.Refused = w.Stale, w.Failing, w.Refused
 	in.Unread, in.Covered, in.SourceActions = w.Unread, w.Covered, w.Actions
 }
 
@@ -138,7 +140,11 @@ func ComputeStatus(in StatusInputs) Status {
 			at = 1
 		}
 		warnings = append(warnings[:at], append(append([]string(nil), in.Failing...), warnings[at:]...)...)
-		out.NextActions = append(out.NextActions, FailingSourceNextAction)
+		next := UnansweredSourceNextAction
+		if in.Refused {
+			next = FailingSourceNextAction
+		}
+		out.NextActions = append(out.NextActions, next)
 		degrade()
 	}
 	// A quiet source with its own sign-in degrades coverage, but the

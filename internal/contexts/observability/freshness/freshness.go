@@ -64,8 +64,8 @@ const (
 	// StateStale — quiet while there is data to be had, or while nothing
 	// can confirm otherwise. Something that should be reading is not.
 	StateStale State = "stale"
-	// StateFailing — the reader is alive and being refused. Distinct from
-	// stale because the remedy is a credential, not a restart.
+	// StateFailing — the reader is alive and its attempts fail, or it
+	// stopped. Report.Failure says how: refused, out of time, or other.
 	StateFailing State = "failing"
 )
 
@@ -196,6 +196,9 @@ type Report struct {
 	LastSuccessfulPollAt time.Time `json:"last_successful_poll_at,omitzero"`
 	// LastError is the reader's most recent failure, rendered.
 	LastError string `json:"last_error,omitempty"`
+	// Failure is the kind of LastError; empty when there is none, and
+	// from a daemon that does not say.
+	Failure Failure `json:"failure,omitempty"`
 	// LastErrorAt is when that failure happened.
 	LastErrorAt time.Time `json:"last_error_at,omitzero"`
 	// Notice says why the last reading is degraded, when it is usable.
@@ -287,7 +290,7 @@ func assessOne(s Source, in Inputs, window time.Duration, now time.Time) Report 
 	r.OriginUnknown = hasOrigin && !origin.Known
 
 	if err, stopped := in.Stopped[s.Tag]; stopped && err != nil {
-		r.LastError = err.Error()
+		r.LastError, r.Failure = err.Error(), FailureOf(err)
 		r.ReaderStopped = true
 	}
 
@@ -298,7 +301,7 @@ func assessOne(s Source, in Inputs, window time.Duration, now time.Time) Report 
 		r.LastErrorAt = poll.LastErrorAt
 		r.Notice = poll.Notice
 		if poll.LastError != nil && !r.ReaderStopped {
-			r.LastError = poll.LastError.Error()
+			r.LastError, r.Failure = poll.LastError.Error(), FailureOf(poll.LastError)
 		}
 	}
 

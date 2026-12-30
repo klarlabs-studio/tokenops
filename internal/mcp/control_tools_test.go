@@ -237,7 +237,7 @@ func TestStatusToolUsesDaemonSourceHealth(t *testing.T) {
 	cfg.Providers = map[string]string{"anthropic": "https://api.anthropic.com"}
 	health := []state.SourceReport{
 		{Tag: "gemini-cli", State: freshness.StateIdle, Severity: freshness.SeverityOK},
-		{Tag: "cursor-web", State: freshness.StateFailing, Severity: freshness.SeverityWarning, LastError: "401"},
+		{Tag: "cursor-web", State: freshness.StateFailing, Severity: freshness.SeverityWarning, LastError: "401", Failure: freshness.FailureRefused},
 	}
 	var healthErr error
 	srv := newControlServer(t, ControlDeps{

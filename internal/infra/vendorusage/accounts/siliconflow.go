@@ -11,6 +11,8 @@ import (
 
 	usage "go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/accounts"
 	"go.klarlabs.de/tokenops/pkg/eventschema"
+
+	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 )
 
 // readerSiliconFlow and readerSiliconFlowWeb register the readers
@@ -52,7 +54,7 @@ func (s SiliconFlow) Read(ctx context.Context, key string) (usage.Reading, error
 	err := getJSON(ctx, s.HTTP, base(s.BaseURL, "https://api.siliconflow.com")+"/v1/user/info", key, &resp)
 	var se *statusError
 	if errors.As(err, &se) && se.status == http.StatusGone {
-		return usage.Reading{}, errors.New("accounts: siliconflow: the balance query was refused (check the balance in the SiliconFlow console)")
+		return usage.Reading{}, freshness.NewRefusal("accounts: siliconflow: the balance query was refused (check the balance in the SiliconFlow console)")
 	}
 	if err != nil {
 		return usage.Reading{}, err
@@ -63,7 +65,7 @@ func (s SiliconFlow) Read(ctx context.Context, key string) (usage.Reading, error
 	case *resp.Code == 30014:
 		return usage.Reading{}, fmt.Errorf("%w (SiliconFlow code 30014)", usage.ErrAuth)
 	case *resp.Code == 20092:
-		return usage.Reading{}, errors.New("accounts: siliconflow: the balance query was refused (check the balance in the SiliconFlow console)")
+		return usage.Reading{}, freshness.NewRefusal("accounts: siliconflow: the balance query was refused (check the balance in the SiliconFlow console)")
 	case *resp.Code != 20000 || resp.Status == nil || !*resp.Status || resp.Data == nil:
 		return usage.Reading{}, errors.New("accounts: siliconflow user info: unrecognised answer")
 	}

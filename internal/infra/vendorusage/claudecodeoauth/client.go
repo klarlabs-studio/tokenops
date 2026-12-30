@@ -79,7 +79,7 @@ func (c Client) Usage(ctx context.Context, token string, now time.Time) (*claude
 	}
 	// A short, redacted start of the body is kept so the reason reaches
 	// the log; a refusal's body is dropped.
-	return nil, fmt.Errorf("claude-code-oauth: usage: %s", errbody.Status(resp.StatusCode, body))
+	return nil, fmt.Errorf("claude-code-oauth: usage: %w", errbody.Error(resp.StatusCode, body))
 }
 
 func retryAfter(v string, now time.Time) time.Time {
