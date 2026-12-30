@@ -93,7 +93,8 @@ func dropInSetsCommand(path string) bool {
 			continue
 		}
 		for line := range strings.SplitSeq(string(body), "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "ExecStart=") {
+			// systemd ignores spaces around the sign.
+			if key, _, ok := strings.Cut(line, "="); ok && strings.TrimSpace(key) == "ExecStart" {
 				return true
 			}
 		}

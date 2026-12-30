@@ -49,7 +49,7 @@ func TestUnitMissingBinaryIsSilentWhenItCannotTell(t *testing.T) {
 	}
 	overridden := filepath.Join(t.TempDir(), "tokenops.service")
 	write(t, overridden, unit)
-	write(t, overridden+".d/override.conf", "[Service]\nExecStart=\nExecStart=/opt/tokenops start\n")
+	write(t, overridden+".d/override.conf", "[Service]\nExecStart =\nExecStart = /opt/tokenops start\n")
 	if got := UnitMissingBinary(UnitSystemd, overridden); got != "" {
 		t.Errorf("with a drop-in: %q", got)
 	}
