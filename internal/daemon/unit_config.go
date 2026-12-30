@@ -2,7 +2,10 @@ package daemon
 
 import (
 	"encoding/xml"
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"go.klarlabs.de/tokenops/internal/config"
@@ -16,6 +19,30 @@ func UnitReads(kind UnitKind, path string) string {
 		return ""
 	}
 	return UnitConfigPath(kind, string(body))
+}
+
+// UnitMissingBinary is the binary the unit file at path starts when that
+// file is gone, and "" otherwise, also when the unit cannot be read or
+// names no absolute path. A supervisor cannot start such a unit again.
+func UnitMissingBinary(kind UnitKind, path string) string {
+	body, err := os.ReadFile(path) //nolint:gosec // the operator's own unit file
+	if err != nil {
+		return ""
+	}
+	var args []string
+	switch kind {
+	case UnitLaunchd:
+		args, _ = launchdCommand(string(body))
+	case UnitSystemd:
+		args, _ = systemdCommand(string(body))
+	}
+	if len(args) == 0 || !filepath.IsAbs(args[0]) {
+		return ""
+	}
+	if _, err := os.Stat(args[0]); !errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	return args[0]
 }
 
 // UnitConfigPath is the config file a daemon started from the unit body

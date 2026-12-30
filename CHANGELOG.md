@@ -18,6 +18,15 @@
   that still reads the plan and how old its last observation is, or says
   that no current reading is left. The source reports carry `failure`
   (`refused`, `timeout` or `error`) (#1112).
+- **daemon, hooks:** on Linux, `daemon install` and the hook installers wrote
+  the versioned Homebrew path (`Caskroom/tokenops/<version>/tokenops`),
+  which the next upgrade deletes: the old daemon kept running and could not
+  be started again. They now write Homebrew's `bin/tokenops` link. Where a
+  unit already names a removed binary, `daemon restart` and `daemon
+  reconcile` refuse instead of stopping the daemon, `status` says to run
+  `tokenops daemon install`, and `/version` no longer says the daemon will
+  restart itself. An install made before this release needs that command
+  once, and `tokenops hooks install` again for its hooks (#1082).
 
 ## 0.130.2 - 2026-12-29
 

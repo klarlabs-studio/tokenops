@@ -34,6 +34,9 @@ type Request struct {
 	// Supervised reports that a launchd or systemd unit is installed, so
 	// a restart starts the installed binary rather than ending the daemon.
 	Supervised bool
+	// MissingBinary is the binary the unit starts when it is gone. Such a
+	// unit cannot start again, so it is never restarted.
+	MissingBinary string
 	// Automatic marks a reconciliation nobody asked for on this call (the
 	// opt-in auto_reconcile). It runs at most once per version pair within
 	// the policy's cooldown, so it can never become a restart loop.
@@ -137,6 +140,10 @@ func Reconcile(ctx context.Context, req Request, p Policy, d Deps) Result {
 	if !req.Supervised {
 		return refuse(res, "no launchd or systemd unit is installed, so a restart would end the daemon rather than bring it back",
 			skew.NextAction(false))
+	}
+	if req.MissingBinary != "" {
+		return refuse(res, "the unit starts "+req.MissingBinary+", which is no longer there, so a restart would stop the daemon and start nothing",
+			"run `"+ReinstallCommand+"`")
 	}
 	if req.Automatic {
 		if reason := blocked(d, before, req.Client, p.Cooldown); reason != "" {

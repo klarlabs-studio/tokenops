@@ -63,6 +63,9 @@ func (s Skew) Mismatch() bool { return s.Relation == DaemonOlder || s.Relation =
 // supervised daemon onto the installed version and verifies it.
 const ReconcileCommand = "tokenops daemon reconcile"
 
+// ReinstallCommand points the unit at the installed tokenops.
+const ReinstallCommand = "tokenops daemon install"
+
 // Warning is the operator-facing line for a mismatch, or "" when there is
 // none. updating is the daemon's own report that an install replaced its
 // binary and it restarts itself onto it.

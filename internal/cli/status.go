@@ -100,6 +100,7 @@ func newStatusCmd(rf *rootFlags) *cobra.Command {
 				res = autoReconcile(cmd.Context(), rf, base, res)
 			}
 			res.VersionSkew = versionSkewOf(res.Version, daemonSupervised())
+			nameReinstall(res.VersionSkew)
 			if res.VersionSkew != nil && res.VersionSkew.Warning != "" {
 				res.Warnings = append(res.Warnings, res.VersionSkew.line())
 			}

@@ -48,6 +48,7 @@ func reconcileDaemon(ctx context.Context, t reconcileTarget, automatic bool) ver
 		Supervised: t.Unit != "" && unitErr == nil,
 		Automatic:  automatic,
 	}
+	req.MissingBinary = daemon.UnitMissingBinary(t.Kind, t.Unit)
 	deps := versionskew.Deps{
 		Version: func(ctx context.Context) (string, error) { return fetchDaemonVersion(ctx, t.Base) },
 		Restart: func(context.Context) error { return restartUnit(t.Kind, t.Unit) },

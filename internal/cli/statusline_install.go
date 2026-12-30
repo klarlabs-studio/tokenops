@@ -25,10 +25,7 @@ func newStatuslineInstallCmd() *cobra.Command {
 		Use:   "install",
 		Short: "Show TokenOps' line in Claude Code's status line, keeping any you already have",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			exe, err := os.Executable()
-			if err != nil {
-				return err
-			}
+			exe := selfExe()
 			if err := installStatusline(cmd.OutOrStdout(), resolveSettingsPath(settingsPath), exe); err != nil {
 				return err
 			}
