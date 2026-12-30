@@ -3,6 +3,7 @@ package codexappserver
 import (
 	"context"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,5 +38,22 @@ func TestAnAppServerThatDoesNotAnswerIsATimeout(t *testing.T) {
 				t.Errorf("FailureOf(%v) = %q, want timeout", err, got)
 			}
 		})
+	}
+}
+
+// A conversation the caller ended did not run out of time.
+func TestACancelledReadIsNotCalledATimeout(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err := ReadAll(ctx, func(ctx context.Context) (Conn, error) {
+		r, w := io.Pipe()
+		go func() {
+			cancel()
+			<-ctx.Done()
+			_ = w.Close()
+		}()
+		return silentConn{PipeReader: r, w: w}, nil
+	})
+	if err == nil || strings.Contains(err.Error(), "in time") {
+		t.Errorf("err = %v", err)
 	}
 }

@@ -67,12 +67,12 @@ func Status(status int, body []byte) string {
 	return s
 }
 
-// Error is Status as an error; a vendor refusal (401, 403) is marked as
-// one, so a reader's health names the sign-in or key.
+// Error is Status as an error; a 401 is marked as a refusal, so a reader's health names the sign-in or key.
 func Error(status int, body []byte) error {
 	err := errors.New(Status(status, body))
-	// A proxy asking for its own sign-in (407) is not the vendor's refusal.
-	if refusal(status) && status != http.StatusProxyAuthRequired {
+	// Not 403, which also answers a rate limit or an access policy, nor
+	// 407, which is a proxy asking for its own sign-in.
+	if status == http.StatusUnauthorized {
 		return freshness.Refusal(err)
 	}
 	return err
