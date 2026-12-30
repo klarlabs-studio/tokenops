@@ -64,7 +64,12 @@ func nameReinstall(s *statusVersionSkew) {
 		return
 	}
 	if bin := daemon.UnitMissingBinary(kind, unit); bin != "" {
-		s.RestartsItself = false
+		if s.Updating && s.RestartsItself {
+			s.RestartsItself = false
+			if s.Warning = s.Skew.Warning(false); s.Warning == "" {
+				s.Warning, _ = updatingWarning(s.Installed, false, true)
+			}
+		}
 		s.NextAction = "run `" + versionskew.ReinstallCommand + "`: the unit starts " + bin + ", which is no longer there"
 	}
 }

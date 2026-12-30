@@ -122,3 +122,24 @@ func TestStatusOfANewerDaemonDoesNotAskForAReinstall(t *testing.T) {
 		t.Errorf("a newer daemon's unit would be re-pointed at the older tokenops:\n%s", out)
 	}
 }
+
+// A daemon that says it restarts itself cannot, when the unit's binary is
+// gone: the warning does not promise it beside the reinstall.
+func TestStatusDoesNotPromiseARestartItCannotMake(t *testing.T) {
+	f := newReconcileFixture(t, "0.129.0", "0.128.2")
+	f.daemon.extra = `,"updating":true,"restarts_itself":true`
+	kind, err := daemon.ParseUnitKind("auto")
+	if err != nil {
+		t.Skip(err)
+	}
+	home, _ := os.UserHomeDir()
+	writeUnitStarting(t, daemon.DefaultUnitPath(kind, home), filepath.Join(t.TempDir(), "gone", "tokenops"))
+
+	out, err := executeRoot(t, "status", "--json")
+	if err != nil {
+		t.Fatalf("status: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "restarts itself") || !strings.Contains(out, "tokenops daemon install") {
+		t.Errorf("status = %s", out)
+	}
+}
