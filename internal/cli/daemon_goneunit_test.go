@@ -84,3 +84,22 @@ func TestStatusNamesTheReinstallForAGoneUnitBinary(t *testing.T) {
 		t.Errorf("status restarted %d times", f.restarts)
 	}
 }
+
+// The local unit says nothing about a daemon on another machine.
+func TestStatusOfARemoteDaemonKeepsItsOwnNextAction(t *testing.T) {
+	newReconcileFixture(t, "0.129.0", "0.128.2")
+	kind, err := daemon.ParseUnitKind("auto")
+	if err != nil {
+		t.Skip(err)
+	}
+	home, _ := os.UserHomeDir()
+	writeUnitStarting(t, daemon.DefaultUnitPath(kind, home), filepath.Join(t.TempDir(), "gone", "tokenops"))
+
+	out, err := executeRoot(t, "status", "--json", "--addr", "192.0.2.10:7878")
+	if err != nil {
+		t.Fatalf("status: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "no longer there") {
+		t.Errorf("a remote daemon was told about the local unit:\n%s", out)
+	}
+}
