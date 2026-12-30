@@ -1,32 +1,38 @@
 # Changelog
 
-## Unreleased
+## 0.130.3 - 2026-12-30
 
 ### Fixed
 
-- **headroom:** a window that had just started had no `window_pct` in
-  `tokenops glance --json` and the MCP answers, the same as a window that
-  could not be read. A known figure is now sent with `0`, and so are
-  `window_consumed`, `spend_usd` and the routing advice's `window_pct`.
-  `window_pct_source` is set only when `window_pct` has a value. The text
-  outputs show a `0` and no longer show an unread window as `100% left`
-  (#1131).
-- **status:** a source that got no answer in time was reported as "being
-  refused", with its sign-in or key as the next step. Only an identified
-  refusal is worded as one now; a timeout says so and offers no reconnect,
-  and any other failure says it is failing. The warning names the source
-  that still reads the plan and how old its last observation is, or says
-  that no current reading is left. The source reports carry `failure`
-  (`refused`, `timeout` or `error`) (#1112).
-- **daemon, hooks:** on Linux, `daemon install` and the hook installers wrote
-  the versioned Homebrew path (`Caskroom/tokenops/<version>/tokenops`),
-  which the next upgrade deletes: the old daemon kept running and could not
-  be started again. They now write Homebrew's `bin/tokenops` link. Where a
-  unit already names a removed binary, `daemon restart` and `daemon
-  reconcile` refuse instead of stopping the daemon, `status` says to run
-  `tokenops daemon install`, and `/version` no longer says the daemon will
-  restart itself. An install made before this release needs that command
-  once, and `tokenops hooks install` again for its hooks (#1082).
+- **headroom:** a usage window that had just started showed no percentage, as
+  if it could not be read. It now shows 0 in `tokenops glance --json` and the
+  MCP answers, and a window that really could not be read no longer shows as
+  `100% left` (#1131).
+- **status:** when a usage source did not answer in time, TokenOps said it was
+  being refused and asked you to sign in again. It now says the source timed
+  out, and only a real refusal asks you to sign in or check your key. The
+  warning also names the source that still reads your plan and how old its
+  last reading is, or says that there is no current reading (#1112).
+- **daemon, hooks (Linux, installed with Homebrew):** the daemon and the hooks
+  could be set up with a path that holds the version number
+  (`Caskroom/tokenops/<version>/tokenops`). The next upgrade deleted that
+  file, so the old daemon kept running and could not be started again.
+  `daemon install` and `hooks install` now write Homebrew's `bin/tokenops`
+  link, and TokenOps no longer stops a daemon it could not start again. If
+  you set TokenOps up before this release, run these two commands once after
+  upgrading (#1082):
+
+  ```bash
+  tokenops daemon install
+  tokenops hooks install
+  ```
+
+  Give them the same options as the first time, if you gave any. A plain
+  `hooks install` sets up the coaching nudge and the read guard. If you also
+  use the model-fit guard or the action boundary, name each hook you use
+  (`--coach`, `--read-guard`, `--route-guard`, `--boundary`), and add
+  `--client` for a client other than Claude Code. `tokenops hooks status`
+  shows which hooks are installed.
 
 ## 0.130.2 - 2026-12-29
 
