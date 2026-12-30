@@ -96,4 +96,8 @@ func TestSourceWithoutAWindowSendsNoShare(t *testing.T) {
 	if v, ok := wire["window_pct"]; ok {
 		t.Errorf("window_pct = %v for a window that was never read", v)
 	}
+	// The source goes with it: a source means the share is there.
+	if v, ok := wire["window_pct_source"]; ok {
+		t.Errorf("window_pct_source = %v with no share", v)
+	}
 }

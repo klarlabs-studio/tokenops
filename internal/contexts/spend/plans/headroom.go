@@ -747,6 +747,10 @@ func (r HeadroomReport) MarshalJSON() ([]byte, error) {
 		WindowPct      *float64 `json:"window_pct,omitempty"`
 		WindowConsumed *int64   `json:"window_consumed,omitempty"`
 	}{wire: wire(r)}
+	if !r.WindowRead() {
+		// A source says the share is there.
+		out.wire.WindowPctSource = ""
+	}
 	if r.SpendLimitUSD > 0 || r.SpendPct != 0 {
 		out.SpendPct = &r.SpendPct
 	}
