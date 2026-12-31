@@ -45,13 +45,13 @@ jobs:
           # at https://github.com/nox-hq/nox/releases, and update the
           # checksum in the same commit — a version bump without one
           # silently reverts this step to trusting the network.
-          NOX_VERSION: "1.48.1"
+          NOX_VERSION: "1.77.0"
           # sha256 of nox_<version>_linux_amd64.tar.gz, from the release's
           # checksums.txt. The org's central workflows verify this; this
           # step used to pipe curl straight into tar, so a compromised or
           # substituted release would have been unpacked and run against
           # the whole repository without a word.
-          NOX_SHA256: "65a725c14bbd4ef533ffcc430ace3f52362e7a657f4d4ccc3a1f63d8c7343313"
+          NOX_SHA256: "369571813fc5ee661fcece5e6fce3136aca496771e536a5668db7c944035628d"
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.local/bin"
@@ -68,9 +68,9 @@ jobs:
         # the scan itself as informational and let the gate step decide
         # whether to fail the build.
         # --format json,sarif writes findings.json and results.sarif.
-        # No --vex here: nox 1.48.1 matches VEX statements by rule ID,
+        # No --vex here: nox matches VEX statements by rule ID,
         # not fingerprint, so waivers are applied by the steps below.
-        run: nox scan . --format json,sarif || true
+        run: nox scan . --format json,sarif --output . || true
 
       - name: Suppression review
         # Advisory, never blocking: reports suppressions past the review
