@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -396,12 +397,22 @@ func writeSpendText(w io.Writer, v spendView) error {
 	}
 	fmt.Fprintln(w)
 
-	if len(v.Summary.Unpriced) > 0 {
-		fmt.Fprintf(w, "\n⚠ no API rate for %d model(s): API-equivalent is incomplete, an estimate that leaves their usage out; metered cost may omit it too (plan-covered usage still costs $0 at the margin):\n", len(v.Summary.Unpriced))
-		for _, u := range v.Summary.Unpriced {
-			fmt.Fprintf(w, "    %s/%s (%d requests)\n", u.Provider, u.Model, u.Requests)
+	if unpriced := v.Summary.Unpriced; len(unpriced) > 0 {
+		head := fmt.Sprintf("no API rate for %d model(s)", len(unpriced))
+		if slices.ContainsFunc(unpriced, func(u spending.UnpricedModel) bool { return u.Reason != "" }) {
+			head = fmt.Sprintf("no price for some usage (%s)", spending.UnpricedWhy(unpriced))
 		}
-		fmt.Fprintln(w, "  update pricing only when authoritative provider rates are available")
+		fmt.Fprintf(w, "\n⚠ %s: API-equivalent is incomplete, an estimate that leaves their usage out; metered cost may omit it too (plan-covered usage still costs $0 at the margin):\n", head)
+		for _, u := range unpriced {
+			why := ""
+			if u.Reason == spending.ReasonPromptLengthUnknown {
+				why = "; summed usage, prompt lengths unknown"
+			}
+			fmt.Fprintf(w, "    %s/%s (%d requests%s)\n", u.Provider, u.Model, u.Requests, why)
+		}
+		if spending.RateMissing(unpriced) {
+			fmt.Fprintln(w, "  update pricing only when authoritative provider rates are available")
+		}
 	}
 
 	if len(v.GroupRows) > 0 {

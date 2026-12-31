@@ -105,3 +105,7 @@ func Tables(dir, overridesPath string) []spend.DatedTable {
 	}
 	return pricing.EffectiveTables(dir, overrides)
 }
+
+// LongPromptTokens is the prompt length above which a long-prompt price
+// applies.
+const LongPromptTokens = spend.LongPromptTokens

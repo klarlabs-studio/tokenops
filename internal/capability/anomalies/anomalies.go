@@ -169,7 +169,8 @@ func detect(ctx context.Context, d Deps, dir string, items []anomaly.Item, turns
 		s.HistoryDays = int(midnight(now).Sub(first).Hours() / 24)
 	}
 	for _, it := range items {
-		if it.Unpriced && it.Tokens > 0 && !slices.Contains(s.Unpriced, it.Model) {
+		// The names are the models to fetch a rate for.
+		if it.Unpriced && !it.LengthUnknown && it.Tokens > 0 && !slices.Contains(s.Unpriced, it.Model) {
 			s.Unpriced = append(s.Unpriced, it.Model)
 		}
 	}
@@ -261,7 +262,7 @@ func Items(turns []analytics.SessionTurn, charges []analytics.Charge, repoOf map
 		day := midnight(c.Day)
 		seen := inTurns[chargeKey{day, c.Provider, c.Model, c.PlanCovered}]
 		rest := anomaly.Item{Day: day, Provider: c.Provider, Model: c.Model, PlanCovered: c.PlanCovered,
-			Tokens: max(0, c.Tokens()-seen.Tokens), Unpriced: c.Unpriced,
+			Tokens: max(0, c.Tokens()-seen.Tokens), Unpriced: c.Unpriced, LengthUnknown: c.LengthUnknown,
 			CostUSD: max(0, c.CostUSD-seen.CostUSD), ValueUSD: max(0, c.ListUSD-seen.ValueUSD)}
 		// Usage without a price has no money, and is kept to be named.
 		if rest.CostUSD >= 0.005 || rest.ValueUSD >= 0.005 || (rest.Unpriced && rest.Tokens > 0) {

@@ -28,6 +28,12 @@ type Charge struct {
 	InputTokens, OutputTokens         int64
 	CacheReadTokens, CacheWriteTokens int64
 	CacheWrite1hTokens                int64
+	// Long and UnknownLength are the parts of the tokens from long prompts
+	// and from summed usage whose prompts' lengths are unknown.
+	Long, UnknownLength TokenSplit
+	// LengthUnknown says UnknownLength matters: the model charges more for
+	// a long prompt, so those tokens have no list price.
+	LengthUnknown bool
 	// CostUSD is what was billed: zero for plan-covered usage, the stored
 	// or recomputed cost otherwise.
 	CostUSD float64
@@ -80,13 +86,20 @@ func (a *Aggregator) DailyCharges(ctx context.Context, f Filter) ([]Charge, erro
 			CacheReadTokens:    r.CacheReadTokens - p.CacheReadTokens,
 			CacheWriteTokens:   r.CacheWriteTokens - p.CacheWriteTokens,
 			CacheWrite1hTokens: r.CacheWrite1hTokens - p.CacheWrite1hTokens,
+			Long:               r.Long.Minus(p.Long),
+			UnknownLength:      r.UnknownLength.Minus(p.UnknownLength),
 			CostUSD:            r.CostUSD,
 			ListUSD:            r.CostUSD,
-			Unpriced:           !r.Cost.Complete() && !isSelfTelemetryModel(model),
+			Unpriced:           !r.Cost.Complete() && !spend.IsSelfTelemetryModel(model),
 		}
 		if metered.Requests > 0 {
 			out = append(out, metered)
 		}
+	}
+	for i := range out {
+		c := &out[i]
+		rate, ok := a.RateAt(c.Provider, c.Model, c.Day)
+		c.LengthUnknown = ok && rate.LongPromptTimes > 0 && c.UnknownLength.Input > 0
 	}
 	slices.SortStableFunc(out, func(x, y Charge) int {
 		return cmp.Or(x.Day.Compare(y.Day), cmp.Compare(x.Provider, y.Provider), cmp.Compare(x.Model, y.Model))
@@ -109,10 +122,16 @@ func (a *Aggregator) planCoveredCharges(groups []PricingGroup) map[rowKey]Charge
 		c.CacheReadTokens += g.CacheReadTokens
 		c.CacheWriteTokens += g.CacheWriteTokens
 		c.CacheWrite1hTokens += g.CacheWrite1hTokens
+		if g.LongPrompts {
+			c.Long = c.Long.Plus(TokenSplit{g.InputTokens, g.OutputTokens, g.CacheReadTokens, g.CacheWriteTokens, g.CacheWrite1hTokens})
+		}
+		if g.PromptLengthUnknown {
+			c.UnknownLength = c.UnknownLength.Plus(TokenSplit{g.InputTokens, g.OutputTokens, g.CacheReadTokens, g.CacheWriteTokens, g.CacheWrite1hTokens})
+		}
 		if a.spend == nil {
 			c.Unpriced = true
-		} else if v, err := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At); err != nil {
-			c.Unpriced = !isSelfTelemetryModel(model)
+		} else if v, err := a.price(g); err != nil {
+			c.Unpriced = !spend.IsSelfTelemetryModel(model)
 		} else {
 			c.ListUSD += v
 		}

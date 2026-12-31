@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **prices, long prompts (Claude Haiku 5.5):** the higher price for a prompt
+  over 100,000 tokens belongs to one request, but the Anthropic Admin API
+  usage report gives only sums per time bucket. A bucket over 100,000 input
+  tokens was priced as one long prompt, at five times the price. Such a bucket
+  now has no price: it is left out of the money figures and listed as
+  unpriced because its prompt lengths are unknown, so totals read lower than
+  before and say what they leave out. A bucket of 100,000 tokens or fewer is
+  priced as before.
+- **FOCUS export:** the long-prompt cost of a day was spread over every kind
+  of token, short requests included. Long prompts now have rows of their own
+  at their own prices (the price id ends in `/long-prompt`), and tokens with
+  unknown prompt lengths have rows with no price.
+- **OpenCode budgets:** where OpenCode reports no cost, cache writes were
+  priced as ordinary input. They are now priced as cache writes, so these
+  estimates go up for models that charge more for a write.
+- **headroom:** a spend estimate made only from requests without a price
+  showed 0. It now says the spend is unknown, and one that leaves some
+  requests out says how many.
+- **pricing:** a dated model id added by a fetched price list lost the
+  long-prompt price. `tokenops pricing show` now states the long-prompt
+  multiplier next to the price.
+
+Usage saved without a cost is priced when it is read, so the new figures apply
+to past days too. A cost that was stored with a request is not recalculated.
+
 ## 0.130.3 - 2026-12-30
 
 ### Fixed

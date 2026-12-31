@@ -295,6 +295,10 @@ type TokenPrice struct {
 	Tokens int64
 	// PerMillion is the list price of a million tokens of the kind.
 	PerMillion float64
+	// LongPrompt marks tokens of requests with a long prompt, at the
+	// long-prompt price; LengthUnknown marks tokens of summed usage whose
+	// price is unknown, written as 0.
+	LongPrompt, LengthUnknown bool
 }
 
 // Allowed values used here, as FOCUS spells them.
@@ -324,6 +328,9 @@ type Plan struct {
 
 // Usage is one day's usage of one provider's model, accounted one way.
 type Usage struct {
+	// LengthUnknown is true when some of it is summed usage whose prompts'
+	// lengths, and so its price, are unknown.
+	LengthUnknown bool
 	// Day is the UTC day it happened on.
 	Day             time.Time
 	Provider, Model string
@@ -661,7 +668,10 @@ func usageRow(u Usage) Row {
 		r.BilledCost, r.EffectiveCost, r.ContractedCost = u.BilledUSD, u.BilledUSD, u.BilledUSD
 		r.ChargeDescription = fmt.Sprintf("%s to %s, billed per token", requests(u.Requests), model)
 	}
-	if u.Unpriced {
+	switch {
+	case u.LengthUnknown:
+		r.ChargeDescription += "; some of it is summed usage whose prompt lengths are unknown, so it has no price and ListCost understates it"
+	case u.Unpriced:
 		r.ChargeDescription += "; no API rate is known for some of it, so ListCost understates it"
 	}
 	r.Tags = tagsJSON(u.Tags)
@@ -711,6 +721,15 @@ func usageRows14(u Usage) []Row {
 		k.ConsumedQuantity = &tokens
 		k.pricingQuantity = millions(tokens)
 		k.SkuPriceID = r.SkuID + "/" + p.Kind
+		note := ""
+		switch {
+		case p.LongPrompt:
+			k.SkuPriceID += "/long-prompt"
+			note = " (long prompts)"
+		case p.LengthUnknown:
+			k.SkuPriceID += "/unknown-prompt-length"
+			note = " (summed usage, prompt lengths unknown, so no price)"
+		}
 		contracted := p.PerMillion
 		if u.PlanCovered {
 			contracted = 0
@@ -719,13 +738,22 @@ func usageRows14(u Usage) []Row {
 		k.ListCost = perMillion(tokens, p.PerMillion)
 		k.ContractedCost = perMillion(tokens, contracted)
 		// The estimate is split by each kind's share of the list price;
-		// the last kind takes what rounding left.
-		k.EstimatedCost = left
-		if i < len(priced)-1 && list > 0 {
+		// the last kind takes what rounding left, and all of it when no
+		// kind has a price to split it by.
+		last := i == len(priced)-1
+		switch {
+		case last:
+			k.EstimatedCost = left
+		case list > 0:
 			k.EstimatedCost = estimate(u) * k.ListCost / list
 			left -= k.EstimatedCost
+		default:
+			k.EstimatedCost = 0
 		}
-		k.ChargeDescription = fmt.Sprintf("%s tokens of %s, %s%s", kindName(p.Kind), of, how, understates)
+		k.ChargeDescription = fmt.Sprintf("%s tokens%s of %s, %s%s", kindName(p.Kind), note, of, how, understates)
+		if last && list == 0 && len(priced) > 1 && estimate(u) > 0 {
+			k.ChargeDescription += "; the whole x_EstimatedCost of these rows is on this one, as no price says how it splits"
+		}
 		out = append(out, k)
 	}
 	return out
@@ -771,11 +799,11 @@ func usageRows15(u Usage) []Row {
 	rows := usageRows14(u)
 	for i := range rows {
 		r := &rows[i]
-		kind := strings.TrimPrefix(r.SkuPriceID, r.SkuID+"/")
+		kind, length, _ := strings.Cut(strings.TrimPrefix(r.SkuPriceID, r.SkuID+"/"), "/")
 		r.model = r.SkuID
 		r.SkuID = r.SkuPriceID
 		r.SkuMeter = skuMeter(kind)
-		r.SkuPriceDetails = priceDetails(u.Provider, u.Model, kind)
+		r.SkuPriceDetails = priceDetails(u.Provider, u.Model, kind, length)
 		r.ContractedUnitPrice = ptr(*r.ListUnitPrice)
 		r.ContractedCost = r.ListCost
 		r.ChargeDescription = strings.Replace(r.ChargeDescription, "; ContractedCost is 0, ListCost is the API price",
@@ -837,7 +865,7 @@ func skuMeter(kind string) string {
 // it where that is known, and the direction and cache action of the
 // tokens it meters. A SKU that lumps every kind of token (no rate card
 // split it) has neither a direction nor a cache action.
-func priceDetails(provider, model, kind string) string {
+func priceDetails(provider, model, kind, length string) string {
 	d := map[string]string{}
 	if model != "" {
 		d["ModelId"] = model
@@ -856,6 +884,12 @@ func priceDetails(provider, model, kind string) string {
 		d["TokenDirection"], d["TokenCacheAction"], d["x_CacheRetention"] = "Input", "Write", "1 Hour"
 	case TokensOutput:
 		d["TokenDirection"] = "Output"
+	}
+	switch length {
+	case "long-prompt":
+		d["x_PromptLength"] = "Long"
+	case "unknown-prompt-length":
+		d["x_PromptLength"] = "Unknown"
 	}
 	if len(d) == 0 {
 		return ""

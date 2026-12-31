@@ -88,8 +88,13 @@ type namedFilter struct {
 
 // sessionFilters are the reads the cache answers, the widest first, and
 // those it hands to the store, that each step checks.
-func sessionFilters() []namedFilter {
-	month := cacheNow.Add(-30 * 24 * time.Hour)
+func sessionFilters() []namedFilter { return sessionFiltersAt(cacheNow) }
+
+// sessionFiltersAt is sessionFilters as a test starting at now has them.
+func sessionFiltersAt(cacheNow time.Time) []namedFilter {
+	// 31 days: on a 31st, the monthly budget's window starts more than 30
+	// days back.
+	month := cacheNow.Add(-31 * 24 * time.Hour)
 	return []namedFilter{
 		{"month", analytics.Filter{Since: month}},
 		{"two weeks", analytics.Filter{Since: cacheNow.Add(-14 * 24 * time.Hour)}},
@@ -110,19 +115,19 @@ func sessionFilters() []namedFilter {
 		{"by agent and provider", analytics.Filter{Since: month, AgentID: "ag-2", Provider: string(eventschema.ProviderAnthropic)}},
 		{"by workflow, agent and provider", analytics.Filter{Since: cacheNow.Add(-7 * 24 * time.Hour), WorkflowID: "wf-3", AgentID: "ag-1", Provider: string(eventschema.ProviderOpenAI)}},
 		// Each budget's window, as Measure reads it, scoped as budgets are.
-		{"budget, all spend, a day", budgetWindow(budget.WindowDaily, analytics.Filter{})},
-		{"budget, all spend, a week", budgetWindow(budget.WindowWeekly, analytics.Filter{})},
-		{"budget, all spend, a month", budgetWindow(budget.WindowMonthly, analytics.Filter{})},
-		{"budget by provider, a day", budgetWindow(budget.WindowDaily, analytics.Filter{Provider: string(eventschema.ProviderOpenAI)})},
-		{"budget by provider, a week", budgetWindow(budget.WindowWeekly, analytics.Filter{Provider: string(eventschema.ProviderAnthropic)})},
-		{"budget by provider, a month", budgetWindow(budget.WindowMonthly, analytics.Filter{Provider: string(eventschema.ProviderOpenAI)})},
-		{"budget by workflow, a day", budgetWindow(budget.WindowDaily, analytics.Filter{WorkflowID: "wf-0"})},
-		{"budget by workflow, a week", budgetWindow(budget.WindowWeekly, analytics.Filter{WorkflowID: "wf-2"})},
-		{"budget by workflow, a month", budgetWindow(budget.WindowMonthly, analytics.Filter{WorkflowID: "wf-1"})},
-		{"budget by agent, a day", budgetWindow(budget.WindowDaily, analytics.Filter{AgentID: "ag-2"})},
-		{"budget by agent, a week", budgetWindow(budget.WindowWeekly, analytics.Filter{AgentID: "ag-0"})},
-		{"budget by agent, a month", budgetWindow(budget.WindowMonthly, analytics.Filter{AgentID: "ag-1"})},
-		{"budget by all three, a month", budgetWindow(budget.WindowMonthly, analytics.Filter{Provider: string(eventschema.ProviderAnthropic), WorkflowID: "wf-1", AgentID: "ag-1"})},
+		{"budget, all spend, a day", budgetWindow(cacheNow, budget.WindowDaily, analytics.Filter{})},
+		{"budget, all spend, a week", budgetWindow(cacheNow, budget.WindowWeekly, analytics.Filter{})},
+		{"budget, all spend, a month", budgetWindow(cacheNow, budget.WindowMonthly, analytics.Filter{})},
+		{"budget by provider, a day", budgetWindow(cacheNow, budget.WindowDaily, analytics.Filter{Provider: string(eventschema.ProviderOpenAI)})},
+		{"budget by provider, a week", budgetWindow(cacheNow, budget.WindowWeekly, analytics.Filter{Provider: string(eventschema.ProviderAnthropic)})},
+		{"budget by provider, a month", budgetWindow(cacheNow, budget.WindowMonthly, analytics.Filter{Provider: string(eventschema.ProviderOpenAI)})},
+		{"budget by workflow, a day", budgetWindow(cacheNow, budget.WindowDaily, analytics.Filter{WorkflowID: "wf-0"})},
+		{"budget by workflow, a week", budgetWindow(cacheNow, budget.WindowWeekly, analytics.Filter{WorkflowID: "wf-2"})},
+		{"budget by workflow, a month", budgetWindow(cacheNow, budget.WindowMonthly, analytics.Filter{WorkflowID: "wf-1"})},
+		{"budget by agent, a day", budgetWindow(cacheNow, budget.WindowDaily, analytics.Filter{AgentID: "ag-2"})},
+		{"budget by agent, a week", budgetWindow(cacheNow, budget.WindowWeekly, analytics.Filter{AgentID: "ag-0"})},
+		{"budget by agent, a month", budgetWindow(cacheNow, budget.WindowMonthly, analytics.Filter{AgentID: "ag-1"})},
+		{"budget by all three, a month", budgetWindow(cacheNow, budget.WindowMonthly, analytics.Filter{Provider: string(eventschema.ProviderAnthropic), WorkflowID: "wf-1", AgentID: "ag-1"})},
 		// Handed to the store.
 		{"by model", analytics.Filter{Since: month, Model: "gpt-5"}},
 		{"all time", analytics.Filter{}},
@@ -131,9 +136,9 @@ func sessionFilters() []namedFilter {
 	}
 }
 
-// budgetWindow is f over the window a budget measures now: from the
-// window's start up to now, as budgets.Measure reads it.
-func budgetWindow(w budget.Window, f analytics.Filter) analytics.Filter {
+// budgetWindow is f over the window a budget measures at cacheNow: from
+// the window's start up to then, as budgets.Measure reads it.
+func budgetWindow(cacheNow time.Time, w budget.Window, f analytics.Filter) analytics.Filter {
 	f.Since = budget.WindowStart(w, cacheNow)
 	f.Until = cacheNow
 	return f
@@ -664,4 +669,52 @@ func BenchmarkWindowUsage(b *testing.B) {
 			}
 		}
 	})
+}
+
+// The steps count how often the cache reads in full, so the first read
+// must hold every later one: on any day, the monthly budget window of a
+// 31st included, no filter the cache answers reaches further back than
+// the first.
+func TestSessionFiltersStartWithTheWidest(t *testing.T) {
+	for _, at := range []time.Time{
+		time.Date(2026, 12, 30, 23, 59, 59, 0, time.UTC),
+		time.Date(2026, 12, 31, 0, 0, 1, 0, time.UTC),
+		time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC),
+		time.Date(2027, 1, 1, 0, 0, 1, 0, time.UTC),
+		time.Date(2027, 3, 31, 12, 0, 0, 0, time.UTC),
+	} {
+		filters := sessionFiltersAt(at)
+		first := filters[0].f.Since
+		for _, nf := range filters {
+			since := nf.f.Since
+			cached := !since.IsZero() && !since.Before(at.Add(-maxCacheSpan))
+			if cached && since.Before(first) {
+				t.Errorf("at %s, %q reaches back to %s, past the first read's %s", at, nf.name, since, first)
+			}
+		}
+	}
+}
+
+// A read reaching further back than the cache holds costs one full read;
+// after it, that one and every narrower one come from memory.
+func TestSessionUsageCacheReadsOnceMoreForAWiderWindow(t *testing.T) {
+	s := newTestStore(t)
+	seedSessions(t, s, "e", 300, 35*24*time.Hour)
+	c := newTestSessionCache(t, s)
+	read := func(days int) {
+		t.Helper()
+		f := analytics.Filter{Since: cacheNow.Add(-time.Duration(days) * 24 * time.Hour)}
+		if _, err := c.WindowUsage(context.Background(), f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(7)
+	for range 10 {
+		read(31)
+		read(7)
+		read(1)
+	}
+	if n := sessionFullReads(c); n != 2 {
+		t.Fatalf("read in full %d times, want 2: the first read and the wider one", n)
+	}
 }

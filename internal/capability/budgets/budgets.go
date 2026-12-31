@@ -117,7 +117,7 @@ func (w *Watcher) Tick(ctx context.Context, now time.Time) Report {
 		return r
 	}
 	for _, u := range s.Unpriced {
-		key := "unpriced|" + u.Provider + "|" + u.Model
+		key := "unpriced|" + u.Provider + "|" + u.Model + "|" + u.Reason
 		if w.seen[key] {
 			continue
 		}

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"time"
@@ -48,7 +49,8 @@ func logWatch(r budgets.Report, currency string, logger *slog.Logger) {
 			"provider", u.Provider,
 			"model", u.Model,
 			"requests", u.Requests,
-			"hint", "add a rate via pricing.path or upgrade tokenops",
+			"reason", cmp.Or(u.Reason, "no_rate"),
+			"hint", "for no_rate, add a rate via pricing.path or upgrade tokenops",
 			"currency", currency,
 		)
 	}

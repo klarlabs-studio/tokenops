@@ -84,6 +84,9 @@ type Item struct {
 	// PlanCovered is usage a plan covered, billed nothing at the margin.
 	PlanCovered bool
 	Tokens      int64
+	// LengthUnknown marks Unpriced usage of a model that has a price, one
+	// that depends on prompt lengths nobody recorded.
+	LengthUnknown bool
 	// CostUSD is what was billed; ValueUSD the usage at list prices.
 	CostUSD, ValueUSD float64
 	// Unpriced is usage of a model without a list price: its tokens

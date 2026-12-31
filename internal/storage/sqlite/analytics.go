@@ -116,7 +116,7 @@ func usageScanQuery(f analytics.Filter, group analytics.Group) (string, []any) {
 		CASE WHEN ` + costSourcePlanCovered + ` THEN ` + fmt.Sprint(accountedPlanCovered) + `
 			WHEN cost_usd IS NULL OR cost_usd = 0 THEN ` + fmt.Sprint(accountedUncosted) + `
 			ELSE ` + fmt.Sprint(accountedStored) + ` END,
-		COALESCE(input_tokens, 0), COALESCE(output_tokens, 0), COALESCE(total_tokens, 0), cost_usd,
+		COALESCE(input_tokens, 0), COALESCE(output_tokens, 0), COALESCE(total_tokens, 0), cost_usd, source,
 		COALESCE(` + cacheReadExpr + `, 0),
 		COALESCE(` + cacheWriteExpr + `, 0),
 		COALESCE(` + cacheWrite1hExpr + `, 0)
@@ -135,6 +135,19 @@ type usageRow struct {
 	cacheRead       int64
 	cacheWrite      int64
 	cacheWrite1h    int64
+	source          sql.NullString
+}
+
+// promptLength says whether r was a request with a long prompt, or summed
+// usage above that length, about whose requests nothing is known.
+func (r *usageRow) promptLength() (long, unknown bool) {
+	if r.in <= spend.LongPromptTokens {
+		return false, false
+	}
+	if r.source.String == spend.SummedUsageSource {
+		return false, true
+	}
+	return true, false
 }
 
 // scanUsage reads every event usageScanQuery selects, in index order, and
@@ -149,7 +162,7 @@ func (s *Store) scanUsage(ctx context.Context, f analytics.Filter, group analyti
 	var r usageRow
 	for rows.Next() {
 		if err := rows.Scan(&r.ts, &r.provider, &r.model, &r.key, &r.accounted,
-			&r.in, &r.out, &r.total, &r.cost, &r.cacheRead, &r.cacheWrite, &r.cacheWrite1h); err != nil {
+			&r.in, &r.out, &r.total, &r.cost, &r.source, &r.cacheRead, &r.cacheWrite, &r.cacheWrite1h); err != nil {
 			return fmt.Errorf("analytics: scan: %w", err)
 		}
 		switch group {
@@ -209,6 +222,8 @@ type pricingKey struct {
 	provider, model sql.NullString
 	// long keeps requests with a long prompt apart: they pay another rate.
 	long bool
+	// unknown keeps apart summed usage whose prompts' lengths are unknown.
+	unknown bool
 }
 
 // pricingSums accumulates one pricing group.
@@ -250,7 +265,7 @@ func (pg pricingGroups) add(k pricingKey, r *usageRow) {
 		return
 	}
 	k.provider, k.model = r.provider, r.model
-	k.long = r.in > spend.LongPromptTokens
+	k.long, k.unknown = r.promptLength()
 	p := m[k]
 	if p == nil {
 		p = &pricingSums{}
@@ -272,6 +287,17 @@ func compareNullText(a, b sql.NullString) int {
 	}
 }
 
+// compareBool orders false before true.
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
 // sortedGroups lists m's groups in the order cmp gives their keys, each
 // finished by done. An empty map lists nil, as an empty query did.
 func sortedGroups(m map[pricingKey]*pricingSums, order func(a, b pricingKey) int, done func(pricingKey, *pricingSums) analytics.PricingGroup) []analytics.PricingGroup {
@@ -283,18 +309,12 @@ func sortedGroups(m map[pricingKey]*pricingSums, order func(a, b pricingKey) int
 		keys = append(keys, k)
 	}
 	slices.SortFunc(keys, func(a, b pricingKey) int {
-		if c := order(a, b); c != 0 || a.long == b.long {
-			return c
-		}
-		if a.long {
-			return 1
-		}
-		return -1
+		return cmp.Or(order(a, b), compareBool(a.long, b.long), compareBool(a.unknown, b.unknown))
 	})
 	out := make([]analytics.PricingGroup, len(keys))
 	for i, k := range keys {
 		out[i] = done(k, m[k])
-		out[i].LongPrompts = k.long
+		out[i].LongPrompts, out[i].PromptLengthUnknown = k.long, k.unknown
 	}
 	return out
 }
@@ -337,6 +357,14 @@ func (s *Store) BucketUsage(ctx context.Context, f analytics.Filter, widthSec in
 		b.row.CacheReadTokens += r.cacheRead
 		b.row.CacheWriteTokens += r.cacheWrite
 		b.row.CacheWrite1hTokens += r.cacheWrite1h
+		split := analytics.TokenSplit{Input: r.in, Output: r.out, CacheRead: r.cacheRead,
+			CacheWrite: r.cacheWrite, CacheWrite1h: r.cacheWrite1h}
+		switch long, unknown := r.promptLength(); {
+		case long:
+			b.row.Long = b.row.Long.Plus(split)
+		case unknown:
+			b.row.UnknownLength = b.row.UnknownLength.Plus(split)
+		}
 		if r.cost.Valid {
 			b.cost.add(r.cost.Float64)
 		}

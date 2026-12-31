@@ -184,6 +184,9 @@ func newPricingShowCmd() *cobra.Command {
 					mark = "  [pinned]"
 					anyPinned = true
 				}
+				if r.LongPromptTimes > 0 {
+					mark = fmt.Sprintf("  [x%g over %d input tokens]", r.LongPromptTimes, ratecards.LongPromptTokens) + mark
+				}
 				fmt.Fprintf(out, "%-34s %12.4g %12.4g %12.4g%s\n", m, r.InputPerMillion, r.OutputPerMillion, r.CachedInputPerMillion, mark)
 			}
 			if anyPinned {

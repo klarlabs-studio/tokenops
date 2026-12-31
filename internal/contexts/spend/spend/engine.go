@@ -289,6 +289,37 @@ func (e *Engine) ComputeSumAt(p *eventschema.PromptEvent, longPrompts bool, at t
 	return e.compute(p, at, longPrompts)
 }
 
+// SummedUsageSource names the events that each hold the summed usage of
+// every request in a bucket of time: the Anthropic Admin API usage report.
+const SummedUsageSource = "vendor-usage-anthropic"
+
+// ErrLongPromptUnknown means summed usage holds more input than one short
+// prompt, of a model that prices long prompts higher: whether any request
+// in it was long is not recorded, so it has no price.
+var ErrLongPromptUnknown = errors.New("spend: prompt lengths unknown, so no price for a model with a long-prompt price")
+
+// ComputeSummedAt is ComputeAt for usage summed over requests nobody
+// recorded one by one. A sum within LongPromptTokens holds only short
+// requests; above it, a model with a long-prompt price has no price
+// (ErrLongPromptUnknown) rather than a guessed one.
+func (e *Engine) ComputeSummedAt(p *eventschema.PromptEvent, at time.Time) (float64, error) {
+	if p != nil && p.InputTokens > LongPromptTokens &&
+		p.CostSource != eventschema.CostSourcePlanIncluded && p.CostSource != eventschema.CostSourceTrial {
+		model := p.RequestModel
+		if p.ResponseModel != "" {
+			model = p.ResponseModel
+		}
+		rate, err := e.LookupAt(p.Provider, model, at)
+		if err != nil {
+			return 0, err
+		}
+		if rate.LongPromptTimes > 0 {
+			return 0, ErrLongPromptUnknown
+		}
+	}
+	return e.compute(p, at, false)
+}
+
 func (e *Engine) compute(p *eventschema.PromptEvent, at time.Time, long bool) (float64, error) {
 	if p == nil {
 		return 0, ErrUnknownModel

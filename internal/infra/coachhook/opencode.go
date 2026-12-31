@@ -138,10 +138,9 @@ func sumOpencodeSession(
 // budget is measured in.
 //
 // The reader hands over an input count that already folds in cache reads
-// and writes, and an output count that already folds in reasoning. Only
-// the cached share is separable, so it is billed at the cached rate and
-// the remainder at the input rate — the same shape as Claude Code, whose
-// figures opencode's also keep disjoint.
+// and writes, and an output count that already folds in reasoning. Reads
+// and writes are each billed at their own rate and the rest at the input
+// rate.
 func opencodeCardCost(tbl spend.Table, t opencode.Turn) (float64, bool) {
 	if t.Model == "" {
 		return 0, false
@@ -158,15 +157,11 @@ func opencodeCardCost(tbl spend.Table, t opencode.Turn) (float64, bool) {
 		}
 	}
 	r = r.ForPrompt(int64(t.InputTokens))
-	cachedRate := r.CachedInputPerMillion
-	if cachedRate == 0 {
-		cachedRate = r.InputPerMillion
-	}
-	uncached := int64(t.InputTokens - t.CachedTokens)
-	if uncached < 0 {
-		uncached = 0
-	}
+	read := int64(max(0, min(t.CachedTokens, t.InputTokens)))
+	written := max(0, min(int64(t.CacheWrites), int64(t.InputTokens)-read))
+	uncached := max(0, int64(t.InputTokens)-read-written)
 	return perMillion(uncached, r.InputPerMillion) +
-		perMillion(int64(t.CachedTokens), cachedRate) +
+		perMillion(read, r.CacheReadRate()) +
+		perMillion(written, r.CacheWriteRate()) +
 		perMillion(int64(t.OutputTokens), r.OutputPerMillion), true
 }

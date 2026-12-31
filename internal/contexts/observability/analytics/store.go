@@ -84,6 +84,28 @@ type PricingGroup struct {
 	// LongPrompts says every request in the group had a prompt over
 	// spend.LongPromptTokens; otherwise none did.
 	LongPrompts bool
+	// PromptLengthUnknown says the group is summed usage above
+	// spend.LongPromptTokens: which of its requests were long is not
+	// recorded (LongPrompts is then false).
+	PromptLengthUnknown bool
+}
+
+// TokenSplit is a part of a figure's tokens, by kind. Input includes the
+// cache portions, as everywhere.
+type TokenSplit struct {
+	Input, Output, CacheRead, CacheWrite, CacheWrite1h int64
+}
+
+// Plus is s and o together.
+func (s TokenSplit) Plus(o TokenSplit) TokenSplit {
+	return TokenSplit{s.Input + o.Input, s.Output + o.Output, s.CacheRead + o.CacheRead,
+		s.CacheWrite + o.CacheWrite, s.CacheWrite1h + o.CacheWrite1h}
+}
+
+// Minus is s without o, no field below zero.
+func (s TokenSplit) Minus(o TokenSplit) TokenSplit {
+	return TokenSplit{max(s.Input-o.Input, 0), max(s.Output-o.Output, 0), max(s.CacheRead-o.CacheRead, 0),
+		max(s.CacheWrite-o.CacheWrite, 0), max(s.CacheWrite1h-o.CacheWrite1h, 0)}
 }
 
 // CacheTotals is the cache split of a window's input.

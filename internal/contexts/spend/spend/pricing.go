@@ -184,7 +184,7 @@ func (t Table) MergeOverrides(overrides Table) Table {
 		} else {
 			// A new key, such as a dated id in a fetched list, keeps the
 			// long-prompt price of the row that priced it until now.
-			if _, r, err := t.match(k.Provider, k.Model); err == nil && v.LongPromptTimes == 0 {
+			if _, r, err := t.match(k.Provider, strings.TrimSuffix(k.Model, "*")); err == nil && v.LongPromptTimes == 0 {
 				v.LongPromptTimes = r.LongPromptTimes
 			}
 			merged.Rates[k] = v
@@ -416,3 +416,12 @@ func providersIn(t Table) map[eventschema.Provider]struct{} {
 	}
 	return out
 }
+
+// SelfTelemetryModel is the pseudo-model TokenOps records its own activity
+// under (a ping per MCP tool call).
+const SelfTelemetryModel = "mcp-session"
+
+// IsSelfTelemetryModel reports whether model is one of TokenOps' own
+// pseudo-models. They are not model calls, so they will never have a rate
+// and are no gap in the prices.
+func IsSelfTelemetryModel(model string) bool { return model == SelfTelemetryModel }
