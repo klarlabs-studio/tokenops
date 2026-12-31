@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
+
 	"go.klarlabs.de/tokenops/internal/contexts/spend/biller"
 
 	"go.klarlabs.de/tokenops/pkg/eventschema"
@@ -256,7 +258,13 @@ func spendInWindow(ctx context.Context, reader EventReader, provider string, now
 		billed.CostSource = eventschema.CostSourceMetered
 		c, err := price(&billed, env.Timestamp)
 		if err != nil {
-			unpriced++
+			model := p.RequestModel
+			if p.ResponseModel != "" {
+				model = p.ResponseModel
+			}
+			if !spend.IsSelfTelemetryModel(model) {
+				unpriced++
+			}
 			return
 		}
 		total += c

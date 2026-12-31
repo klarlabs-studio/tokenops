@@ -52,3 +52,43 @@ func TestSpendFromUnpricedRequestsIsNotZero(t *testing.T) {
 		}
 	}
 }
+
+// TokenOps records a ping for each of its own tool calls. It is not a
+// model call, so it is no request without a price.
+func TestOwnPingsAreNotUnpricedRequests(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	price := spend.NewEngine(spend.DefaultTable()).ComputeAt
+	event := func(model string, source eventschema.CostSource) *eventschema.Envelope {
+		return &eventschema.Envelope{
+			Timestamp: now.Add(-time.Hour),
+			Payload: &eventschema.PromptEvent{
+				Provider: eventschema.ProviderAnthropic, RequestModel: model,
+				InputTokens: 500, OutputTokens: 200, CostSource: source,
+			},
+		}
+	}
+	ping := event("mcp-session", eventschema.CostSourcePlanIncluded)
+	for name, tc := range map[string]struct {
+		envs     []*eventschema.Envelope
+		unpriced int
+		read     bool
+	}{
+		"pings only":          {[]*eventschema.Envelope{ping, ping}, 0, true},
+		"pings and a request": {[]*eventschema.Envelope{ping, event("no-such-model", eventschema.CostSourceMetered), ping}, 1, false},
+	} {
+		usd, unpriced, err := spendInWindow(context.Background(), fakeReader{envs: tc.envs}, "anthropic", now, "monthly", price, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if usd != 0 || unpriced != tc.unpriced {
+			t.Errorf("%s: %v USD, %d unpriced; want 0 and %d", name, usd, unpriced, tc.unpriced)
+		}
+		report, err := ComputeHeadroom(PayAsYouGo, HeadroomInputs{Now: now, SpendUSD: usd, SpendUnpriced: unpriced, SpendLimitUSD: 200})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.SpendRead() != tc.read {
+			t.Errorf("%s: spend read = %v, want %v (note %q)", name, report.SpendRead(), tc.read, report.Note)
+		}
+	}
+}

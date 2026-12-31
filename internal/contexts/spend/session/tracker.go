@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
+
 	"github.com/google/uuid"
 
 	"go.klarlabs.de/tokenops/internal/events"
@@ -79,7 +81,7 @@ func (t *Tracker) Record(_ context.Context, opts Options, toolName string) {
 		},
 		Payload: &eventschema.PromptEvent{
 			Provider:     opts.Provider,
-			RequestModel: "mcp-session",
+			RequestModel: spend.SelfTelemetryModel,
 			InputTokens:  500,
 			OutputTokens: 200,
 			TotalTokens:  700,

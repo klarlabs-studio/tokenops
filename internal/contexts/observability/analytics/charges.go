@@ -90,7 +90,7 @@ func (a *Aggregator) DailyCharges(ctx context.Context, f Filter) ([]Charge, erro
 			UnknownLength:      r.UnknownLength.Minus(p.UnknownLength),
 			CostUSD:            r.CostUSD,
 			ListUSD:            r.CostUSD,
-			Unpriced:           !r.Cost.Complete() && !isSelfTelemetryModel(model),
+			Unpriced:           !r.Cost.Complete() && !spend.IsSelfTelemetryModel(model),
 		}
 		if metered.Requests > 0 {
 			out = append(out, metered)
@@ -131,7 +131,7 @@ func (a *Aggregator) planCoveredCharges(groups []PricingGroup) map[rowKey]Charge
 		if a.spend == nil {
 			c.Unpriced = true
 		} else if v, err := a.price(g); err != nil {
-			c.Unpriced = !isSelfTelemetryModel(model)
+			c.Unpriced = !spend.IsSelfTelemetryModel(model)
 		} else {
 			c.ListUSD += v
 		}

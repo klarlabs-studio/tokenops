@@ -416,3 +416,12 @@ func providersIn(t Table) map[eventschema.Provider]struct{} {
 	}
 	return out
 }
+
+// SelfTelemetryModel is the pseudo-model TokenOps records its own activity
+// under (a ping per MCP tool call).
+const SelfTelemetryModel = "mcp-session"
+
+// IsSelfTelemetryModel reports whether model is one of TokenOps' own
+// pseudo-models. They are not model calls, so they will never have a rate
+// and are no gap in the prices.
+func IsSelfTelemetryModel(model string) bool { return model == SelfTelemetryModel }

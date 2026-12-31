@@ -461,7 +461,7 @@ func (a *Aggregator) summarizePlanCoveredValue(groups []PricingGroup) (float64, 
 			// tokenops' own telemetry (MCP session pings and friends)
 			// carries a pseudo-model that will never have a rate card.
 			// It is not a model call, so it is not a pricing gap.
-			if isSelfTelemetryModel(g.Model) {
+			if spend.IsSelfTelemetryModel(g.Model) {
 				continue
 			}
 			// No rate card for a model the operator actually ran.
@@ -533,19 +533,12 @@ func (a *Aggregator) summarizeMissingCost(groups []PricingGroup) (float64, []Unp
 		switch {
 		case err == nil:
 			total += c
-		case (errors.Is(err, spend.ErrUnknownModel) || errors.Is(err, spend.ErrLongPromptUnknown)) && !isSelfTelemetryModel(g.Model):
+		case (errors.Is(err, spend.ErrUnknownModel) || errors.Is(err, spend.ErrLongPromptUnknown)) && !spend.IsSelfTelemetryModel(g.Model):
 			unpriced = addUnpriced(unpriced, g.Provider, g.Model, g.Events, whyUnpriced(err))
 		}
 	}
 	return total, unpriced
 }
-
-// selfTelemetryModels are pseudo-models tokenops emits about itself.
-// They describe daemon activity, not an LLM call, so they will never
-// have a rate card and must not be reported as pricing gaps.
-var selfTelemetryModels = map[string]bool{"mcp-session": true}
-
-func isSelfTelemetryModel(model string) bool { return selfTelemetryModels[model] }
 
 // mergeUnpriced folds two unpriced lists into one, summing requests for
 // pairs that appear in both (a model can be partly metered and partly
