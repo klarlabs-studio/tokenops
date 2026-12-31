@@ -58,8 +58,8 @@ same, so the gate counts: an entry answers one finding. Never add an entry
 to get a build green; a finding you hesitate over is real.
 
 `scripts/sec-gate.py` fails on any finding of any severity that this file
-does not answer. It does not read `security/vex.json`, whose statements now
-only filter the report sent to code scanning. `internal/secgov` checks that every
+does not answer. It does not read `security/vex.json`, whose statements are
+only applied to the report sent to code scanning. `internal/secgov` checks that every
 entry has a reason and points at a tracked file.
 
 ## What is enforced, and what is not

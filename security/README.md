@@ -10,7 +10,7 @@ at the repository level — nox is the single source of security signal.
 | Path                                  | Purpose                                                  |
 |---------------------------------------|----------------------------------------------------------|
 | `.nox/baseline.json`                  | Accepted findings, each with its reason (the gate)       |
-| `security/vex.json`                   | OpenVEX statements that filter the code-scanning report  |
+| `security/vex.json`                   | OpenVEX statements, applied to the code-scanning report  |
 | `.github/workflows/security.yml`      | Push / PR / nightly nox scan job (the build gate)        |
 | `.github/workflows/nox-remediate.yml` | Nightly + manual `nox fix` → opens a remediation PR      |
 | `findings.json` (artifact)            | Latest scan output, uploaded by every CI run            |
@@ -35,9 +35,9 @@ to install the three plugins `.nox.yaml` requires (`nox/triage-agent`,
 there**; the gate warns about each and passes. Any other check that did not
 run fails it.
 
-Code scanning (category `nox`) receives every finding that
-`security/vex.json` does not waive, so it can show findings the baseline
-covers. The upload never fails the build. `findings.json` is also kept as a
+Code scanning (category `nox`) receives nox's SARIF report, which leaves
+out what the baseline covers, after `security/vex.json` is applied to it.
+The upload never fails the build. `findings.json` is also kept as a
 7-day artifact.
 
 **Do not use `nox scan --vex security/vex.json` to decide what is
