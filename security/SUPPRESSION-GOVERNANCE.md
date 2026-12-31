@@ -46,12 +46,28 @@ report. A fingerprint from the wrong version waives nothing in the run
 that matters. Take them from the `nox-findings` artifact of a main-branch
 run.
 
+### 3. `.nox/baseline.json`
+
+One entry per accepted finding, written with `nox baseline add` using the
+release CI pins. Every entry has a `reason` that a stranger can follow and
+that starts with `Accepted:` (true, but meant or harmless here) or `False
+positive:` (nox is mistaken, and why). `created_at` is its review date.
+
+nox gives several findings one fingerprint when their matched text is the
+same, so the gate counts: an entry answers one finding. Never add an entry
+to get a build green; a finding you hesitate over is real.
+
+`scripts/sec-gate.py` fails on any finding of any severity that this file
+does not answer. It does not read `security/vex.json`, whose statements now
+only filter the report sent to code scanning. `internal/secgov` checks that every
+entry has a reason and points at a tracked file.
+
 ## What is enforced, and what is not
 
 **Blocking** (`internal/secgov`, runs in `go test ./...`):
 
 - every suppression is documented, with a valid classification and a
-  parseable review date
+  parseable review date (baseline entries: a reason and `created_at`)
 - every `scan.exclude` entry points at something **git tracks**, unless it
   declares `# Transient:`
 
