@@ -1270,6 +1270,14 @@ one row whose unit prices are written as 0, which its `ChargeDescription`
 says. `ServiceProviderName`, `HostProviderName` and `InvoiceIssuerName`
 are the vendor.
 
+A model that charges more for a long prompt (over 100,000 input tokens)
+has the long prompts' tokens on rows of their own at the long price
+(`claude-haiku-5-5/input/long-prompt`; in 1.5, `x_PromptLength` `Long` in
+`SkuPriceDetails`). Usage from a report that only gives sums per time
+bucket, above that length, is on rows whose price id ends in
+`/unknown-prompt-length` with unit prices written as 0: which of its
+requests were long is not recorded.
+
 In FOCUS 1.2, usage is one row per model and day, and TokenOps' estimate
 is the `BilledCost` and `EffectiveCost`:
 

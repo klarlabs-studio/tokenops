@@ -790,11 +790,11 @@ func usageRows15(u Usage) []Row {
 	rows := usageRows14(u)
 	for i := range rows {
 		r := &rows[i]
-		kind := strings.TrimPrefix(r.SkuPriceID, r.SkuID+"/")
+		kind, length, _ := strings.Cut(strings.TrimPrefix(r.SkuPriceID, r.SkuID+"/"), "/")
 		r.model = r.SkuID
 		r.SkuID = r.SkuPriceID
 		r.SkuMeter = skuMeter(kind)
-		r.SkuPriceDetails = priceDetails(u.Provider, u.Model, kind)
+		r.SkuPriceDetails = priceDetails(u.Provider, u.Model, kind, length)
 		r.ContractedUnitPrice = ptr(*r.ListUnitPrice)
 		r.ContractedCost = r.ListCost
 		r.ChargeDescription = strings.Replace(r.ChargeDescription, "; ContractedCost is 0, ListCost is the API price",
@@ -856,7 +856,7 @@ func skuMeter(kind string) string {
 // it where that is known, and the direction and cache action of the
 // tokens it meters. A SKU that lumps every kind of token (no rate card
 // split it) has neither a direction nor a cache action.
-func priceDetails(provider, model, kind string) string {
+func priceDetails(provider, model, kind, length string) string {
 	d := map[string]string{}
 	if model != "" {
 		d["ModelId"] = model
@@ -875,6 +875,12 @@ func priceDetails(provider, model, kind string) string {
 		d["TokenDirection"], d["TokenCacheAction"], d["x_CacheRetention"] = "Input", "Write", "1 Hour"
 	case TokensOutput:
 		d["TokenDirection"] = "Output"
+	}
+	switch length {
+	case "long-prompt":
+		d["x_PromptLength"] = "Long"
+	case "unknown-prompt-length":
+		d["x_PromptLength"] = "Unknown"
 	}
 	if len(d) == 0 {
 		return ""
