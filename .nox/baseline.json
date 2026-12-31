@@ -1,0 +1,741 @@
+{
+  "schema_version": "1.0.0",
+  "entries": [
+    {
+      "fingerprint": "c29b078c75557fe989c2900236ba68e521fd53586e804d31cafcd496c0c4f9e7",
+      "rule_id": "AI-006",
+      "file_path": "internal/cli/checkup.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
+    },
+    {
+      "fingerprint": "74aa509518f1f19b03642ceb6ac563605a15b2e872d3dccb035133ce5b813958",
+      "rule_id": "AI-006",
+      "file_path": "internal/cli/cookie_setup.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
+    },
+    {
+      "fingerprint": "74aa509518f1f19b03642ceb6ac563605a15b2e872d3dccb035133ce5b813958",
+      "rule_id": "AI-006",
+      "file_path": "internal/cli/cookie_setup.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
+    },
+    {
+      "fingerprint": "ad3d3b44be7131d7243d0354a51a6f02e1e660e2e64018234654369513b4380d",
+      "rule_id": "AI-006",
+      "file_path": "internal/cli/dx.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
+    },
+    {
+      "fingerprint": "014b57c21221792e97095bd652073b2bded8795f895b09eba6e586d49e1f7a11",
+      "rule_id": "AI-006",
+      "file_path": "internal/cli/dx.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
+    },
+    {
+      "fingerprint": "56d1d110faf8833bba386ac3bb0919013c97488b2e0fd1fb2668a9288b350920",
+      "rule_id": "AI-006",
+      "file_path": "internal/cli/dx.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
+    },
+    {
+      "fingerprint": "681cc234d9b50a92747a5a10f0ca5fc5a70aef0f1b5a44c09a338d9932f73ec6",
+      "rule_id": "AI-006",
+      "file_path": "internal/cli/spend_tags.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
+    },
+    {
+      "fingerprint": "4611b22dbe80b5f4c8fd6cf43d41eccf11c2f9fc31e49824a06405d0351caf69",
+      "rule_id": "AI-006",
+      "file_path": "internal/cli/team_admin_boundaries.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
+    },
+    {
+      "fingerprint": "98f06fa02ea1edbd575fd8d9f7d47acc36548b9eda634c48a0ef28572ce4d26c",
+      "rule_id": "AI-006",
+      "file_path": "internal/daemon/findings_runtime.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
+    },
+    {
+      "fingerprint": "9845fe5d7c623cc0ffd83c90339d0d0933ab2d3c6151f9ec433c5fcfc1643f05",
+      "rule_id": "APPCFG-014",
+      "file_path": "internal/capability/findings/snapshot.go",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads a seven-day data window about coding-agent sessions as a login lifetime."
+    },
+    {
+      "fingerprint": "b000f91b7228e42336bae4e49bec0b4c39741e9686d8390744fa1d564ab79077",
+      "rule_id": "APPCFG-014",
+      "file_path": "internal/infra/claudelimits/claudelimits.go",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads a seven-day data window about coding-agent sessions as a login lifetime."
+    },
+    {
+      "fingerprint": "7afcadaf9d3b1dcc11f151e9b3305a7d76c8e725bd567b5e4fc0f9da60b17bf6",
+      "rule_id": "AUDIT-001",
+      "file_path": "internal/cli/team_admin.go",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: signing out removes the user's own local credential and asks the server to revoke it."
+    },
+    {
+      "fingerprint": "74b437d38b5421d5e884040ffc1a9543e7d2039d6bd547c0429922a66007e89b",
+      "rule_id": "CMDI-001",
+      "file_path": "internal/cli/statusline.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: runs a command from the user's own settings, which their coding tool already runs through a shell."
+    },
+    {
+      "fingerprint": "0a64c44aaaf3b57c517aa55219b69df764072a8f6d7a2d99b06c3a733b91ea5c",
+      "rule_id": "CMDI-001",
+      "file_path": "internal/infra/vendorusage/fireworks/keysource.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: runs a command from the user's own settings, which their coding tool already runs through a shell."
+    },
+    {
+      "fingerprint": "61f9f809501ed271e85303b88591cffa3fc09cdbeae498b34eece75596bdd47d",
+      "rule_id": "CRYPTO-001",
+      "file_path": "internal/infra/vendorusage/accounts/aws_profiles.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: SHA-1 only reproduces the file name the AWS CLI uses for its cache; it protects nothing."
+    },
+    {
+      "fingerprint": "b62e4d25147e032b19ca0c5bbeb64378ec8b4495af213379941709c895c45040",
+      "rule_id": "DATA-001",
+      "file_path": ".goreleaser.yaml",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the public GitHub Actions bot address used as commit author."
+    },
+    {
+      "fingerprint": "569f04fcfbd546d02f508ceedb0e803089ce1986556f56da19042f6ca38d44bd",
+      "rule_id": "DATA-005",
+      "file_path": "internal/contexts/optimization/eval/testdata/fmtrecall/terraform.plan.txt",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: an invented address in a sample of tool output used by a test."
+    },
+    {
+      "fingerprint": "3fe159f25311798d17521d417c17b673a9496963c5e02790ad6a785b4fd8d1c6",
+      "rule_id": "DEPCONF-002",
+      "file_path": "",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: all npm packages come from the public registry on purpose; there is no private registry to pin."
+    },
+    {
+      "fingerprint": "bb28027c7aaea511444ac05c09f3ad2c5d9beb5814f8e123697880f0d7fcd26b",
+      "rule_id": "FILEPATH-001",
+      "file_path": "internal/infra/moveverify/moveverify.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox misses that the unexported function is only ever given constant file names."
+    },
+    {
+      "fingerprint": "de0380b9b3d05400b4ba3aa802ccdca497998314bf1fe4f5381c4200edd9b6ff",
+      "rule_id": "FILEPATH-001",
+      "file_path": "internal/infra/presence/presence.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox misses that the unexported function is only ever given constant file names."
+    },
+    {
+      "fingerprint": "023ae8935485a685ffd4b7b886b097fe80bf7744cdf85cf4f9302948c9289e1a",
+      "rule_id": "HARDEN-001",
+      "file_path": "internal/infra/vendorusage/accounts/antigravity.go",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the client can only connect to 127.0.0.1, where the local app uses a self-signed certificate."
+    },
+    {
+      "fingerprint": "f4c3f31d08ed831977e2fa824ffbccee8efb18a616a216302034cfb5ee2c3e72",
+      "rule_id": "HARDEN-001",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a test script calls the daemon it has just started on 127.0.0.1 with a self-signed certificate."
+    },
+    {
+      "fingerprint": "c2b6b3ae58d7ec6f83db2ecaf30f216675b829f0be9a339ba7febaffbdc8a041",
+      "rule_id": "HARDEN-001",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a test script calls the daemon it has just started on 127.0.0.1 with a self-signed certificate."
+    },
+    {
+      "fingerprint": "6af577d33d72dfa77c0cdd6c9e3f71b213c2805f61dd9dfa518d74bf4c1a7c9f",
+      "rule_id": "IAC-018",
+      "file_path": ".github/workflows/security.yml",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: publishing the report must not block the build; the gate is a separate step."
+    },
+    {
+      "fingerprint": "6af577d33d72dfa77c0cdd6c9e3f71b213c2805f61dd9dfa518d74bf4c1a7c9f",
+      "rule_id": "IAC-018",
+      "file_path": ".github/workflows/security.yml",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: publishing the report must not block the build; the gate is a separate step."
+    },
+    {
+      "fingerprint": "0b616c22f622f9f7c0305ba95cc4a06f162c81308c96e1543e312da993a54363",
+      "rule_id": "IAC-153",
+      "file_path": ".github/workflows/ci.yml",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the upload only hands files between jobs or keeps a coverage report."
+    },
+    {
+      "fingerprint": "97ad188e0785ddce4eefe6d2d1e10de2c1c850dcab14aa15399d987f5cb53c29",
+      "rule_id": "IAC-153",
+      "file_path": ".github/workflows/release.yml",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the upload only hands files between jobs or keeps a coverage report."
+    },
+    {
+      "fingerprint": "efffd45e45bdf218052ebd23a0a2fc2295219290f6341d868fed455c871b6993",
+      "rule_id": "IAC-155",
+      "file_path": ".github/workflows/nox-remediate.yml",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: starting the workflow by hand already needs write access to the repository."
+    },
+    {
+      "fingerprint": "8b2dcd250acb111801645bd853cff86569ce32cf9d24e6cfb018ec99db7d0261",
+      "rule_id": "IAC-306",
+      "file_path": ".github/workflows/pages-redirect.yml",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the identity token is what Pages deployment and npm trusted publishing require."
+    },
+    {
+      "fingerprint": "be245a4499fe01a73e9664baf0ed8c855e243ef4da2b278bd541e113a9dfae2e",
+      "rule_id": "IAC-306",
+      "file_path": ".github/workflows/release.yml",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the identity token is what Pages deployment and npm trusted publishing require."
+    },
+    {
+      "fingerprint": "8c9a05e7d0c8a05b61d4c18aefce8e2dc91a85c3456246a1c92bea30dbb416d8",
+      "rule_id": "IAC-309",
+      "file_path": ".github/workflows/ci.yml",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a newer push is meant to replace the older run."
+    },
+    {
+      "fingerprint": "162a095592cae53b8ee25cadb877e2dd26172f5682b66569c434a5afe19aed4b",
+      "rule_id": "IAC-309",
+      "file_path": ".github/workflows/security.yml",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a newer push is meant to replace the older run."
+    },
+    {
+      "fingerprint": "8378df7a1d4adb5806616a668bc89e456b48fe9b7212ca5799b5b8eddbe0ae9c",
+      "rule_id": "IAC-314",
+      "file_path": ".github/workflows/nox-remediate.yml",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the workflow needs write access to open its fix pull requests."
+    },
+    {
+      "fingerprint": "e37e2faa5f7d812400d1323a31d22e93b710b881ea06f3b656d724454d47a8f4",
+      "rule_id": "IAC-314",
+      "file_path": ".github/workflows/release.yml",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: only the job that publishes the release has write access, and it needs it to create the release."
+    },
+    {
+      "fingerprint": "3ac93799419386f42b439da076de33a7fc078035370e36f4a4da1d062cd0ee38",
+      "rule_id": "IAC-351",
+      "file_path": ".github/workflows/ci.yml",
+      "severity": "critical",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads the placeholder word \"snapshot\" as a hard-coded secret; a snapshot build publishes nothing."
+    },
+    {
+      "fingerprint": "e398c34b26b3ee75a30f7ae6e410124e8ceb4f0d77b72bf3bc0a3dfaef2dbd23",
+      "rule_id": "REACH-002",
+      "file_path": "integrations/python/tokenops_langchain/pyproject.toml",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the advisory concerns functions of langchain-core that this adapter neither imports nor calls (checked by source search and a run-time trace); the lower bound stays so the 0.3 line can install it."
+    },
+    {
+      "fingerprint": "fcf9613a1dd96ae6a8b2c804ee6f52c854b4bfa2a621e0db081666ef298c2227",
+      "rule_id": "REACH-002",
+      "file_path": "integrations/python/tokenops_langchain/pyproject.toml",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the advisory concerns functions of langchain-core that this adapter neither imports nor calls (checked by source search and a run-time trace); the lower bound stays so the 0.3 line can install it."
+    },
+    {
+      "fingerprint": "98030806fc57c17585c3d9026a5ab850ad169e858545fe0fc372194c2b544a79",
+      "rule_id": "SEC-041",
+      "file_path": "internal/cli/fmt_recovery_test.go",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: made-up keys that the test feeds in to prove they are removed."
+    },
+    {
+      "fingerprint": "5824c8cde0d2be89dabd3abfac54106e002e04627a3d67d1fb0f466f587e3214",
+      "rule_id": "SEC-041",
+      "file_path": "internal/cli/fmt_recovery_test.go",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: made-up keys that the test feeds in to prove they are removed."
+    },
+    {
+      "fingerprint": "0825ff6322c2effbb029d183e48406bbeaa26ecf82f2ad3909fca00c7490e5bc",
+      "rule_id": "SEC-080",
+      "file_path": "internal/infra/applogin/sealed_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a made-up password for a decryption test."
+    },
+    {
+      "fingerprint": "da15ed221f77c3406baec69326833b177ce91ad6fd12551415d79f2de057cef1",
+      "rule_id": "SEC-161",
+      "file_path": "internal/contexts/boundaries/presence/grant_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads an ordinary test string (an encoding, a folder name or a signature header) as a secret."
+    },
+    {
+      "fingerprint": "f3d0c0cd1f83d2447d7a00ca3c34e29c7bbf7740705a4593d135676928fb8d8f",
+      "rule_id": "SEC-161",
+      "file_path": "internal/contexts/boundaries/presence/presence_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads an ordinary test string (an encoding, a folder name or a signature header) as a secret."
+    },
+    {
+      "fingerprint": "b6816b52a1e24ffa98212c8acb9bc40029ae8eac7c5438bf365ff96b521e05d1",
+      "rule_id": "SEC-161",
+      "file_path": "internal/contexts/security/redaction/fuzz_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a made-up or vendor-published example value that the test needs."
+    },
+    {
+      "fingerprint": "4ee0bd7ba8aecab74dc07145fd294cebfa077756424702257fcb3fe0ab27d753",
+      "rule_id": "SEC-161",
+      "file_path": "internal/infra/applogin/sealed_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a made-up or vendor-published example value that the test needs."
+    },
+    {
+      "fingerprint": "86cc42a56baad913b6123191a892b29926781f846a42a5ac9160c1ca309eca9e",
+      "rule_id": "SEC-161",
+      "file_path": "internal/infra/harnesskeys/harnesskeys_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a made-up or vendor-published example value that the test needs."
+    },
+    {
+      "fingerprint": "649be99134e73d092531b45facadcc4c73b16743346617528154ae71a6d44508",
+      "rule_id": "SEC-161",
+      "file_path": "internal/infra/scanscope/scanscope_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads an ordinary test string (an encoding, a folder name or a signature header) as a secret."
+    },
+    {
+      "fingerprint": "49e9362f2c2438c920dadbccbb97911afd34f70ad928e3170121ef016c1b27be",
+      "rule_id": "SEC-161",
+      "file_path": "internal/infra/vendorusage/accounts/bedrock_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a made-up or vendor-published example value that the test needs."
+    },
+    {
+      "fingerprint": "14a50ae6fe0fd51963eab251653ad1152ff9e0ffc61bbdd7a30e7c1159cd5380",
+      "rule_id": "SEC-162",
+      "file_path": "internal/infra/vendorusage/accounts/bedrock_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a made-up or vendor-published example value that the test needs."
+    },
+    {
+      "fingerprint": "ef8124b7b8b0b86a211dbdd622d6bfde40d71bc290d0586a53b7ae733ab1755d",
+      "rule_id": "SEC-162",
+      "file_path": "internal/infra/vendorusage/accounts/bedrock_test.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads an ordinary test string (an encoding, a folder name or a signature header) as a secret."
+    },
+    {
+      "fingerprint": "982dc5690cd3f7335c2acacfe59feb75a416005f8a395a1a08fecf8ae078d4a3",
+      "rule_id": "SEC-855",
+      "file_path": "internal/infra/vendorusage/accounts/groq.go",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reports a public sign-in token, shipped in the vendor's own web page, as a Groq API key."
+    },
+    {
+      "fingerprint": "6c18a52592bda0e1c9c87439a7975a47f60dde0d3ecf499443d19d98837af79a",
+      "rule_id": "SLOP-001",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: fontTools is the well-known fonttools package, named in the script's usage line."
+    },
+    {
+      "fingerprint": "5de5676d67abb6b6565e5e388dda6fcd5ce703d8328256ac0136e166844fd342",
+      "rule_id": "SQLI-001",
+      "file_path": "internal/infra/opencodedb/opencodedb.go",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads SQL assembled from fixed text as injectable. The text holds only placeholders or names written in the code; values are bound."
+    },
+    {
+      "fingerprint": "6d968f18b6922080aeeb62f9963dc59e7456e5bf59023c3e4043f4bf2dbfb9a9",
+      "rule_id": "SQLI-001",
+      "file_path": "internal/infra/opencodedb/opencodedb.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads SQL assembled from fixed text as injectable. The text holds only placeholders or names written in the code; values are bound."
+    },
+    {
+      "fingerprint": "222679568e01eab3fa483eb9b3353211d9ef63880e5e026a64082ed75f796d4f",
+      "rule_id": "SQLI-001",
+      "file_path": "internal/storage/sqlite/store.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads SQL assembled from fixed text as injectable. The text holds only placeholders or names written in the code; values are bound."
+    },
+    {
+      "fingerprint": "13d45299bc1d4416eb4ca04b12621bf923141fa748eeb46b81250bfc068d4064",
+      "rule_id": "SQLI-001",
+      "file_path": "internal/storage/sqlite/store.go",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads SQL assembled from fixed text as injectable. The text holds only placeholders or names written in the code; values are bound."
+    },
+    {
+      "fingerprint": "cd1c34760b421432fab837715a8330b974bdef439c1dddbf97f6d486b41b061c",
+      "rule_id": "SQLI-001",
+      "file_path": "internal/storage/sqlite/windowcache.go",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reads SQL assembled from fixed text as injectable. The text holds only placeholders or names written in the code; values are bound."
+    },
+    {
+      "fingerprint": "3a94d5e71f4221a438433f6521160f18e90fe1ef8d03d61da54e5ce4f875b44b",
+      "rule_id": "TAINT-002",
+      "file_path": "benchmarks/coding-agents/run.py",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reports command injection for a command that runs without a shell. The arguments are passed as a list, so nothing in them is interpreted."
+    },
+    {
+      "fingerprint": "e114a36c95372792458dc5ec24868fad342a7231ba429c7c2d39627366927a2d",
+      "rule_id": "TAINT-002",
+      "file_path": "benchmarks/coding-agents/run.py",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reports command injection for a command that runs without a shell. The arguments are passed as a list, so nothing in them is interpreted."
+    },
+    {
+      "fingerprint": "ab06b7d08848de6acedb8bdd9095bd0ab2531d32f21cc920dede66c051e721f9",
+      "rule_id": "TAINT-002",
+      "file_path": "npm/bin/tokenops.cjs",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox reports command injection for a command that runs without a shell. The arguments are passed as a list, so nothing in them is interpreted."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "89b9efa35137b579572d5fd7b0aabe557f5aec61a81f67e1eaac41375b0a8ad5",
+      "rule_id": "TAINT-004",
+      "file_path": "assets/brand/make.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "427d51a13dcbc7ba836670fc439d36bcec7c10e4253c50c3b7def3e295803782",
+      "rule_id": "TAINT-004",
+      "file_path": "benchmarks/coding-agents/run.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. The argument parser allows only the listed benchmark arms."
+    },
+    {
+      "fingerprint": "334ca3341d69f9c3056ee4f22e0cfdea18ad7ef7833dafc094f3bad1912e1e27",
+      "rule_id": "TAINT-004",
+      "file_path": "integrations/vscode/src/client.ts",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the extension follows the user's own XDG_DATA_HOME to the daemon's address file, as the daemon does."
+    },
+    {
+      "fingerprint": "e95142dff2cddfc68087df2252065cfeecac6739ec04a2fcc5f08e36ec77723b",
+      "rule_id": "TAINT-004",
+      "file_path": "integrations/vscode/src/client.ts",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the extension follows the user's own XDG_DATA_HOME to the daemon's address file, as the daemon does."
+    },
+    {
+      "fingerprint": "7b24c3bc131005f7784049201a751972905b1705a0de26db11995a3364a126b0",
+      "rule_id": "TAINT-004",
+      "file_path": "npm/scripts/build-packages.mjs",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "3760964c7f2c9a110868bbaa6efed2ce2a760e4300d8255416674498a370d9eb",
+      "rule_id": "TAINT-004",
+      "file_path": "npm/scripts/build-packages.mjs",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "9e90d75957950b8c064c08e5fe76b233ecf4bad94beb956c7c9b7c2b85c40151",
+      "rule_id": "TAINT-004",
+      "file_path": "npm/scripts/build-packages.mjs",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "e3664b600a6b46cb7499707ec4a87930397f6f2492c48f400356388d66c9697b",
+      "rule_id": "TAINT-004",
+      "file_path": "npm/scripts/build-packages.mjs",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: a build script writes where the person running it says on its command line."
+    },
+    {
+      "fingerprint": "0a7e139ec769944c19bc1232d2303349710e2af6f0839f031cc665b22a1602ad",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "5d45edbb102a9fa081d8e1cedd2935639ea9932103fb674b9b0e6f8a4234f01d",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "5d45edbb102a9fa081d8e1cedd2935639ea9932103fb674b9b0e6f8a4234f01d",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "5d45edbb102a9fa081d8e1cedd2935639ea9932103fb674b9b0e6f8a4234f01d",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "17d779947783acc5861853f5f4fa319593f1d49e2283142979aa2aa6144fc733",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "5d45edbb102a9fa081d8e1cedd2935639ea9932103fb674b9b0e6f8a4234f01d",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "17d779947783acc5861853f5f4fa319593f1d49e2283142979aa2aa6144fc733",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "17d779947783acc5861853f5f4fa319593f1d49e2283142979aa2aa6144fc733",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "17d779947783acc5861853f5f4fa319593f1d49e2283142979aa2aa6144fc733",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "5d45edbb102a9fa081d8e1cedd2935639ea9932103fb674b9b0e6f8a4234f01d",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "17d779947783acc5861853f5f4fa319593f1d49e2283142979aa2aa6144fc733",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "17d779947783acc5861853f5f4fa319593f1d49e2283142979aa2aa6144fc733",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "5d45edbb102a9fa081d8e1cedd2935639ea9932103fb674b9b0e6f8a4234f01d",
+      "rule_id": "TAINT-004",
+      "file_path": "scripts/config-matrix.py",
+      "severity": "medium",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "False positive: nox treats a value limited to a fixed list as free input. Profile names are checked against the script's own table before use."
+    },
+    {
+      "fingerprint": "5c8dffdd868a9b785c479fb8f2a4d583e1bdad7d3e9d27195bd9b561f09f81fb",
+      "rule_id": "VULN-001",
+      "file_path": "integrations/python/tokenops_langchain/pyproject.toml",
+      "severity": "high",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the advisory concerns functions of langchain-core that this adapter neither imports nor calls (checked by source search and a run-time trace); the lower bound stays so the 0.3 line can install it."
+    },
+    {
+      "fingerprint": "b69d4b6de04555b45a0064812344580bf0749bed31d5001bb2f4a88c588d7aba",
+      "rule_id": "VULN-001",
+      "file_path": "integrations/python/tokenops_langchain/pyproject.toml",
+      "severity": "low",
+      "created_at": "2026-12-31T18:05:03.434125Z",
+      "reason": "Accepted: the advisory concerns functions of langchain-core that this adapter neither imports nor calls (checked by source search and a run-time trace); the lower bound stays so the 0.3 line can install it."
+    }
+  ]
+}

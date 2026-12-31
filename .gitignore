@@ -50,7 +50,9 @@ coverage.txt
 **/testdata/fuzz/
 
 # nox security scanner
-/.nox/
+/.nox/*
+# The accepted findings, each with its reason.
+!/.nox/baseline.json
 findings.json
 nox-findings.json
 ai.inventory.json

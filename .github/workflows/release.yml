@@ -5,7 +5,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # The menu bar app needs cgo against AppKit, so it is built here, on
@@ -98,6 +98,9 @@ jobs:
   goreleaser:
     needs: [menubar-app, upgrade-gate, upgrade-gate-linux]
     runs-on: ubuntu-latest
+    # The only job that publishes the release.
+    permissions:
+      contents: write
     env:
       # checkout@v4 / setup-go@v5 / goreleaser-action@v6 still default
       # to Node 20, which GitHub removes from runners 2026-09-16. Force

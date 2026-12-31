@@ -9,37 +9,42 @@ at the repository level — nox is the single source of security signal.
 
 | Path                                  | Purpose                                                  |
 |---------------------------------------|----------------------------------------------------------|
-| `security/vex.json`                   | OpenVEX waivers for known false positives                |
+| `.nox/baseline.json`                  | Accepted findings, each with its reason (the gate)       |
+| `security/vex.json`                   | OpenVEX statements, applied to the code-scanning report  |
 | `.github/workflows/security.yml`      | Push / PR / nightly nox scan job (the build gate)        |
 | `.github/workflows/nox-remediate.yml` | Nightly + manual `nox fix` → opens a remediation PR      |
 | `findings.json` (artifact)            | Latest scan output, uploaded by every CI run            |
-| `scripts/sec-gate.py`                 | Critical-only gate, waivers matched by fingerprint       |
+| `scripts/sec-gate.py`                 | Fails on any finding the baseline does not cover         |
 | `scripts/sarif-apply-vex.py`          | Drops waived results from the SARIF before upload        |
 
 ## Gates
 
-### Severity gate
+### Findings gate
 
-The CI gate fails the build on **any critical finding** not waived in
-`security/vex.json`:
+CI and the push check fail on **any finding, of any severity**, that
+`.nox/baseline.json` does not cover:
 
 ```bash
-nox scan . --format json,sarif
+nox scan . --format json,sarif --output .
 python3 scripts/sec-gate.py
 ```
 
-Below `critical` is informational, but not hidden: every finding that
-`security/vex.json` does not waive is uploaded as SARIF to code
-scanning (category `nox`), so it shows in the repository's Security tab
-and as an annotation on the pull request that introduces it. The upload
-never fails the build. `findings.json` is also kept as a 7-day artifact.
+The gate says which checks did not run. In CI, nox's trust policy refuses
+to install the three plugins `.nox.yaml` requires (`nox/triage-agent`,
+`nox/reachability`, `nox/depconfusion`), so **their checks do not run
+there**; the gate warns about each and passes. Any other check that did not
+run fails it.
+
+Code scanning (category `nox`) receives nox's SARIF report, which leaves
+out what the baseline covers, after `security/vex.json` is applied to it.
+The upload never fails the build. `findings.json` is also kept as a
+7-day artifact.
 
 **Do not use `nox scan --vex security/vex.json` to decide what is
-waived.** nox 1.48.1 matches an OpenVEX statement by its
+waived.** nox matches an OpenVEX statement by its
 `vulnerability` (the rule ID) and ignores `_nox_fingerprint`, so one
 AI-006 waiver there hides every AI-006 finding, including new ones.
-`sec-gate.py` and `sarif-apply-vex.py` match on the fingerprint, so a
-waiver covers exactly the finding it was written for.
+`sarif-apply-vex.py` matches on the fingerprint.
 
 ### Governance gate
 
@@ -75,13 +80,13 @@ nox scan .
 Re-run the same gate the CI does:
 
 ```bash
-nox scan . --format json,sarif
+nox scan . --format json,sarif --output .
 python3 scripts/sec-gate.py
 python3 scripts/sarif-apply-vex.py results.sarif security/vex.json nox.sarif  # what CI uploads
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
-Pre-commit hook (optional, blocks `git commit` on critical findings):
+Pre-commit hook (optional, nox's own hook):
 
 ```bash
 nox install-hook

@@ -125,10 +125,11 @@ policy-guard:
 sec:
 	nox scan .
 
-# sec-gate runs the same critical-only gate the security workflow runs
-# in CI. Fails on any unwaived critical finding. nox scan exits non-zero
+# sec-gate runs the same gate the security workflow runs in CI. Fails on
+# any finding, of any severity, that .nox/baseline.json does not cover.
+# Needs the nox release the workflow pins. nox scan exits non-zero
 # whenever findings exist; we ignore that and use scripts/sec-gate.py to
-# enforce the critical+VEX policy explicitly.
+# apply the baseline explicitly.
 # sec-review reports suppressions due for review and waivers that waive
 # nothing. Advisory: it never fails. `make sec-gate` first, so findings.json
 # is fresh enough for the dead-waiver half to mean anything.

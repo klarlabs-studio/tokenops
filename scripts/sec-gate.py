@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""Critical-only nox gate.
+"""nox gate: fails on any finding, of any severity, that the baseline does
+not cover.
 
-Reads `findings.json` produced by `nox scan` plus `security/vex.json`
-and exits non-zero when at least one critical finding is not waived.
+`.nox/baseline.json` records each accepted finding with its reason (see
+SUPPRESSION-GOVERNANCE.md). nox gives several findings one fingerprint when
+their matched text is the same, so an entry covers ONE finding: a new line
+that looks like an accepted one still fails.
 
-Lower-severity findings stay informational so the build does not
-flap on every typosquatting-detector tweak; critical = either a known
-exploited CVE or a high-confidence supply-chain attack and must be
-addressed (fix or waive) before the change lands.
+The gate also says which checks did not run. A plugin that is not installed
+is reported; any other check that did not run fails the gate, because what
+it would have found is unknown.
+
+The output goes to public CI logs, so it names rules, not places. Run
+`nox scan .` to see where.
 """
 
 from __future__ import annotations
 
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -22,19 +28,6 @@ def load_json(path: Path) -> Any:
     if not path.exists():
         print(f"sec-gate: {path} missing", file=sys.stderr)
         sys.exit(2)
-    with path.open() as fh:
-        return json.load(fh)
-
-
-def load_waivers(path: Path) -> Any:
-    """Waivers are optional. A repo with nothing to waive should not carry
-    an empty file to satisfy the gate — internal/secgov rejects one, and a
-    suppression list that suppresses nothing reads as a considered
-    decision. Absent means no waivers; findings.json missing still exits 2,
-    because that means the scan did not run."""
-    if not path.exists():
-        print(f"sec-gate: {path} absent — no waivers in effect", file=sys.stderr)
-        return {}
     with path.open() as fh:
         return json.load(fh)
 
@@ -55,41 +48,59 @@ def findings_file(candidates: tuple[Path, ...] = FINDINGS_PATHS) -> Path:
     return max(present, key=lambda p: p.stat().st_mtime)
 
 
+def uncovered(findings: list, entries: list) -> list:
+    """The findings no baseline entry covers."""
+    left = Counter(e.get("fingerprint") for e in entries)
+    open_findings = []
+    for f in findings:
+        fp = f.get("Fingerprint")
+        if left[fp] > 0:
+            left[fp] -= 1
+            continue
+        open_findings.append(f)
+    return open_findings
+
+
+def not_checked(findings_doc: dict) -> tuple[list[str], list[str]]:
+    """What nox says it did not check: missing plugins, and everything else."""
+    plugins, other = [], []
+    for d in findings_doc.get("meta", {}).get("degradations", []):
+        if d.get("advisory"):
+            continue
+        (plugins if d.get("kind") == "plugin" else other).append(d.get("detail", ""))
+    return plugins, other
+
+
 def main() -> int:
-    findings_path = findings_file()
-    vex_path = Path("security/vex.json")
-    findings_doc = load_json(findings_path)
-    vex_doc = load_waivers(vex_path)
+    findings_doc = load_json(findings_file())
+    baseline = load_json(Path(".nox/baseline.json"))
 
-    findings = findings_doc.get("findings", findings_doc)
-    waived = {
-        s.get("_nox_fingerprint")
-        for s in vex_doc.get("statements", [])
-        if s.get("status") == "not_affected" and s.get("_nox_fingerprint")
-    }
+    plugins, other = not_checked(findings_doc)
+    for detail in plugins:
+        print(f"::warning title=Not checked::{detail}")
+    for detail in other:
+        print(f"::error title=Not checked::{detail}")
 
-    blocking = [
-        f
-        for f in findings
-        if f.get("Severity") == "critical" and f.get("Fingerprint") not in waived
-    ]
-    if not blocking:
-        print(f"sec-gate: 0 unwaived critical findings ({len(findings)} total)")
-        return 0
-
-    print(f"sec-gate: {len(blocking)} unwaived critical finding(s):", file=sys.stderr)
+    findings = findings_doc.get("findings", [])
+    blocking = uncovered(findings, baseline.get("entries", []))
     for f in blocking:
         print(
-            f"  - {f.get('RuleID')} {f.get('Fingerprint','?')[:12]} "
-            f"{f.get('Location',{}).get('FilePath','?')}"
-            f": {f.get('Message','')}",
+            f"  - {f.get('Severity')} {f.get('RuleID')} {str(f.get('Fingerprint'))[:12]}",
             file=sys.stderr,
         )
-    print(
-        "Add an OpenVEX waiver to security/vex.json or fix the underlying issue.",
-        file=sys.stderr,
-    )
-    return 1
+    if blocking:
+        print(
+            f"sec-gate: {len(blocking)} finding(s) the baseline does not cover. "
+            "Fix each, or record why not in .nox/baseline.json.",
+            file=sys.stderr,
+        )
+    if other:
+        print("sec-gate: a check did not run, so the result is unknown.", file=sys.stderr)
+    if blocking or other:
+        return 1
+    short = f"; {len(plugins)} plugin check(s) did NOT run" if plugins else ""
+    print(f"sec-gate: every finding is covered ({len(findings)} total){short}")
+    return 0
 
 
 if __name__ == "__main__":

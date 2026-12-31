@@ -49,7 +49,8 @@ commands:
   test: bash scripts/gate-test.sh
   # sec-gate, NOT `make sec`. `make sec` is a bare `nox scan .`, which exits
   # non-zero whenever ANY finding exists — it would fail this gate forever.
-  # sec-gate is the critical-only gate the security workflow actually runs.
+  # sec-gate is the gate the security workflow runs: any finding that
+  # .nox/baseline.json does not cover.
   #
   # nox is the one security gate: its OSV scan covers dependency
   # vulnerabilities, and the nox/reachability plugin (.nox.yaml) answers
