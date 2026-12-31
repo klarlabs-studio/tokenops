@@ -141,6 +141,7 @@ func focusUsage(charges []taggedCharge, h plans.History, bound map[string]string
 		}
 		if rate, ok := rates.RateAt(c.Provider, c.Model, c.Day); ok {
 			u.Priced = tokenPrices(c.Charge, rate)
+			u.LengthUnknown = rate.LongPromptTimes > 0 && c.UnknownLength.Input > 0
 		}
 		if c.PlanCovered {
 			if periods := h.Periods(c.Provider, c.Day, c.Day.Add(24*time.Hour), bound[c.Provider]); len(periods) > 0 {
@@ -250,34 +251,39 @@ func fraction(pct *float64) *float64 {
 
 // tokenPrices splits a charge's tokens by kind, each at its rate. Cache
 // reads and writes are portions of the input, clamped to it reads first,
-// as the spend engine prices them.
+// as the spend engine prices them. For a model with a long-prompt price,
+// the long requests' tokens are listed apart at that price, and the tokens
+// of summed usage whose lengths are unknown apart at no price.
 func tokenPrices(c analytics.Charge, rate spend.Rate) []focus.TokenPrice {
-	read := min(max(c.CacheReadTokens, 0), c.InputTokens)
-	written := min(max(c.CacheWriteTokens, 0), c.InputTokens-read)
-	written1h := min(max(c.CacheWrite1hTokens, 0), written)
-	prices := []focus.TokenPrice{
-		{Kind: focus.TokensInput, Tokens: c.InputTokens - read - written, PerMillion: rate.InputPerMillion},
+	all := analytics.TokenSplit{Input: c.InputTokens, Output: c.OutputTokens,
+		CacheRead: c.CacheReadTokens, CacheWrite: c.CacheWriteTokens, CacheWrite1h: c.CacheWrite1hTokens}
+	if rate.LongPromptTimes <= 0 {
+		return kindPrices(all, rate)
+	}
+	prices := kindPrices(all.Minus(c.Long).Minus(c.UnknownLength), rate)
+	for _, p := range kindPrices(c.Long, rate.ForPrompt(spend.LongPromptTokens+1)) {
+		p.LongPrompt = true
+		prices = append(prices, p)
+	}
+	for _, p := range kindPrices(c.UnknownLength, spend.Rate{}) {
+		p.LengthUnknown = true
+		prices = append(prices, p)
+	}
+	return prices
+}
+
+// kindPrices is s's tokens by kind, each at its price in rate.
+func kindPrices(s analytics.TokenSplit, rate spend.Rate) []focus.TokenPrice {
+	read := min(max(s.CacheRead, 0), s.Input)
+	written := min(max(s.CacheWrite, 0), s.Input-read)
+	written1h := min(max(s.CacheWrite1h, 0), written)
+	return []focus.TokenPrice{
+		{Kind: focus.TokensInput, Tokens: s.Input - read - written, PerMillion: rate.InputPerMillion},
 		{Kind: focus.TokensCacheRead, Tokens: read, PerMillion: rate.CacheReadRate()},
 		{Kind: focus.TokensCacheWrite, Tokens: written - written1h, PerMillion: rate.CacheWriteRate()},
 		{Kind: focus.TokensCacheWrite1h, Tokens: written1h, PerMillion: rate.CacheWrite1hRate()},
-		{Kind: focus.TokensOutput, Tokens: c.OutputTokens, PerMillion: rate.OutputPerMillion},
+		{Kind: focus.TokensOutput, Tokens: s.Output, PerMillion: rate.OutputPerMillion},
 	}
-	// A charge sums short and long prompts, which pay different prices.
-	// Every price rises by the same factor, so the charge's list price
-	// says what the blend of the two came to.
-	if rate.LongPromptTimes > 1 {
-		var short float64
-		for _, p := range prices {
-			short += float64(p.Tokens) * p.PerMillion / 1e6
-		}
-		if short > 0 {
-			blend := min(max(c.ListUSD/short, 1), rate.LongPromptTimes)
-			for i := range prices {
-				prices[i].PerMillion *= blend
-			}
-		}
-	}
-	return prices
 }
 
 func planOf(id string) focus.Plan {

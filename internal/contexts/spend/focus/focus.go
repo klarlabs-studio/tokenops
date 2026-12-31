@@ -295,6 +295,10 @@ type TokenPrice struct {
 	Tokens int64
 	// PerMillion is the list price of a million tokens of the kind.
 	PerMillion float64
+	// LongPrompt marks tokens of requests with a long prompt, at the
+	// long-prompt price; LengthUnknown marks tokens of summed usage whose
+	// price is unknown, written as 0.
+	LongPrompt, LengthUnknown bool
 }
 
 // Allowed values used here, as FOCUS spells them.
@@ -324,6 +328,9 @@ type Plan struct {
 
 // Usage is one day's usage of one provider's model, accounted one way.
 type Usage struct {
+	// LengthUnknown is true when some of it is summed usage whose prompts'
+	// lengths, and so its price, are unknown.
+	LengthUnknown bool
 	// Day is the UTC day it happened on.
 	Day             time.Time
 	Provider, Model string
@@ -661,7 +668,10 @@ func usageRow(u Usage) Row {
 		r.BilledCost, r.EffectiveCost, r.ContractedCost = u.BilledUSD, u.BilledUSD, u.BilledUSD
 		r.ChargeDescription = fmt.Sprintf("%s to %s, billed per token", requests(u.Requests), model)
 	}
-	if u.Unpriced {
+	switch {
+	case u.LengthUnknown:
+		r.ChargeDescription += "; some of it is summed usage whose prompt lengths are unknown, so it has no price and ListCost understates it"
+	case u.Unpriced:
 		r.ChargeDescription += "; no API rate is known for some of it, so ListCost understates it"
 	}
 	r.Tags = tagsJSON(u.Tags)
@@ -711,6 +721,15 @@ func usageRows14(u Usage) []Row {
 		k.ConsumedQuantity = &tokens
 		k.pricingQuantity = millions(tokens)
 		k.SkuPriceID = r.SkuID + "/" + p.Kind
+		note := ""
+		switch {
+		case p.LongPrompt:
+			k.SkuPriceID += "/long-prompt"
+			note = " (long prompts)"
+		case p.LengthUnknown:
+			k.SkuPriceID += "/unknown-prompt-length"
+			note = " (summed usage, prompt lengths unknown, so no price)"
+		}
 		contracted := p.PerMillion
 		if u.PlanCovered {
 			contracted = 0
@@ -725,7 +744,7 @@ func usageRows14(u Usage) []Row {
 			k.EstimatedCost = estimate(u) * k.ListCost / list
 			left -= k.EstimatedCost
 		}
-		k.ChargeDescription = fmt.Sprintf("%s tokens of %s, %s%s", kindName(p.Kind), of, how, understates)
+		k.ChargeDescription = fmt.Sprintf("%s tokens%s of %s, %s%s", kindName(p.Kind), note, of, how, understates)
 		out = append(out, k)
 	}
 	return out

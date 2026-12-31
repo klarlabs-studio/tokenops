@@ -184,7 +184,7 @@ func (t Table) MergeOverrides(overrides Table) Table {
 		} else {
 			// A new key, such as a dated id in a fetched list, keeps the
 			// long-prompt price of the row that priced it until now.
-			if _, r, err := t.match(k.Provider, k.Model); err == nil && v.LongPromptTimes == 0 {
+			if _, r, err := t.match(k.Provider, strings.TrimSuffix(k.Model, "*")); err == nil && v.LongPromptTimes == 0 {
 				v.LongPromptTimes = r.LongPromptTimes
 			}
 			merged.Rates[k] = v

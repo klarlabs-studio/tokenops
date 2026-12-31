@@ -1,6 +1,11 @@
 package analytics
 
-import "go.klarlabs.de/tokenops/internal/contexts/measurement"
+import (
+	"errors"
+
+	"go.klarlabs.de/tokenops/internal/contexts/measurement"
+	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
+)
 
 // sourceEvents names the local event store as the origin of a figure.
 const sourceEvents = "sqlite_events"
@@ -112,6 +117,15 @@ func (g *gapTracker[K]) at(k K) (int64, []string) {
 // unpricedReason is the machine-greppable form a dashboard groups by.
 func unpricedReason(provider, model string) string {
 	return "unpriced_model:" + provider + "/" + model
+}
+
+// gapReason is unpricedReason, or its form for usage whose model has a
+// rate that depends on prompt lengths nobody recorded.
+func gapReason(err error, provider, model string) string {
+	if errors.Is(err, spend.ErrLongPromptUnknown) {
+		return ReasonPromptLengthUnknown + ":" + provider + "/" + model
+	}
+	return unpricedReason(provider, model)
 }
 
 // mergeReasons concatenates two reason lists without duplicates,

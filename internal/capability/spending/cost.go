@@ -86,6 +86,35 @@ func CostOf(ctx context.Context, s Summarizer, provider string, now time.Time) (
 	return c, nil
 }
 
+// ReasonPromptLengthUnknown marks summed usage of a model with a
+// long-prompt price (analytics.UnpricedModel.Reason).
+const ReasonPromptLengthUnknown = analytics.ReasonPromptLengthUnknown
+
+// PricingGap says why the listed usage has no price.
+func PricingGap(unpriced []analytics.UnpricedModel) string {
+	const (
+		noRate = "no API rate in the pricing table for these models"
+		effect = "; API-equivalent is incomplete, metered cost_usd may omit their usage, and plan-covered usage still costs $0 at the margin"
+	)
+	var rate, length bool
+	for _, u := range unpriced {
+		if u.Reason == ReasonPromptLengthUnknown {
+			length = true
+		} else {
+			rate = true
+		}
+	}
+	const unknown = "summed usage reports do not say which requests had a long prompt, " +
+		"so a model with a long-prompt price cannot be priced from them"
+	switch {
+	case length && rate:
+		return "no API rate in the pricing table for some of these models, and " + unknown + effect
+	case length:
+		return unknown + effect
+	}
+	return noRate + effect
+}
+
 func usageSince(ctx context.Context, s Summarizer, provider string, since time.Time) (Usage, error) {
 	sum, err := s.Summarize(ctx, analytics.Filter{Provider: provider, Since: since})
 	if err != nil {

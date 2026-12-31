@@ -189,6 +189,9 @@ type HeadroomInputs struct {
 	// plans read these.
 	SpendLimitUSD float64
 	SpendUSD      float64
+	// SpendUnpriced counts the window's requests SpendUSD leaves out for
+	// want of a price.
+	SpendUnpriced int
 	// SpendWindow is the period the operator's limit covers ("monthly",
 	// "weekly", "daily"; empty is monthly), as SpendWindowStart reads it.
 	SpendWindow string
@@ -553,6 +556,18 @@ func asAllowance(report *HeadroomReport, in HeadroomInputs) {
 
 // spendFigures is a spend-denominated plan's spend against its limit.
 func spendFigures(p Plan, in HeadroomInputs) HeadroomReport {
+	report := estimatedSpendFigures(p, in)
+	if in.SpendUnpriced > 0 && report.SpendSource == "estimate" {
+		note := fmt.Sprintf("%d request(s) had no price, so the spend is at least this", in.SpendUnpriced)
+		if report.Note != "" {
+			note = report.Note + "; " + note
+		}
+		report.Note = note
+	}
+	return report
+}
+
+func estimatedSpendFigures(p Plan, in HeadroomInputs) HeadroomReport {
 	report := HeadroomReport{
 		PlanName:      p.Name,
 		Display:       p.Display,
@@ -610,6 +625,12 @@ func spendFigures(p Plan, in HeadroomInputs) HeadroomReport {
 		return report
 	}
 	spend := in.SpendUSD
+	if spend == 0 && in.SpendUnpriced > 0 && (in.VendorSpend == nil || !in.VendorSpend.HasBalance) {
+		// Nothing could be priced: that is not a spend of zero. The limit
+		// is left out with it, or the report would state 0% of it.
+		report.Note = fmt.Sprintf("spend is unknown: %d request(s) had no price", in.SpendUnpriced)
+		return report
+	}
 	if in.RateFactor > 0 && in.RateFactor != 1 {
 		spend *= in.RateFactor
 	}

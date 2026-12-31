@@ -145,6 +145,9 @@ type unpricedModel struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 	Requests int64  `json:"requests"`
+	// Reason is prompt_length_unknown for summed usage of a model that
+	// prices long prompts higher; empty when the model has no rate.
+	Reason string `json:"reason,omitempty"`
 }
 
 // pricingWarning explains that API-equivalent value is incomplete and
@@ -464,10 +467,11 @@ func spendSummary(ctx context.Context, d Deps, in spendSummaryInput) (*spendSumm
 				Provider: u.Provider,
 				Model:    u.Model,
 				Requests: u.Requests,
+				Reason:   u.Reason,
 			})
 		}
 		res.PricingWarning = &pricingWarning{
-			Message:        "no API rate in the pricing table for these models; API-equivalent is incomplete, metered cost_usd may omit their usage, and plan-covered usage still costs $0 at the margin",
+			Message:        spending.PricingGap(summary.Unpriced),
 			UnpricedModels: models,
 		}
 	}

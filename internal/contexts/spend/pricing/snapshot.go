@@ -68,6 +68,9 @@ type Rate struct {
 	// before they existed read back unchanged.
 	CacheWritePerMillion   float64 `json:"cache_write_per_million,omitempty"`
 	CacheWrite1hPerMillion float64 `json:"cache_write_1h_per_million,omitempty"`
+	// LongPromptTimes multiplies every price for a request whose prompt is
+	// over spend.LongPromptTokens; 0 when the model has one price.
+	LongPromptTimes float64 `json:"long_prompt_times,omitempty"`
 }
 
 // FromSpendRate adapts an engine rate into the snapshot rate type.
@@ -78,6 +81,7 @@ func FromSpendRate(r spend.Rate) Rate {
 		CachedInputPerMillion:  r.CachedInputPerMillion,
 		CacheWritePerMillion:   r.CacheWritePerMillion,
 		CacheWrite1hPerMillion: r.CacheWrite1hPerMillion,
+		LongPromptTimes:        r.LongPromptTimes,
 	}
 }
 
@@ -89,6 +93,7 @@ func (r Rate) ToSpendRate() spend.Rate {
 		CachedInputPerMillion:  r.CachedInputPerMillion,
 		CacheWritePerMillion:   r.CacheWritePerMillion,
 		CacheWrite1hPerMillion: r.CacheWrite1hPerMillion,
+		LongPromptTimes:        r.LongPromptTimes,
 	}
 }
 

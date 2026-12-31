@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
+
 	"go.klarlabs.de/tokenops/internal/capability/allocation"
 	"go.klarlabs.de/tokenops/internal/capability/commits"
 	"go.klarlabs.de/tokenops/internal/contexts/observability/analytics"
@@ -74,6 +76,10 @@ func splitByTags(charges []analytics.Charge, turns []allocation.TaggedTurn) []ta
 		p.CacheReadTokens += t.CacheReadTokens
 		p.CacheWriteTokens += t.CacheWriteTokens
 		p.CacheWrite1hTokens += t.CacheWrite1hTokens
+		if t.InputTokens > spend.LongPromptTokens {
+			p.Long = p.Long.Plus(analytics.TokenSplit{Input: t.InputTokens, Output: t.OutputTokens,
+				CacheRead: t.CacheReadTokens, CacheWrite: t.CacheWriteTokens, CacheWrite1h: t.CacheWrite1hTokens})
+		}
 		p.ListUSD += t.APIEquivalentUSD
 		p.CostUSD += t.BilledUSD()
 		p.Unpriced = p.Unpriced || !t.Priced
@@ -103,10 +109,13 @@ func splitByTags(charges []analytics.Charge, turns []allocation.TaggedTurn) []ta
 			part := c
 			part.Requests, part.InputTokens, part.OutputTokens = p.Requests, p.InputTokens, p.OutputTokens
 			part.CacheReadTokens, part.CacheWriteTokens, part.CacheWrite1hTokens = p.CacheReadTokens, p.CacheWriteTokens, p.CacheWrite1hTokens
+			// A turn is one request, so none of its usage is summed.
+			part.Long, part.UnknownLength = p.Long, analytics.TokenSplit{}
 			part.CostUSD, part.ListUSD, part.Unpriced = p.CostUSD, p.ListUSD, p.Unpriced
 			rest.Requests -= p.Requests
 			rest.InputTokens -= p.InputTokens
 			rest.OutputTokens -= p.OutputTokens
+			rest.Long = rest.Long.Minus(p.Long)
 			rest.CacheReadTokens -= p.CacheReadTokens
 			rest.CacheWriteTokens -= p.CacheWriteTokens
 			rest.CacheWrite1hTokens -= p.CacheWrite1hTokens

@@ -142,6 +142,11 @@ type Row struct {
 	CacheReadTokens    int64 `json:"-"`
 	CacheWriteTokens   int64 `json:"-"`
 	CacheWrite1hTokens int64 `json:"-"`
+	// Long is the part from requests with a long prompt, and UnknownLength
+	// the part from summed usage above that length. Only BucketUsage fills
+	// them.
+	Long          TokenSplit `json:"-"`
+	UnknownLength TokenSplit `json:"-"`
 	// CacheReadShare is the share of InputTokens read from the prompt
 	// cache (CacheReadShare); nil when the row has no input. Only the
 	// spend reports' ranked rows fill it.
@@ -208,6 +213,31 @@ type UnpricedModel struct {
 	Provider string
 	Model    string
 	Requests int64
+	// Reason is empty when the model has no rate, and
+	// ReasonPromptLengthUnknown when it has one that depends on a length
+	// nobody recorded.
+	Reason string `json:",omitempty"`
+}
+
+// ReasonPromptLengthUnknown marks summed usage of a model with a
+// long-prompt price.
+const ReasonPromptLengthUnknown = "prompt_length_unknown"
+
+// price is g at list price.
+func (a *Aggregator) price(g PricingGroup) (float64, error) {
+	if g.PromptLengthUnknown {
+		return a.spend.ComputeSummedAt(g.promptEvent(), g.At)
+	}
+	return a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At)
+}
+
+// whyUnpriced is the reason a group that could not be priced is listed
+// with.
+func whyUnpriced(err error) string {
+	if errors.Is(err, spend.ErrLongPromptUnknown) {
+		return ReasonPromptLengthUnknown
+	}
+	return ""
 }
 
 // Aggregator answers rollup queries against the event store, through the
@@ -305,9 +335,9 @@ func (a *Aggregator) addPlanCoveredValue(groups []PricingGroup, rows []Row) {
 		// take the figures that do work with it. The events it could not
 		// price are counted against the row's coverage so the shadow value
 		// stops presenting itself as the whole of the plan-covered traffic.
-		c, cerr := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At)
+		c, cerr := a.price(g)
 		if cerr != nil {
-			gaps.add(k, g.Events, unpricedReason(g.Provider, g.Model))
+			gaps.add(k, g.Events, gapReason(cerr, g.Provider, g.Model))
 			continue
 		}
 		value[k] += c
@@ -352,9 +382,9 @@ func (a *Aggregator) recomputeMissingCosts(groups []PricingGroup, rows []Row) {
 		// would take the figures that do work with it — but the events
 		// it could not price are now counted against the row's coverage
 		// instead of vanishing.
-		c, cerr := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At)
+		c, cerr := a.price(g)
 		if cerr != nil {
-			gaps.add(k, g.Events, unpricedReason(g.Provider, g.Model))
+			gaps.add(k, g.Events, gapReason(cerr, g.Provider, g.Model))
 			continue
 		}
 		cost[k] += c
@@ -403,14 +433,14 @@ func (a *Aggregator) Summarize(ctx context.Context, f Filter) (Summary, error) {
 
 // addUnpriced records requests for a model that could not be priced,
 // merging the per-day groups back into one entry per (provider, model).
-func addUnpriced(list []UnpricedModel, provider, model string, requests int64) []UnpricedModel {
+func addUnpriced(list []UnpricedModel, provider, model string, requests int64, reason string) []UnpricedModel {
 	for i := range list {
-		if list[i].Provider == provider && list[i].Model == model {
+		if list[i].Provider == provider && list[i].Model == model && list[i].Reason == reason {
 			list[i].Requests += requests
 			return list
 		}
 	}
-	return append(list, UnpricedModel{Provider: provider, Model: model, Requests: requests})
+	return append(list, UnpricedModel{Provider: provider, Model: model, Requests: requests, Reason: reason})
 }
 
 // summarizePlanCoveredValue recomputes plan-included / trial traffic at
@@ -426,7 +456,7 @@ func (a *Aggregator) summarizePlanCoveredValue(groups []PricingGroup) (float64, 
 		unpriced []UnpricedModel
 	)
 	for _, g := range groups {
-		c, err := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At)
+		c, err := a.price(g)
 		if err != nil {
 			// tokenops' own telemetry (MCP session pings and friends)
 			// carries a pseudo-model that will never have a rate card.
@@ -439,7 +469,7 @@ func (a *Aggregator) summarizePlanCoveredValue(groups []PricingGroup) (float64, 
 			// dropping the row is how a subscription's dominant model can
 			// be missing from the api-equivalent figure with nothing to
 			// show for it.
-			unpriced = addUnpriced(unpriced, g.Provider, g.Model, g.Events)
+			unpriced = addUnpriced(unpriced, g.Provider, g.Model, g.Events, whyUnpriced(err))
 			continue
 		}
 		total += c
@@ -499,12 +529,12 @@ func (a *Aggregator) summarizeMissingCost(groups []PricingGroup) (float64, []Unp
 		unpriced []UnpricedModel
 	)
 	for _, g := range groups {
-		c, err := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At)
+		c, err := a.price(g)
 		switch {
 		case err == nil:
 			total += c
-		case errors.Is(err, spend.ErrUnknownModel) && !isSelfTelemetryModel(g.Model):
-			unpriced = addUnpriced(unpriced, g.Provider, g.Model, g.Events)
+		case (errors.Is(err, spend.ErrUnknownModel) || errors.Is(err, spend.ErrLongPromptUnknown)) && !isSelfTelemetryModel(g.Model):
+			unpriced = addUnpriced(unpriced, g.Provider, g.Model, g.Events, whyUnpriced(err))
 		}
 	}
 	return total, unpriced

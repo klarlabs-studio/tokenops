@@ -223,7 +223,8 @@ func SpendWindowEnd(start time.Time, window string) time.Time {
 // usage stayed in the store at $0 until it is re-marked, so the limit
 // must not read 0% because of it.
 func SpendInWindow(ctx context.Context, reader EventReader, provider string, now time.Time, window string, price Pricer) (float64, error) {
-	return spendInWindow(ctx, reader, provider, now, window, price, true)
+	usd, _, err := spendInWindow(ctx, reader, provider, now, window, price, true)
+	return usd, err
 }
 
 // BilledSpendInWindow is everything provider billed per token since the
@@ -232,12 +233,12 @@ func SpendInWindow(ctx context.Context, reader EventReader, provider string, now
 // harness called the vendor directly or a router passed the key on
 // (FireRouter running Claude on the operator's Anthropic key).
 func BilledSpendInWindow(ctx context.Context, reader EventReader, provider string, now time.Time, window string, price Pricer) (float64, error) {
-	return spendInWindow(ctx, reader, provider, now, window, price, false)
+	usd, _, err := spendInWindow(ctx, reader, provider, now, window, price, false)
+	return usd, err
 }
 
-func spendInWindow(ctx context.Context, reader EventReader, provider string, now time.Time, window string, price Pricer, ownEndpointOnly bool) (float64, error) {
-	var total float64
-	err := scanEvents(ctx, reader, SpendWindowStart(now, window), func(env *eventschema.Envelope) {
+func spendInWindow(ctx context.Context, reader EventReader, provider string, now time.Time, window string, price Pricer, ownEndpointOnly bool) (total float64, unpriced int, err error) {
+	err = scanEvents(ctx, reader, SpendWindowStart(now, window), func(env *eventschema.Envelope) {
 		p, ok := env.Payload.(*eventschema.PromptEvent)
 		if !ok || string(p.Provider) != provider {
 			return
@@ -253,12 +254,15 @@ func spendInWindow(ctx context.Context, reader EventReader, provider string, now
 		}
 		billed := *p
 		billed.CostSource = eventschema.CostSourceMetered
-		if c, err := price(&billed, env.Timestamp); err == nil {
-			total += c
+		c, err := price(&billed, env.Timestamp)
+		if err != nil {
+			unpriced++
+			return
 		}
+		total += c
 	})
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return total, nil
+	return total, unpriced, nil
 }

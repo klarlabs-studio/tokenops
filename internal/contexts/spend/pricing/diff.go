@@ -85,6 +85,9 @@ func fieldDeltas(old, new Rate) []FieldDelta {
 	if new.CacheWrite1hPerMillion != 0 {
 		add("cache_write_1h", old.CacheWrite1hPerMillion, new.CacheWrite1hPerMillion)
 	}
+	if new.LongPromptTimes != 0 {
+		add("long_prompt_times", old.LongPromptTimes, new.LongPromptTimes)
+	}
 	return d
 }
 

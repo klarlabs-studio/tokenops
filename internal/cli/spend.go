@@ -399,7 +399,11 @@ func writeSpendText(w io.Writer, v spendView) error {
 	if len(v.Summary.Unpriced) > 0 {
 		fmt.Fprintf(w, "\n⚠ no API rate for %d model(s): API-equivalent is incomplete, an estimate that leaves their usage out; metered cost may omit it too (plan-covered usage still costs $0 at the margin):\n", len(v.Summary.Unpriced))
 		for _, u := range v.Summary.Unpriced {
-			fmt.Fprintf(w, "    %s/%s (%d requests)\n", u.Provider, u.Model, u.Requests)
+			why := "no API rate"
+			if u.Reason == spending.ReasonPromptLengthUnknown {
+				why = "summed usage report: prompt lengths unknown, long prompts cost more"
+			}
+			fmt.Fprintf(w, "    %s/%s (%d requests; %s)\n", u.Provider, u.Model, u.Requests, why)
 		}
 		fmt.Fprintln(w, "  update pricing only when authoritative provider rates are available")
 	}

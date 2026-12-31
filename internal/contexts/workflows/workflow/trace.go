@@ -123,13 +123,22 @@ func FromEvents(workflowID string, envs []*eventschema.Envelope, spendEng *spend
 			step.StartGap = env.Timestamp.Sub(prev.Timestamp)
 		}
 		cost := pe.CostUSD
+		// A usage report's bucket sums many requests: its length says
+		// nothing about any one of them.
+		summed := env.Source == spend.SummedUsageSource
 		if cost == 0 && spendEng != nil {
-			if c, err := spendEng.Compute(pe); err == nil {
+			compute := spendEng.Compute
+			if summed {
+				compute = func(p *eventschema.PromptEvent) (float64, error) {
+					return spendEng.ComputeSummedAt(p, time.Time{})
+				}
+			}
+			if c, err := compute(pe); err == nil {
 				cost = c
 			}
 		}
 		step.CostUSD = cost
-		step.ListCostUSD = listCost(spendEng, pe, cost, env.Timestamp)
+		step.ListCostUSD = listCost(spendEng, pe, cost, env.Timestamp, summed)
 		t.Steps = append(t.Steps, step)
 
 		t.TotalInputTokens += pe.InputTokens
@@ -192,7 +201,7 @@ func (t *Trace) Summarize() Summary {
 
 // listCost is a step's cost at API rates. A plan-covered step is priced
 // as if it were not; anything else already is.
-func listCost(eng *spend.Engine, pe *eventschema.PromptEvent, cost float64, at time.Time) float64 {
+func listCost(eng *spend.Engine, pe *eventschema.PromptEvent, cost float64, at time.Time, summed bool) float64 {
 	if eng == nil || cost > 0 {
 		return cost
 	}
@@ -200,7 +209,11 @@ func listCost(eng *spend.Engine, pe *eventschema.PromptEvent, cost float64, at t
 	case eventschema.CostSourcePlanIncluded, eventschema.CostSourceTrial:
 		unplanned := *pe
 		unplanned.CostSource = ""
-		if c, err := eng.ComputeAt(&unplanned, at); err == nil {
+		price := eng.ComputeAt
+		if summed {
+			price = eng.ComputeSummedAt
+		}
+		if c, err := price(&unplanned, at); err == nil {
 			return c
 		}
 	}

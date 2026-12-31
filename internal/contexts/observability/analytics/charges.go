@@ -28,6 +28,9 @@ type Charge struct {
 	InputTokens, OutputTokens         int64
 	CacheReadTokens, CacheWriteTokens int64
 	CacheWrite1hTokens                int64
+	// Long and UnknownLength are the parts of the tokens from long prompts
+	// and from summed usage whose prompts' lengths are unknown.
+	Long, UnknownLength TokenSplit
 	// CostUSD is what was billed: zero for plan-covered usage, the stored
 	// or recomputed cost otherwise.
 	CostUSD float64
@@ -80,6 +83,8 @@ func (a *Aggregator) DailyCharges(ctx context.Context, f Filter) ([]Charge, erro
 			CacheReadTokens:    r.CacheReadTokens - p.CacheReadTokens,
 			CacheWriteTokens:   r.CacheWriteTokens - p.CacheWriteTokens,
 			CacheWrite1hTokens: r.CacheWrite1hTokens - p.CacheWrite1hTokens,
+			Long:               r.Long.Minus(p.Long),
+			UnknownLength:      r.UnknownLength,
 			CostUSD:            r.CostUSD,
 			ListUSD:            r.CostUSD,
 			Unpriced:           !r.Cost.Complete() && !isSelfTelemetryModel(model),
@@ -109,9 +114,12 @@ func (a *Aggregator) planCoveredCharges(groups []PricingGroup) map[rowKey]Charge
 		c.CacheReadTokens += g.CacheReadTokens
 		c.CacheWriteTokens += g.CacheWriteTokens
 		c.CacheWrite1hTokens += g.CacheWrite1hTokens
+		if g.LongPrompts {
+			c.Long = c.Long.Plus(TokenSplit{g.InputTokens, g.OutputTokens, g.CacheReadTokens, g.CacheWriteTokens, g.CacheWrite1hTokens})
+		}
 		if a.spend == nil {
 			c.Unpriced = true
-		} else if v, err := a.spend.ComputeSumAt(g.promptEvent(), g.LongPrompts, g.At); err != nil {
+		} else if v, err := a.price(g); err != nil {
 			c.Unpriced = !isSelfTelemetryModel(model)
 		} else {
 			c.ListUSD += v

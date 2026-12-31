@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"go.klarlabs.de/tokenops/internal/contexts/spend/spend"
+
 	"go.klarlabs.de/tokenops/internal/contexts/observability/freshness"
 	"go.klarlabs.de/tokenops/internal/contexts/spend/vendorusage/pollnow"
 	"go.klarlabs.de/tokenops/internal/events"
@@ -21,7 +23,7 @@ import (
 // to upgrade Anthropic confidence to "high" — the strongest signal
 // TokenOps offers, because the data comes directly from Anthropic's
 // own usage_report endpoint.
-const SourceTag = "vendor-usage-anthropic"
+const SourceTag = spend.SummedUsageSource
 
 // PollerOptions configures the periodic poller.
 type PollerOptions struct {

@@ -135,15 +135,13 @@ func AssembleHeadroomInputs(ctx context.Context, reader EventReader, counts Sour
 	if p.SpendDenominated {
 		in.SpendLimitUSD, in.SpendWindow = lim.LimitUSD, lim.Window
 		in.RateFactor = lim.RateFactor
-		spendIn := SpendInWindow
-		if planName == PayAsYouGo {
-			spendIn = BilledSpendInWindow
-		}
-		spend, err := spendIn(ctx, reader, provider, now, lim.Window, lim.Price)
+		// Pay-as-you-go counts every endpoint (BilledSpendInWindow), a plan
+		// its own (SpendInWindow).
+		spend, unpriced, err := spendInWindow(ctx, reader, provider, now, lim.Window, lim.Price, planName != PayAsYouGo)
 		if err != nil {
 			return HeadroomInputs{}, fmt.Errorf("spend[%s]: %w", provider, err)
 		}
-		in.SpendUSD = spend
+		in.SpendUSD, in.SpendUnpriced = spend, unpriced
 		in.VendorSpend = LatestVendorSpend(ctx, reader, providerOf(provider), now)
 		// Grade the reading by what fed it over the spend window. It was
 		// only graded for window plans, so a spend plan read from Claude

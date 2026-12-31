@@ -250,6 +250,7 @@ func (r *sessionRow) usageRow(u *usageRow) {
 		in:       r.in, out: r.out, total: r.total,
 		cost:      sql.NullFloat64{Float64: r.cost, Valid: true},
 		cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, cacheWrite1h: r.cacheWrite1h,
+		source: sql.NullString{String: r.key.source, Valid: r.flags&rowNullSource == 0},
 	}
 	switch {
 	case r.planCovered:
