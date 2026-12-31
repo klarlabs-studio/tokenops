@@ -80,11 +80,10 @@ jobs:
         # path. See security/SUPPRESSION-GOVERNANCE.md.
         run: python3 scripts/suppression-review-due.py
 
-      - name: Critical gate
-        # scripts/sec-gate.py reads findings.json + security/vex.json
-        # (the latter optional: absent means no waivers)
-        # and exits non-zero only when at least one critical finding
-        # is not waived in OpenVEX.
+      - name: Gate on findings the baseline does not cover
+        # scripts/sec-gate.py exits non-zero on any finding, of any
+        # severity, that .nox/baseline.json does not cover. It warns about
+        # plugins that are not installed: this scan has not run them.
         run: python3 scripts/sec-gate.py
 
       - name: Test the security scripts
