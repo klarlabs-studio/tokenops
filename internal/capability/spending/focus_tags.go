@@ -109,8 +109,10 @@ func splitByTags(charges []analytics.Charge, turns []allocation.TaggedTurn) []ta
 			part := c
 			part.Requests, part.InputTokens, part.OutputTokens = p.Requests, p.InputTokens, p.OutputTokens
 			part.CacheReadTokens, part.CacheWriteTokens, part.CacheWrite1hTokens = p.CacheReadTokens, p.CacheWriteTokens, p.CacheWrite1hTokens
-			// A turn is one request, so none of its usage is summed.
-			part.Long, part.UnknownLength = p.Long, analytics.TokenSplit{}
+			// A turn is one request, so none of a part's usage is summed: it
+			// has no unknown lengths, whatever the charge holds. The rest
+			// keeps them, and the charge's flag with them.
+			part.Long, part.UnknownLength, part.LengthUnknown = p.Long, analytics.TokenSplit{}, false
 			part.CostUSD, part.ListUSD, part.Unpriced = p.CostUSD, p.ListUSD, p.Unpriced
 			rest.Requests -= p.Requests
 			rest.InputTokens -= p.InputTokens
