@@ -90,29 +90,48 @@ func CostOf(ctx context.Context, s Summarizer, provider string, now time.Time) (
 // long-prompt price (analytics.UnpricedModel.Reason).
 const ReasonPromptLengthUnknown = analytics.ReasonPromptLengthUnknown
 
-// PricingGap says why the listed usage has no price.
-func PricingGap(unpriced []analytics.UnpricedModel) string {
-	const (
-		noRate = "no API rate in the pricing table for these models"
-		effect = "; API-equivalent is incomplete, metered cost_usd may omit their usage, and plan-covered usage still costs $0 at the margin"
-	)
-	var rate, length bool
+// UnpricedModel is usage with no price, and why.
+type UnpricedModel = analytics.UnpricedModel
+
+// unpricedReasons says which reasons unpriced holds.
+func unpricedReasons(unpriced []UnpricedModel) (noRate, length bool) {
 	for _, u := range unpriced {
 		if u.Reason == ReasonPromptLengthUnknown {
 			length = true
 		} else {
-			rate = true
+			noRate = true
 		}
 	}
-	const unknown = "summed usage reports do not say which requests had a long prompt, " +
-		"so a model with a long-prompt price cannot be priced from them"
-	switch {
-	case length && rate:
-		return "no API rate in the pricing table for some of these models, and " + unknown + effect
+	return noRate, length
+}
+
+// RateMissing says whether a pricing update could price any of unpriced:
+// it cannot tell long prompts apart in a summed usage report.
+func RateMissing(unpriced []UnpricedModel) bool {
+	noRate, _ := unpricedReasons(unpriced)
+	return noRate
+}
+
+// UnpricedWhy says why the listed usage has no price.
+func UnpricedWhy(unpriced []UnpricedModel) string {
+	const (
+		noRate  = "no API rate in the pricing table for these models"
+		unknown = "summed usage reports do not say which requests had a long prompt, " +
+			"so a model with a long-prompt price cannot be priced from them"
+	)
+	switch rate, length := unpricedReasons(unpriced); {
+	case rate && length:
+		return "no API rate in the pricing table for some of these models, and " + unknown
 	case length:
-		return unknown + effect
+		return unknown
 	}
-	return noRate + effect
+	return noRate
+}
+
+// PricingGap is UnpricedWhy with what it does to the figures.
+func PricingGap(unpriced []UnpricedModel) string {
+	return UnpricedWhy(unpriced) +
+		"; API-equivalent is incomplete, metered cost_usd may omit their usage, and plan-covered usage still costs $0 at the margin"
 }
 
 func usageSince(ctx context.Context, s Summarizer, provider string, since time.Time) (Usage, error) {

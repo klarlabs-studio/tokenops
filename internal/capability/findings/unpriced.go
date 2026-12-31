@@ -19,8 +19,7 @@ func unpricedFindings(models []string) []Finding {
 		Level:    LevelInfo,
 		Title:    "No price for " + names,
 		Evidence: "Money figures leave this usage out, so spend totals are estimates that read low.",
-		Action: "`tokenops pricing refresh` fetches the current rate card. It cannot price a usage report's summed tokens " +
-			"for a model that charges more for long prompts.",
+		Action:   "`tokenops pricing refresh` fetches the current rate card.",
 	}}
 }
 

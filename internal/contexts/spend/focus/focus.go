@@ -738,13 +738,22 @@ func usageRows14(u Usage) []Row {
 		k.ListCost = perMillion(tokens, p.PerMillion)
 		k.ContractedCost = perMillion(tokens, contracted)
 		// The estimate is split by each kind's share of the list price;
-		// the last kind takes what rounding left.
-		k.EstimatedCost = left
-		if i < len(priced)-1 && list > 0 {
+		// the last kind takes what rounding left, and all of it when no
+		// kind has a price to split it by.
+		last := i == len(priced)-1
+		switch {
+		case last:
+			k.EstimatedCost = left
+		case list > 0:
 			k.EstimatedCost = estimate(u) * k.ListCost / list
 			left -= k.EstimatedCost
+		default:
+			k.EstimatedCost = 0
 		}
 		k.ChargeDescription = fmt.Sprintf("%s tokens%s of %s, %s%s", kindName(p.Kind), note, of, how, understates)
+		if last && list == 0 && len(priced) > 1 && estimate(u) > 0 {
+			k.ChargeDescription += "; the whole x_EstimatedCost of these rows is on this one, as no price says how it splits"
+		}
 		out = append(out, k)
 	}
 	return out

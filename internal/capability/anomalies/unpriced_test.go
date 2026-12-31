@@ -19,7 +19,10 @@ func TestRunNamesTheModelsWithoutAPrice(t *testing.T) {
 		},
 		// Usage outside any session, without a price either.
 		Charges: func(context.Context, time.Time, time.Time) ([]analytics.Charge, error) {
-			return []analytics.Charge{{Day: midnightAgo(2), Provider: "openai", Model: "gpt-next", InputTokens: 10, Unpriced: true}}, nil
+			return []analytics.Charge{{Day: midnightAgo(2), Provider: "openai", Model: "gpt-next", InputTokens: 10, Unpriced: true},
+				// A rate exists; the summed report cannot say which price
+				// applies, so there is no rate to fetch.
+				{Day: midnightAgo(2), Provider: "anthropic", Model: "haiku", InputTokens: 200_000, Unpriced: true, LengthUnknown: true}}, nil
 		},
 	}
 	s, err := Run(context.Background(), d, t.TempDir(), now)

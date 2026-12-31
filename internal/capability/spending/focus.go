@@ -111,7 +111,7 @@ func FocusExport(ctx context.Context, src ChargeReader, q FocusQuery) (FocusData
 		return FocusDataset{}, err
 	}
 	d := FocusDataset{Version: spec.Version, Since: since, Until: until, spec: spec}
-	usage, unpriced := focusUsage(splitByTags(charges, turns), q.History, q.Plans, src)
+	usage, gaps := focusUsage(splitByTags(charges, turns), q.History, q.Plans, src)
 	purchases, notes := focusPurchases(q.History, q.Plans, since, until)
 	if spec.CarriesPlanUse() && q.Events != nil {
 		if err := measurePlanUse(ctx, q.Events, purchases, since, until); err != nil {
@@ -119,9 +119,8 @@ func FocusExport(ctx context.Context, src ChargeReader, q FocusQuery) (FocusData
 		}
 	}
 	d.Rows = spec.Build(usage, purchases)
-	if unpriced > 0 {
-		d.Notes = append(d.Notes, fmt.Sprintf(
-			"%d charge(s) include models with no API rate, so their ListCost understates them", unpriced))
+	if len(gaps) > 0 {
+		d.Notes = append(d.Notes, unpricedNote(gaps))
 	}
 	d.Notes = append(d.Notes, notes...)
 	return d, nil
@@ -130,9 +129,9 @@ func FocusExport(ctx context.Context, src ChargeReader, q FocusQuery) (FocusData
 // focusUsage maps charges to FOCUS usage, naming the plan in force on
 // each plan-covered charge's day and pricing each kind of token at the
 // rate card in force that day.
-func focusUsage(charges []taggedCharge, h plans.History, bound map[string]string, rates ChargeReader) ([]focus.Usage, int) {
+func focusUsage(charges []taggedCharge, h plans.History, bound map[string]string, rates ChargeReader) ([]focus.Usage, []analytics.UnpricedModel) {
 	out := make([]focus.Usage, 0, len(charges))
-	unpriced := 0
+	var unpriced []analytics.UnpricedModel
 	for _, c := range charges {
 		u := focus.Usage{
 			Day: c.Day, Provider: c.Provider, Model: c.Model, PlanCovered: c.PlanCovered,
@@ -141,7 +140,7 @@ func focusUsage(charges []taggedCharge, h plans.History, bound map[string]string
 		}
 		if rate, ok := rates.RateAt(c.Provider, c.Model, c.Day); ok {
 			u.Priced = tokenPrices(c.Charge, rate)
-			u.LengthUnknown = rate.LongPromptTimes > 0 && c.UnknownLength.Input > 0
+			u.LengthUnknown = c.LengthUnknown
 		}
 		if c.PlanCovered {
 			if periods := h.Periods(c.Provider, c.Day, c.Day.Add(24*time.Hour), bound[c.Provider]); len(periods) > 0 {
@@ -149,7 +148,12 @@ func focusUsage(charges []taggedCharge, h plans.History, bound map[string]string
 			}
 		}
 		if c.Unpriced {
-			unpriced++
+			// One entry per charge, with why it has no price.
+			gap := analytics.UnpricedModel{Provider: c.Provider, Model: c.Model}
+			if c.LengthUnknown {
+				gap.Reason = ReasonPromptLengthUnknown
+			}
+			unpriced = append(unpriced, gap)
 		}
 		out = append(out, u)
 	}
@@ -247,6 +251,12 @@ func fraction(pct *float64) *float64 {
 	}
 	f := *pct / 100
 	return &f
+}
+
+// unpricedNote says how many charges hold usage with no price, and why.
+func unpricedNote(gaps []analytics.UnpricedModel) string {
+	return fmt.Sprintf("%d charge(s) include usage with no price, so their ListCost understates them: %s",
+		len(gaps), UnpricedWhy(gaps))
 }
 
 // tokenPrices splits a charge's tokens by kind, each at its rate. Cache
