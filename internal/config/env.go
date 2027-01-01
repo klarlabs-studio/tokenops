@@ -9,6 +9,10 @@ import (
 
 func applyEnvOverrides(cfg *Config) {
 	applyCredentialEnv(cfg)
+	switch strings.ToLower(os.Getenv("TOKENOPS_UPDATES_DISABLED")) {
+	case "1", "true", "yes", "on":
+		cfg.Updates.Disabled = true
+	}
 	if v := os.Getenv("TOKENOPS_LISTEN"); v != "" {
 		cfg.Listen = v
 	}

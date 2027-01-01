@@ -4077,4 +4077,11 @@ rule_corpus.reloaded, etc.).
 
 ### `tokenops version`
 
-Prints the binary version + commit + build date.
+Prints the binary version, commit, and build date. With a terminal on
+standard input and standard error, a stable build also checks for a newer
+stable release. If one is available, it adds one line to standard error.
+`--json` puts the result in `update`, with a `status` of `update_available`,
+`up_to_date`, or `not_checked` and a `latest` version when the check succeeded.
+
+See [Release checks](./configuration.md#release-checks-updates) for what the
+check sends and how to turn it off.

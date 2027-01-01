@@ -101,7 +101,9 @@ type Config struct {
 	Keychain KeychainConfig `yaml:"keychain,omitempty"`
 	// Daemon holds how CLI commands treat the local supervised daemon.
 	Daemon DaemonConfig `yaml:"daemon,omitempty"`
-	MDNS   MDNSConfig   `yaml:"mdns,omitempty"`
+	// Updates controls the CLI's public release check.
+	Updates UpdateConfig `yaml:"updates,omitempty"`
+	MDNS    MDNSConfig   `yaml:"mdns,omitempty"`
 	// PlanLimits carries the per-provider figures only the operator can
 	// supply, keyed by provider name. Spend-denominated plans
 	// (usage-based Enterprise) have no vendor-published cap, so their
@@ -123,6 +125,11 @@ type Config struct {
 	// readFrom is the file ReadMutable read this config from, as it was
 	// then. WriteMutable works out from it what the caller changed.
 	readFrom *readFile
+}
+
+// UpdateConfig holds the operator's choice about release notices.
+type UpdateConfig struct {
+	Disabled bool `yaml:"disabled,omitempty"`
 }
 
 // ActiveMode reports whether interventions (live routing, spend

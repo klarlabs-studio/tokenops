@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- **version:** `tokenops version` says when a newer stable release is out.
+  The check runs in a terminal at most once a day. Turn it off with
+  `updates.disabled` or `TOKENOPS_UPDATES_DISABLED=1` (#1120).
+
 ### Fixed
 
 - **menu bar:** a single plan opens at its header, and approvals for all
