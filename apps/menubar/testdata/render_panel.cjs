@@ -5,7 +5,9 @@
 // RENDER_JSON=1 it prints what the tests check by structure instead: the
 // stat tiles, the tabs, the pane's role and the reading's age.
 // RENDER_STYLES=1 adds each bar's drawn width and tick to the text;
-// RENDER_AGE_MIN sets how many minutes old the reading is. render_test.go
+// RENDER_AGE_MIN sets how many minutes old the reading is, and
+// RENDER_UNFOLD_DAILY unfolds the table of days before one more reading.
+// render_test.go
 // runs it with node; it is not shipped.
 "use strict";
 
@@ -33,8 +35,9 @@ function element(tag) {
     setAttribute(k, v) { e.attrs[k] = String(v); },
     getAttribute(k) { return e.attrs[k]; },
     removeAttribute(k) { delete e.attrs[k]; },
-    addEventListener() {},
-    focus() {},
+    listeners: {},
+    addEventListener(type, fn) { e.listeners[type] = fn; },
+    focus() { document.activeElement = e; },
     get firstChild() { return e.children[0] || null; },
     get textContent() { return e.ownText + e.children.map((c) => c.textContent).join(""); },
     set textContent(t) { e.children = []; e.ownText = t == null ? "" : String(t); },
@@ -48,6 +51,10 @@ const document = {
   createTextNode(t) { const n = element("#text"); n.ownText = String(t); return n; },
   getElementById(id) { if (!byId[id]) { byId[id] = element("div"); byId[id].id = id; } return byId[id]; },
   addEventListener() {},
+  querySelector(selector) {
+    const find = (e) => e.id && "#" + e.id === selector ? e : e.children.map(find).find(Boolean);
+    return find(panel) || null;
+  },
 };
 const panel = element("div");
 const html = fs.readFileSync(path.join(__dirname, "..", "frontend", "index.html"), "utf8");
@@ -78,10 +85,11 @@ if (process.env.RENDER_MODEL) view.costs.fireworks.top_model = process.env.RENDE
 // RENDER_STYLES=1 also prints each bar's width and tick position, and the
 // tabs' bars, so a test can see what the meters draw.
 const styles = process.env.RENDER_STYLES === "1";
+let update;
 const window = {
   TOKENOPS_PROVIDERS: {},
   vitra: {
-    on() {},
+    on(_, fn) { update = fn; },
     invoke(command) {
       if (command === "glance.follow") return Promise.resolve(view);
       return new Promise(() => {});
@@ -164,6 +172,8 @@ function structure() {
       label: chart.attrs["aria-label"],
       today: chart.children.at(-1).title,
       rows: data && tags(data, "tbody").flatMap((b) => b.children.map((r) => r.children.map((c) => c.textContent))),
+      open: !!(data && data.open),
+      focused: !!(data && document.activeElement === data.firstChild),
       disclosure: data && data.tagName === "details" && data.firstChild.tagName === "summary",
     },
     unpin: unpin && { text: unpin.textContent, name: unpin.attrs["aria-label"] || unpin.textContent },
@@ -173,6 +183,14 @@ function structure() {
 }
 
 setImmediate(() => {
+  // RENDER_UNFOLD_DAILY=1 opens the table of days, then a new reading comes.
+  if (process.env.RENDER_UNFOLD_DAILY) {
+    const data = all(document.getElementById("detail"), "chart-data", [])[0];
+    data.open = true;
+    data.listeners.toggle();
+    data.firstChild.focus();
+    update(view);
+  }
   if (process.env.RENDER_JSON) {
     process.stdout.write(JSON.stringify(structure(), null, 1) + "\n", () => process.exit(0));
     return;

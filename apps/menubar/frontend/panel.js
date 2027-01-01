@@ -17,6 +17,8 @@
   var state = { view: null, selected: null, refreshing: false, open: null, busy: null, connect: null, connecting: null, copied: null, reveal: false };
   // more is whether the coach's information findings are unfolded.
   state.more = false;
+  // daily is whether the chart's table of days is unfolded.
+  state.daily = false;
   try {
     state.selected = localStorage.getItem("tokenops.tab");
     state.more = localStorage.getItem("tokenops.coach.more") === "1";
@@ -285,7 +287,11 @@
       (peak ? count(total) + " tokens" : "not read") + ".");
 
     var data = el("details", "chart-data");
-    data.appendChild(el("summary", null, "Daily token counts"));
+    data.open = state.daily;
+    data.addEventListener("toggle", function () { state.daily = data.open; });
+    var fold = el("summary", null, "Daily token counts");
+    fold.id = "daily-counts";
+    data.appendChild(fold);
     var table = el("table");
     var head = el("thead"), headings = el("tr");
     ["Date (UTC)", "Tokens"].forEach(function (text) {
@@ -1192,6 +1198,7 @@
     boundaryWaits(v);
     tabs(reports, v);
     var main = document.getElementById("detail"), top = main.scrollTop;
+    var onDaily = (document.activeElement || {}).id === "daily-counts";
     var sel = reports.filter(function (r) { return r.provider === state.selected; })[0];
     if (reports.length > 1) {
       main.setAttribute("role", "tabpanel");
@@ -1204,6 +1211,7 @@
     connectionsSection(main, v);
     coachFindings(main, v);
     keepScroll(main, top);
+    if (onDaily) focus("#daily-counts");
     var version = document.getElementById("version");
     version.textContent = v.version_line || "";
     version.hidden = !v.version_line;

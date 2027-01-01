@@ -36,6 +36,8 @@ type panelStructure struct {
 		Label, Today string
 		Rows         [][]string
 		Disclosure   bool
+		Open         bool
+		Focused      bool
 	}
 	Unpin struct {
 		Text, Name string
@@ -267,6 +269,18 @@ func TestDailyChartSummarizesAndListsDaysRead(t *testing.T) {
 	s = renderStructure(t, "unpriced_billed_view", "RENDER_NOW=2026-12-29T12:00:00Z")
 	if !strings.Contains(s.Chart.Label, "Today, not read") || !strings.HasSuffix(s.Chart.Today, "not read") {
 		t.Errorf("chart turned a missing today into a reading: %+v", s.Chart)
+	}
+}
+
+// A new reading rebuilds the pane; the table of days stays as it was left,
+// and so does the keyboard's place.
+func TestDailyTableStaysOpenAcrossReadings(t *testing.T) {
+	if s := renderStructure(t, "unpriced_billed_view"); s.Chart.Open {
+		t.Error("the table of days starts unfolded")
+	}
+	s := renderStructure(t, "unpriced_billed_view", "RENDER_UNFOLD_DAILY=1")
+	if !s.Chart.Open || !s.Chart.Focused {
+		t.Errorf("after a new reading: open %v, focused %v, want both", s.Chart.Open, s.Chart.Focused)
 	}
 }
 
