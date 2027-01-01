@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  // Each provider's name, and whether logos/<id>.svg is its own logo
+  // Provider and model names, and whether logos/<id>.svg is the provider's logo
   // (logos/NOTICE.md), from TokenOps' provider registry (providers.js,
   // generated). A vendor without a logo shows two letters.
   var PROVIDERS = window.TOKENOPS_PROVIDERS || {};
@@ -194,6 +194,8 @@
   function tabs(reports, v) {
     var nav = document.getElementById("tabs");
     nav.textContent = "";
+    nav.hidden = reports.length < 2;
+    if (nav.hidden) return;
     reports.forEach(function (r, i) {
       var selected = r.provider === state.selected;
       var b = el("button", "tab" + (selected ? " active" : ""));
@@ -254,28 +256,61 @@
     return s;
   }
 
-  // The last 30 days, a bar per day, days without usage left empty.
-  function chart(daily) {
-    var byDate = {};
-    (daily || []).forEach(function (d) { byDate[d.date] = d.tokens; });
-    var days = [], max = 0;
+  // The daemon groups usage into UTC days and omits days without a reading.
+  function chart(usage, daily) {
+    var byDate = Object.create(null);
+    daily.forEach(function (d) { byDate[d.date] = d.tokens; });
+    var days = [], peak = null, total = 0, missing = 0;
+    var now = Date.now();
     for (var i = 29; i >= 0; i--) {
-      var t = new Date(Date.now() - i * 86400000);
-      var key = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
-      var n = byDate[key] || 0;
-      days.push({ key: key, n: n });
-      max = Math.max(max, n);
+      var key = new Date(now - i * 86400000).toISOString().slice(0, 10);
+      var n = byDate[key];
+      var day = { key: key, tokens: Number.isFinite(n) ? n : null };
+      days.push(day);
+      if (day.tokens === null) {
+        missing++;
+      } else {
+        total += n;
+        if (!peak || n > peak.tokens) peak = day;
+      }
     }
+    function count(n) { return n.toLocaleString("en-US"); }
+    function reading(day) { return day.tokens === null ? "not read" : count(day.tokens) + " tokens"; }
+
     var box = el("div", "chart");
     box.setAttribute("role", "img");
-    box.setAttribute("aria-label", "Tokens per day over the last 30 days");
+    box.setAttribute("aria-label", "Tokens per day over the last 30 days (UTC). " +
+      (peak ? "Peak day " + peak.key + ", " + reading(peak) : "Peak day, not read") + ". Today, " +
+      reading(days[days.length - 1]) + ". " + (missing ? "Total for days read" : "Total") + ", " +
+      (peak ? count(total) + " tokens" : "not read") + ".");
+
+    var data = el("details", "chart-data");
+    data.appendChild(el("summary", null, "Daily token counts"));
+    var table = el("table");
+    var head = el("thead"), headings = el("tr");
+    ["Date (UTC)", "Tokens"].forEach(function (text) {
+      var h = el("th", null, text);
+      h.setAttribute("scope", "col");
+      headings.appendChild(h);
+    });
+    head.appendChild(headings);
+    table.appendChild(head);
+    var body = el("tbody");
     days.forEach(function (d) {
       var bar = el("div", "bar");
-      bar.style.height = (max ? Math.max(d.n ? 3 : 0, d.n / max * 100) : 0) + "%";
-      bar.title = d.key + ": " + tokens(d.n) + " tokens";
+      bar.style.height = (d.tokens > 0 && peak ? Math.max(3, d.tokens / peak.tokens * 100) : 0) + "%";
+      bar.title = d.key + ": " + reading(d);
       box.appendChild(bar);
+      var tr = el("tr"), date = el("th", null, d.key);
+      date.setAttribute("scope", "row");
+      tr.appendChild(date);
+      tr.appendChild(el("td", null, d.tokens === null ? "Not read" : count(d.tokens)));
+      body.appendChild(tr);
     });
-    return box;
+    table.appendChild(body);
+    data.appendChild(table);
+    usage.appendChild(box);
+    usage.appendChild(data);
   }
 
   // Usage whose model has no list price yet is left out of the money:
@@ -339,10 +374,8 @@
     grid.appendChild(stat("Last 24h tokens", tokens(c.today.tokens)));
     grid.appendChild(unread ? stat("Last 30 days tokens", "Not read", NOT_READ) : stat("Last 30 days tokens", tokens(c.last_30_days.tokens)));
     box.appendChild(grid);
-    if (c.daily && c.daily.length) box.appendChild(chart(c.daily));
-    var router = routerFor(v, c.top_model);
-    if (router) box.appendChild(el("div", "top-model", "Top route: " + (router.display || router.name) + ", which picks the model for each turn"));
-    else if (c.top_model) box.appendChild(el("div", "top-model", "Top model: " + c.top_model));
+    if (c.daily && c.daily.length) chart(box, c.daily);
+    if (c.top_model) box.appendChild(topModel(v, r.provider, c.top_model));
     var notes = ["From local " + name(r.provider) + " logs."], s30 = basis;
     if (covered && share(s30) <= 0.5) notes.push("Your plan covers this usage.");
     if (share(s30) > 0.02) {
@@ -353,6 +386,20 @@
     }
     box.appendChild(el("div", "note", notes.join(" ")));
     main.appendChild(box);
+  }
+
+  function topModel(v, provider, id) {
+    var router = routerFor(v, id);
+    var label = el("div", "top-model", router ? "Top route: " : "Top model: ");
+    var bare = bareModel(id) || id;
+    var names = (PROVIDERS[provider] || {}).modelNames || {};
+    var display = Object.hasOwn(names, id) ? names[id] : Object.hasOwn(names, bare) ? names[bare] : bare;
+    if (router) display = (router.display || router.name) + ", which picks the model for each turn";
+    var model = el("span", null, display);
+    model.title = id;
+    label.appendChild(model);
+    if (display !== id) label.appendChild(el("span", "visually-hidden", " (ID: " + id + ")"));
+    return label;
   }
 
   // What a budget does at its limit.
@@ -531,8 +578,6 @@
   function detail(r, v) {
     var main = document.getElementById("detail");
     main.textContent = "";
-    main.setAttribute("role", "tabpanel");
-    main.setAttribute("aria-labelledby", tabID(r.provider));
     var head = el("header", "head");
     var left = el("div");
     var h = el("h2");
@@ -721,15 +766,13 @@
     main.appendChild(box);
   }
 
-  // Which plan the menu bar ring shows: the tightest one (Auto) unless a
-  // plan is pinned from its tab here; the pinned plan's tab offers the way
-  // back to Auto.
+  // The menu bar ring shows the tightest plan until a plan is pinned here.
   function ringControl(r, v) {
     var row = el("div", "ring-choice");
     var busy = state.busy === "ring";
     if (v.ring === r.provider) {
       row.appendChild(el("span", "ring-pinned", "In the menu bar"));
-      var auto = button("link", "Auto", "Show the tightest plan in the menu bar instead of " + name(r.provider));
+      var auto = button("link", "Show tightest plan instead");
       auto.disabled = busy;
       auto.addEventListener("click", function () { pinRing(""); });
       row.appendChild(document.createTextNode(" · "));
@@ -1038,20 +1081,28 @@
   // enrolled (ADR 0015) it raises the Touch ID, Apple Watch or password
   // dialog and posts the signed answer; without one it opens a terminal
   // that asks. Go decides which, and says in the note what happened.
-  function boundaryWaits(main, v) {
+  function boundaryWaits(v) {
     var pending = (v.boundaries && v.boundaries.pending) || [];
-    if (!pending.length) return;
+    var box = document.getElementById("boundary-waits");
+    box.textContent = "";
+    box.hidden = !pending.length;
+    if (box.hidden) return;
     var presence = (v.boundaries && v.boundaries.presence) || {};
     var inPerson = !!presence.key_id && presence.state !== "held";
-    var box = el("section", "metric waits");
-    var head = el("h3", null, "Waiting on you");
-    head.appendChild(el("span", "count", String(pending.length)));
+    var needsPresence = inPerson || presence.approval === "presence" || presence.approval === "presence-strict";
+    var head = el("h2", null, "Waiting on you across all plans");
+    head.id = "waits-heading";
+    var count = el("span", "count", String(pending.length));
+    count.setAttribute("aria-hidden", "true");
+    head.appendChild(count);
     box.appendChild(head);
     pending.forEach(function (p) {
       var item = el("div", "wait");
       item.appendChild(el("div", "finding-title", p.rule));
       item.appendChild(el("div", "note", p.crossed));
-      item.appendChild(el("div", "note", (p.harness || "tokenops") + " · needs " + p.require));
+      var requirement = p.routed ? "needs approval from your organisation" :
+        needsPresence ? "needs you in person" : "needs your approval";
+      item.appendChild(el("div", "note", boundaryProgram(p.harness) + " · " + requirement));
       var actions = el("div", "wait-actions");
       if (p.routed) {
         // An organisation rule: its role answers in the team plane, not here.
@@ -1076,7 +1127,13 @@
       item.appendChild(actions);
       box.appendChild(item);
     });
-    main.insertBefore(box, main.firstChild);
+  }
+
+  function boundaryProgram(id) {
+    if (id === "claude-code") return "Claude Code";
+    if (id === "codex") return name("openai");
+    if (id === "opencode" || id === "cursor") return name(id);
+    return id || "TokenOps";
   }
 
   function answer(command, id) {
@@ -1132,13 +1189,20 @@
     if (!reports.some(function (r) { return r.provider === state.selected; }) && reports.length) {
       state.selected = reports[0].provider;
     }
+    boundaryWaits(v);
     tabs(reports, v);
     var main = document.getElementById("detail"), top = main.scrollTop;
     var sel = reports.filter(function (r) { return r.provider === state.selected; })[0];
+    if (reports.length > 1) {
+      main.setAttribute("role", "tabpanel");
+      main.setAttribute("aria-labelledby", tabID(sel.provider));
+    } else {
+      main.removeAttribute("role");
+      main.removeAttribute("aria-labelledby");
+    }
     if (sel) detail(sel, v); else main.textContent = "";
     connectionsSection(main, v);
     coachFindings(main, v);
-    boundaryWaits(main, v);
     keepScroll(main, top);
     var version = document.getElementById("version");
     version.textContent = v.version_line || "";

@@ -80,10 +80,11 @@ Rules the tokens encode:
 | `--tok-accent-hover` | `#D4F75E` | `#D4F75E` |  | A lime fill under the pointer. |
 | `--tok-accent-press` | `#B3E01C` | `#B3E01C` |  | A lime fill pressed. |
 | `--tok-on-accent` | `#0E1220` | `#0E1220` | 14.55:1 on `accent` (min 7) | Text and marks on a lime fill. |
+| `--tok-track-on-accent` | `rgba(14, 18, 32, 0.18)` | `rgba(14, 18, 32, 0.18)` |  | The empty part of a meter on a lime fill. |
 | `--tok-accent-soft` | `#F2FDD2` | `rgba(198, 244, 50, 0.14)` |  | A tinted ground: info notes, the current nav item. |
 | `--tok-accent-border` | `#D6F37A` | `rgba(198, 244, 50, 0.30)` |  | Border of a tinted ground. |
 | `--tok-accent-text` | `#3F6B0B` | `#C6F432` | light 6.32:1, dark 14.55:1 on `bg` (min 5) | Links, lime text, focus rings, thin strokes, healthy meters. |
-| `--tok-meter-warn` | `#F59E0B` | `#FBBF24` | light 2.14:1, dark 11.17:1 on `bg` (min 2) | A meter past 60%. |
+| `--tok-meter-warn` | `#A16207` | `#FBBF24` | light 4.92:1, dark 11.17:1 on `bg` (min 3) | A meter past 60%. |
 | `--tok-meter-high` | `#DC2626` | `#F87171` | light 4.82:1, dark 6.74:1 on `bg` (min 3) | A meter past 80%; the even-pace tick. |
 | `--tok-success` | `#127034` | `#5BD08A` | light 6.18:1, dark 9.62:1 on `bg` (min 4.5) | Success text. |
 | `--tok-success-soft` | `#E8F6ED` | `rgba(34, 160, 90, 0.14)` |  | Success ground. |

@@ -79,6 +79,42 @@ func TestContrastMinimums(t *testing.T) {
 	}
 }
 
+func TestMeterFillsContrastWithTrack(t *testing.T) {
+	f := load(t)
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			colour := func(name string) rgba {
+				t.Helper()
+				token, ok := f.lookup(name)
+				if !ok {
+					t.Fatalf("no %s token", name)
+				}
+				c, err := parseColour(token.In(mode))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return c
+			}
+			fills := []string{"accent-text", "meter-warn", "meter-high"}
+			for _, tc := range []struct {
+				surface, track string
+				fills          []string
+			}{
+				{"bg", "track", fills},
+				{"surface-2", "track", fills},                        // hovered plan tab
+				{"accent", "track-on-accent", []string{"on-accent"}}, // selected plan tab
+			} {
+				track := colour(tc.track).over(colour(tc.surface).c)
+				for _, fill := range tc.fills {
+					if ratio := contrastOn(colour(fill), track); ratio < 3 {
+						t.Errorf("%s on %s over %s: %.2f:1, want at least 3:1", fill, tc.track, tc.surface, ratio)
+					}
+				}
+			}
+		})
+	}
+}
+
 // The brand rules the palette rests on: white on lime is unreadable, ink
 // on lime is not, and the logo's dark lime falls just short of 5:1, which
 // is why links and text use the deeper one.
