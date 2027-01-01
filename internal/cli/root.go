@@ -50,7 +50,7 @@ func NewRoot() *cobra.Command {
 			return nil
 		},
 	}
-	// --version prints what `tokenops version` does.
+	// --version prints the build metadata.
 	cmd.Version = version.String()
 	cmd.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 
@@ -73,7 +73,7 @@ func NewRoot() *cobra.Command {
 		newMenubarCmd(),
 		newOTelCmd(rf),
 		newTeamCmd(rf),
-		newVersionCmd(),
+		newVersionCmd(rf, isTerminal, nil),
 		newConfigCmd(rf),
 		newAuditCmd(rf),
 		newCoverageDebtCmd(),

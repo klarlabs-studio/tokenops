@@ -48,6 +48,25 @@ func TestVersionSubcommand(t *testing.T) {
 	}
 }
 
+func TestVersionJSONReportsNotCheckedWithoutTerminal(t *testing.T) {
+	out, err := executeRoot(t, "version", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Version string `json:"version"`
+		Update  struct {
+			Status string `json:"status"`
+		} `json:"update"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Version == "" || got.Update.Status != "not_checked" {
+		t.Fatalf("expected build metadata and update.status=not_checked, got %s", out)
+	}
+}
+
 func TestConfigShowYAML(t *testing.T) {
 	// Point at an empty temp config rather than whatever happens to be in
 	// the developer's home directory. Reading the real one made this test's

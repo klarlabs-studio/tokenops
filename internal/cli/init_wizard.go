@@ -41,10 +41,11 @@ type wizard struct {
 // interactiveInput reports whether init may ask: its input is a terminal,
 // and --yes was not passed.
 func interactiveInput(r io.Reader, yes bool) bool {
-	if yes {
-		return false
-	}
-	f, ok := r.(*os.File)
+	return !yes && isTerminal(r)
+}
+
+func isTerminal(stream any) bool {
+	f, ok := stream.(*os.File)
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 

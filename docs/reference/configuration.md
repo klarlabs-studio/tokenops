@@ -1031,6 +1031,29 @@ Firefox, which keeps its cookies outside the Keychain, and Claude Code's
 `~/.claude/.credentials.json` still work. The [CLI guide](./cli.md) lists
 when each item is read.
 
+## Release checks (`updates`)
+
+`tokenops version` asks the public TokenOps GitHub Releases API for the
+latest stable release tag. The request uses HTTPS and honors `HTTP_PROXY`,
+`HTTPS_PROXY`, and `NO_PROXY`. It sends the same request for every build,
+with no installed version, credentials, usage, or project data. The check
+only reports a release number and does no installation.
+
+The check runs at most once every 24 hours, even if the request fails.
+The result is kept in `~/.tokenops/release-check.json` and used only for the
+version that made the request. Failed, slow, or unreadable replies leave the
+check status as `not_checked`. Checks are skipped in CI, without a terminal,
+and for development builds and prereleases. Usage collection does not run
+this check.
+
+Set `TOKENOPS_UPDATES_DISABLED=1` or put this in `config.yaml` to stop both
+requests and notices from the cache.
+
+```yaml
+updates:
+  disabled: true
+```
+
 ## Daemon version reconciliation (`daemon`)
 
 The daemon, the CLI and the MCP server your client runs upgrade
@@ -1291,6 +1314,7 @@ each time it computes the glance, so no restart is needed.
 | `TOKENOPS_PROVIDER_GEMINI_URL`       | `providers.gemini`          |
 | `TOKENOPS_PRICING_PATH`              | `pricing.path`              |
 | `TOKENOPS_KEYCHAIN_DISABLED`         | `keychain.disabled`         |
+| `TOKENOPS_UPDATES_DISABLED`          | `updates.disabled`          |
 | `TOKENOPS_TEAM_ENABLED`              | `team.enabled`              |
 | `TOKENOPS_TEAM_INTERVAL`             | `team.interval`             |
 | `TOKENOPS_TEAM_DAYS`                 | `team.days`                 |
