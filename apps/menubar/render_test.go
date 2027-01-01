@@ -152,7 +152,7 @@ func TestPanelDrawsNothingSpentAsAllLeft(t *testing.T) {
 	if bad := notANumber(got); bad != "" {
 		t.Fatalf("pane shows %s:\n%s", bad, got)
 	}
-	for _, want := range []string{"100% left", "$0 of $100 used · resets 1 Jan", "[fill low width=100%]", "[mini-fill low width=100%]"} {
+	for _, want := range []string{"100% left", "$0 of $100 used · resets 1 Jan", "[fill low width=100%]"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("pane lacks %q:\n%s", want, got)
 		}

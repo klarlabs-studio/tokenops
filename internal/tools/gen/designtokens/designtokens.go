@@ -320,19 +320,24 @@ func Contrast(fg, bg string) (float64, error) {
 	if g.a < 1 {
 		return 0, fmt.Errorf("ground %q is translucent", bg)
 	}
-	for i := range f.c {
-		f.c[i] = f.c[i]*f.a + g.c[i]*(1-f.a)
-	}
-	l1, l2 := luminance(f.c), luminance(g.c)
-	if l1 < l2 {
-		l1, l2 = l2, l1
-	}
-	return (l1 + 0.05) / (l2 + 0.05), nil
+	return contrastOn(f, g.c), nil
+}
+
+func contrastOn(fill rgba, ground [3]float64) float64 {
+	l1, l2 := luminance(fill.over(ground)), luminance(ground)
+	return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
 }
 
 type rgba struct {
 	c [3]float64 // 0–255
 	a float64
+}
+
+func (c rgba) over(ground [3]float64) [3]float64 {
+	for i := range ground {
+		ground[i] = c.c[i]*c.a + ground[i]*(1-c.a)
+	}
+	return ground
 }
 
 var rgbaPattern = regexp.MustCompile(`^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([0-9.]+)\s*)?\)$`)

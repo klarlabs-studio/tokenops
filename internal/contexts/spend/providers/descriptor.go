@@ -34,6 +34,8 @@ type Descriptor struct {
 	// for anthropic, "Codex" for openai. Cards, the menu bar and the docs
 	// use it.
 	DisplayName string
+	// ModelNames contains display names keyed by this provider's model IDs.
+	ModelNames map[string]string
 	// PlanPrefix is the vendor's name as its plans' display names start
 	// with it ("Claude ", "ChatGPT "), so a card titled with DisplayName
 	// does not repeat it. Empty for none.

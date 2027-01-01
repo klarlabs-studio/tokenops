@@ -45,12 +45,13 @@
   --tok-accent-hover: #D4F75E;
   --tok-accent-press: #B3E01C;
   --tok-on-accent: #0E1220;
+  --tok-track-on-accent: rgba(14, 18, 32, 0.18);
   --tok-accent-soft: #F2FDD2;
   --tok-accent-border: #D6F37A;
   --tok-accent-text: #3F6B0B;
 
   /* Status */
-  --tok-meter-warn: #F59E0B;
+  --tok-meter-warn: #A16207;
   --tok-meter-high: #DC2626;
   --tok-success: #127034;
   --tok-success-soft: #E8F6ED;

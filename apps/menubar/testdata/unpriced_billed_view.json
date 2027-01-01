@@ -11,6 +11,7 @@
   "fireworks": {
    "today": {"tokens": 2300000, "cost_usd": 0.41, "api_equivalent_usd": 0.41, "requests": 120, "unpriced_requests": 96},
    "last_30_days": {"tokens": 61000000, "cost_usd": 3.1, "api_equivalent_usd": 3.1, "requests": 4000, "unpriced_requests": 3100},
+   "daily": [{"date": "2026-12-27", "tokens": 16000}, {"date": "2026-12-28", "tokens": 0}, {"date": "2026-12-30", "tokens": 2300}],
    "top_model": "accounts/fireworks/models/kimi-k3"
   }
  }

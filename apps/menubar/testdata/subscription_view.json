@@ -56,7 +56,8 @@
   {"provider": "cursor", "label": "Cursor — in use, plan not read", "command": "tokenops vendor-usage setup cursor --use-app-login", "needs": "Cursor's own sign-in", "grant": true}
  ],
  "boundaries": {"pending": [
-  {"id": "b-123", "rule": "Spend over $50 in a session", "crossed": "Session spent $52.10", "harness": "claude-code", "require": "approve"}
+  {"id": "b-123", "rule": "Spend over $50 in a session", "crossed": "Session spent $52.10", "harness": "claude-code", "require": "approve"},
+  {"id": "b-124", "rule": "Session limit", "crossed": "Session reached its limit", "harness": "future-<tool>", "require": "ask"}
  ]},
  "version_line": "TokenOps 0.131.0"
 }

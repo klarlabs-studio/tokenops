@@ -6,6 +6,7 @@ func providerFireworks() Descriptor {
 	return Descriptor{
 		ID:          eventschema.ProviderFireworks,
 		DisplayName: "Fireworks",
+		ModelNames:  map[string]string{"kimi-k3": "Kimi K3"},
 		Logo:        true,
 		Sources: []Source{
 			// On unless switched off, and reads only when a Fireworks key is

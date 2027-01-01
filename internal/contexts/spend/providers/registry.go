@@ -29,7 +29,7 @@ func build() []Descriptor {
 }
 
 // All returns every provider, ordered by ID. The slice is a copy; the
-// descriptors share their inner slices and must not be modified.
+// descriptors share their inner slices and maps and must not be modified.
 func All() []Descriptor { return slices.Clone(all) }
 
 // Lookup returns the provider with id.

@@ -16,15 +16,17 @@ Launch at Login, Alerts, Ring: tightest plan and Quit. Built on
 
 The ring follows the tightest plan unless you choose one: **Show in menu
 bar** under a plan's name in the panel pins the ring to that plan, however
-tight the others are, and the pinned plan's tab says **In the menu bar ·
-Auto**, where Auto goes back to the tightest plan (so does **Ring: tightest
-plan** in the right-click menu). The choice is kept across launches. A
+tight the others are. The pinned plan's header offers **Show tightest plan
+instead** (the right-click menu offers **Ring: tightest plan**). The
+choice is kept across launches. A
 pinned plan with no reading right now (its plan unbound, its reader down)
 shows the tightest plan instead, and the tooltip's first line says so.
 Alerts fire for every plan whichever one the ring shows.
 
-The panel switches between plans with a tab per vendor, busiest first, each
-with a small bar of its fullest window. A plan's header names the account
+When there are multiple plans, the panel switches between them with a tab
+per vendor, busiest first, each with a small bar of its fullest window. A
+single plan opens at its header. Approvals across all plans appear first.
+A plan's header names the account
 its client is signed in with (Claude Code's; Codex keeps its account only
 inside its sign-in token, which is not read) and the plan. Every window the
 vendor reports (session, weekly, per model) has a bar filled to the share
@@ -34,7 +36,8 @@ extra usage against its limit, credit left, each window of your own budgets
 on that provider's bill (`tokenops budget set --provider`) with whether it
 notifies or is enforced, four figures (cost over the last 24 hours and
 the last 30 days, above tokens over the same two spans; labelled at API
-prices where a plan covers it), the last 30 days as a chart, the top model, and the coach's
+prices where a plan covers it), the last 30 days as a chart with a daily
+table, the top model, and the coach's
 findings. A plan billed by usage with no limit read shows what it spent this month and whether its limit was not read or is not set; with nothing read yet, it says so and names the command that reads it. A failing plan source says why and how to reconnect it. No tab is left blank. Usage on models with no list
 price yet is left out of the money and the panel says how much, rather
 than show a figure that looks complete: a figure that leaves some out is

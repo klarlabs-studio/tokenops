@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **menu bar:** a single plan opens at its header, and approvals for all
+  plans appear first with program names and clear instructions. The top
+  model has a readable name with its full ID on hover and in VoiceOver.
+  The 30-day chart summarizes usage and offers a keyboard-accessible daily
+  table, with missing days marked as not read. Amber meters are easier to
+  see in light mode, and the ring control says **Show tightest plan instead**.
+
 ## 0.130.4 - 2027-01-01
 
 ### Fixed
