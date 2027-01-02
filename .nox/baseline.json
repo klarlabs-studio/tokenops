@@ -450,7 +450,7 @@
       "reason": "False positive: nox reads SQL assembled from fixed text as injectable. The text holds only placeholders or names written in the code; values are bound."
     },
     {
-      "fingerprint": "3a94d5e71f4221a438433f6521160f18e90fe1ef8d03d61da54e5ce4f875b44b",
+      "fingerprint": "02077469a448f4026ed04f5f1251e88865fab868bd226b55dd0d5b5b07ad4894",
       "rule_id": "TAINT-002",
       "file_path": "benchmarks/coding-agents/run.py",
       "severity": "high",
@@ -458,7 +458,7 @@
       "reason": "False positive: nox reports command injection for a command that runs without a shell. The arguments are passed as a list, so nothing in them is interpreted."
     },
     {
-      "fingerprint": "e114a36c95372792458dc5ec24868fad342a7231ba429c7c2d39627366927a2d",
+      "fingerprint": "67255305644054ddc9996b474ce609b75342fe0f790df014bbb321759fb97b24",
       "rule_id": "TAINT-002",
       "file_path": "benchmarks/coding-agents/run.py",
       "severity": "high",
@@ -560,14 +560,6 @@
       "severity": "medium",
       "created_at": "2026-12-31T18:05:03.434125Z",
       "reason": "Accepted: a build script writes where the person running it says on its command line."
-    },
-    {
-      "fingerprint": "427d51a13dcbc7ba836670fc439d36bcec7c10e4253c50c3b7def3e295803782",
-      "rule_id": "TAINT-004",
-      "file_path": "benchmarks/coding-agents/run.py",
-      "severity": "medium",
-      "created_at": "2026-12-31T18:05:03.434125Z",
-      "reason": "False positive: nox treats a value limited to a fixed list as free input. The argument parser allows only the listed benchmark arms."
     },
     {
       "fingerprint": "334ca3341d69f9c3056ee4f22e0cfdea18ad7ef7833dafc094f3bad1912e1e27",

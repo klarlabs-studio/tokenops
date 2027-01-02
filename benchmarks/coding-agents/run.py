@@ -235,7 +235,7 @@ def main():
     print(f"Private benchmark directory: {directory}", flush=True)
     for number, arm in enumerate(args.arms, 1):
         model = args.codex_model if arm == "codex" else args.claude_model
-        report = run_agent(arm, directory / f"{number}-{arm}", args.tokenops, model, args.timeout)
+        report = run_agent(arm, directory / str(number), args.tokenops, model, args.timeout)
         print(json.dumps(report), flush=True)
 
 
