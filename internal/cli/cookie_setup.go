@@ -291,8 +291,8 @@ func runCookieSetup(cmd *cobra.Command, opts cookieSetupOptions) error {
 //
 // A non-terminal stdin (a pipe, CI) falls back to a plain read: there is no
 // echo to suppress, and refusing would break scripted setup.
-func readSecret(cmd *cobra.Command, prompt string) (string, error) {
-	fmt.Fprint(cmd.OutOrStdout(), prompt)
+func readSecret(cmd *cobra.Command, question string) (string, error) {
+	fmt.Fprint(cmd.OutOrStdout(), question)
 	in, ok := cmd.InOrStdin().(*os.File)
 	if ok && term.IsTerminal(int(in.Fd())) {
 		b, err := term.ReadPassword(int(in.Fd()))

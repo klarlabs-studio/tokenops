@@ -12,7 +12,7 @@ python3 benchmarks/coding-agents/run.py --tokenops bin/tokenops \
   --claude-model claude-opus-5-5 claude-stock claude-guarded codex
 ```
 
-Each invocation creates fresh private workspaces. Claude Code uses per-run settings and Codex ignores the user configuration and hooks. Both use the existing harness sign-ins. Requests consume provider allowance and can incur charges depending on the active account. The guarded run writes normal read-guard evidence and uses its own guard state directory. Harnesses save their normal session recordings. Local agent output and verification databases stay in the printed directory.
+Each invocation creates fresh private workspaces. Claude Code uses per-run settings and Codex ignores the user configuration and hooks. Both use the existing harness sign-ins. Requests consume provider allowance and can incur charges depending on the active account. The guarded run writes normal read-guard evidence and uses its own guard state directory. Harnesses save their normal session recordings. Local agent output and verification databases stay in the printed directory, in one numbered folder per arm in the order given.
 
 The task intentionally requests a duplicate read, then asks the agent to fix a label normalizer. The guarded run exercises the refusal and whether the agent can continue from its first result. Verification runs outside the agent and covers ASCII and Unicode whitespace, Unicode casefolding, and empty values. The reported `tokenops_outcome` is read back from `story --intent` after recording the verifier's result. The guarded arm is confirmed only when its ledger reports a blocked read.
 

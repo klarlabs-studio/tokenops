@@ -612,7 +612,9 @@ def main():
     if unknown:
         sys.exit(f"unknown profiles: {sorted(unknown)}")
     failed = []
-    for n in [n for n in P if not only or n in only]:
+    for n in P:
+        if only and n not in only:
+            continue
         r = run_profile(n, P[n], free_port())
         status = "FAIL" if r["problems"] else "ok"
         if r["problems"]:
