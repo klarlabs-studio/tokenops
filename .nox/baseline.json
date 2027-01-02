@@ -66,14 +66,6 @@
       "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
     },
     {
-      "fingerprint": "98f06fa02ea1edbd575fd8d9f7d47acc36548b9eda634c48a0ef28572ce4d26c",
-      "rule_id": "AI-006",
-      "file_path": "internal/daemon/findings_runtime.go",
-      "severity": "medium",
-      "created_at": "2026-12-31T18:05:03.434125Z",
-      "reason": "False positive: nox reads the word \"prompt\" as a model prompt being logged. What is printed is a count, a fixed help text or a question to the person at the terminal."
-    },
-    {
       "fingerprint": "9845fe5d7c623cc0ffd83c90339d0d0933ab2d3c6151f9ec433c5fcfc1643f05",
       "rule_id": "APPCFG-014",
       "file_path": "internal/capability/findings/snapshot.go",

@@ -58,8 +58,9 @@ func runSessionFindings(ctx context.Context, dir string, cache *sessions.Transcr
 			logger.Warn("session analysis not stored", "err", err)
 			return
 		}
+		instructions := s.DX.Metrics.Prompts
 		logger.Info("session analysis stored", "took", time.Since(start).Round(time.Second),
-			"instructions", s.DX.Metrics.Prompts, "warnings", len(s.DX.Warnings),
+			"instructions", instructions, "warnings", len(s.DX.Warnings),
 			"transcripts_cached", cache.Len())
 	}
 	analyze()
